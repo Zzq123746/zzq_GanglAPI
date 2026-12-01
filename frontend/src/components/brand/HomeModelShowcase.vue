@@ -1,19 +1,19 @@
 <template>
-  <section id="models" class="home-models" :aria-labelledby="`${id}-heading`">
+  <section id="models" ref="catalogSection" class="home-models" tabindex="-1" :aria-labelledby="`${id}-heading`">
     <header class="models-heading">
-      <div>
+      <div class="models-intro">
         <h2 :id="`${id}-heading`">{{ t('homeModels.title') }}</h2>
         <p>{{ t('homeModels.intro') }}</p>
       </div>
-      <RouterLink v-if="enabled" to="/model-plaza" class="models-link">
-        {{ t('nav.modelPlaza') }}<Icon name="arrowRight" size="sm" />
+      <RouterLink to="/docs/quickstart" class="models-link">
+        {{ t('homeModels.integration') }}<Icon name="arrowRight" size="sm" />
       </RouterLink>
     </header>
 
     <div class="models-toolbar">
       <div class="models-filters" role="group" :aria-label="t('homeModels.filterLabel')">
         <button
-          v-for="family in homeModelFamilies"
+          v-for="family in families"
           :key="family"
           type="button"
           :aria-pressed="selectedFamily === family"
@@ -33,51 +33,198 @@
     </div>
     <p class="models-count" role="status">{{ t('homeModels.count', { count: cards.length }, cards.length) }}</p>
 
-    <div v-if="cards.length" class="models-grid">
-      <article v-for="card in cards" :key="card.id" class="model-card" :data-model-id="card.id">
-        <div class="model-card-heading">
-          <span class="model-mark"><ModelIcon :model="card.id" size="28px" aria-hidden="true" /></span>
-          <div><h3>{{ card.id }}</h3><p>{{ card.provider }}</p></div>
-        </div>
-        <p class="model-description">{{ t(card.descriptionKey) }}</p>
-        <ul class="model-tags"><li v-for="tag in card.tagKeys" :key="tag">{{ t(tag) }}</li></ul>
-        <footer>
-          <template v-if="hasPrice(card)">
-            <div class="model-prices">
-              <div><span>{{ t('homeModels.input') }}</span><strong>{{ formatScaled(card.pricing!.input, 1, 2) }}</strong></div>
-              <div><span>{{ t('homeModels.output') }}</span><strong>{{ formatScaled(card.pricing!.output, 1, 2) }}</strong></div>
+    <div v-if="cards.length" :key="selectedFamily" ref="cardsGrid" class="models-grid" :class="{ 'cards-dealing': cardsInView }">
+      <div v-for="(card, index) in cards" :key="card.key" class="model-card-slot"
+        :class="{ 'tier-open': openTier?.model === card.key }"
+        :style="{ '--deal-delay': `${Math.min(index * 140, 700)}ms`, '--held-translate': openTier?.model === card.key ? openTier.translate : undefined }">
+        <article class="model-card" :class="{ 'deal-settled': settledCards.has(card.key) }" :data-model-id="card.id" :data-model-key="card.key"
+          @focusin="settleCard(card.key)" @animationend.self="settleCard(card.key)">
+          <div class="model-card-heading">
+            <span class="model-mark" :class="`model-mark-${card.family}`" aria-hidden="true">
+              <img v-if="card.family === 'gemini'" src="@/assets/gemini-color.svg" alt="" width="28" height="28" />
+              <ModelIcon v-else :model="card.id" size="28px" />
+            </span>
+            <div class="model-identity">
+              <h3>{{ card.id }}</h3>
+              <span class="model-provider">{{ card.provider }}</span>
             </div>
-            <small>{{ t('homeModels.unit') }}</small>
-          </template>
-          <div v-else class="model-price-pending"><span>{{ t('homeModels.priceLabel') }}</span><strong>{{ t('homeModels.pendingPrice') }}</strong></div>
-          <RouterLink to="/docs/quickstart" class="models-link">{{ t('homeModels.integration') }}<Icon name="arrowRight" size="sm" /></RouterLink>
-        </footer>
-      </article>
+            <button type="button" class="model-copy" :aria-label="t('homeModels.copyId', { model: card.id })"
+              :title="t('homeModels.copyId', { model: card.id })" @click="copyToClipboard(card.id)">
+              <Icon name="copy" size="sm" />
+            </button>
+          </div>
+          <div class="model-value-line">
+            <span v-if="card.savingsPercent != null" class="model-discount" :title="t('homeModels.comparisonHint')">
+              <Icon name="trendingDown" size="sm" aria-hidden="true" />{{ t('homeModels.savingsPercent', { percent: card.savingsPercent }) }}
+            </span>
+            <span v-else-if="card.quote && !card.hasSitePricing" class="model-price-unlisted">{{ t('homeModels.unlisted') }}</span>
+            <span v-else class="model-billing-basis">{{ t('homeModels.payForUsage') }}</span>
+          </div>
+          <div class="model-price-section">
+            <template v-if="card.quote">
+              <div class="model-price-heading">
+                <span>{{ t('homeModels.priceLabel') }}</span>
+                <span class="model-site-heading">{{ t('homeModels.sitePrice') }}</span>
+                <span class="model-reference-heading">{{ t('homeModels.officialPrice') }}</span>
+              </div>
+              <dl class="model-prices" :aria-label="`${card.id} · ${t('homeModels.priceLabel')}`"
+                :title="card.quote.comparisonContext && homeModelContextRange(card.quote.comparisonContext.minTokens, card.quote.comparisonContext.maxTokens)">
+                <div v-for="row in card.quote.rows" :key="row.key" class="model-price-row">
+                  <dt>{{ t(`experience.modelPrice_${row.key}`) }}</dt>
+                  <dd>
+                    <strong class="model-site-price"><span class="sr-only">{{ t('homeModels.sitePrice') }} </span><span class="price-amount">{{ row.price === '-' ? '—' : row.price }}</span></strong>
+                    <span class="model-reference-price" :class="{ 'is-discounted': row.officialRatio != null && row.officialRatio < 1 }">
+                      <span class="sr-only">{{ t('homeModels.officialPrice') }} </span><span class="price-amount">{{ row.officialPrice ?? '—' }}</span>
+                    </span>
+                  </dd>
+                </div>
+              </dl>
+            </template>
+            <p v-else class="model-price-pending"><span>{{ t('experience.modelsSitePrice') }}</span><strong>{{ t(priceStateKey) }}</strong></p>
+          </div>
+          <div class="model-card-footer">
+            <div class="model-card-terms">
+              <div v-if="card.quote?.notes.length || (card.rate != null && card.rate !== 1)" class="model-billing-tags">
+                <template v-for="note in card.quote?.notes" :key="note">
+                  <ModelTierPopover v-if="note === 'tiered' && card.quote" :model="card.id" :quote="card.quote" @open-change="onTierOpen(card.key, $event)" />
+                  <span v-else class="billing-tag" :title="t(`experience.modelNote_${note}`)">{{ t(`homeModels.billing.${note}`) }}</span>
+                </template>
+                <span v-if="card.rate != null && card.rate !== 1" class="model-rate" :title="t('homeModels.rateHint')">{{ t('homeModels.rateLabel') }} ×{{ card.rate }}</span>
+              </div>
+              <span v-if="card.quote" class="model-price-unit">{{ t(`experience.modelUnit_${card.quote.unit}`) }}</span>
+            </div>
+            <ModelHealthStrip :data="monitoringFor(card.id, card.group)" :empty-key="monitorEmptyKey" />
+          </div>
+        </article>
+      </div>
     </div>
     <div v-else class="models-empty">
       <Icon name="search" size="lg" aria-hidden="true" />
-      <p>{{ t('homeModels.noResults') }}</p>
+      <p :role="catalogFailed ? 'alert' : 'status'">{{ t(emptyStateKey) }}</p>
       <button v-if="query" type="button" @click="query = ''">{{ t('homeModels.clearSearch') }}</button>
     </div>
-    <p class="models-footnote">{{ t('homeModels.availability') }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { formatScaled } from '@/utils/pricing'
-import { homeModelCatalog, homeModelFamilies, type HomeModelCard, type HomeModelFamily } from '@/constants/homeModelCatalog'
+import { useClipboard } from '@/composables/useClipboard'
+import { getHomeModelPricing, type HomePricingGroup } from '@/api/modelPlaza'
+import { homeModelContextRange } from '@/utils/homeModelPricing'
+import { buildHomeModelCards, type HomeCardFamily } from '@/utils/homeModelCards'
+import { useLiveModelCatalog } from '@/composables/useLiveModelCatalog'
+import { useAppStore } from '@/stores/app'
+import { list as getMonitorProbes, type UserMonitorView } from '@/api/channelMonitor'
+import { getMatrix, type MonitorMatrixResponse } from '@/api/channelMonitorV2'
+import { homeModelMonitoring } from '@/utils/homeModelMonitoring'
+import ModelHealthStrip from './ModelHealthStrip.vue'
+import ModelTierPopover from './ModelTierPopover.vue'
+import { homeModelFamilies } from '@/constants/homeModelCatalog'
 
-defineProps<{ enabled: boolean }>()
-const { t } = useI18n()
+const appStore = useAppStore()
+const props = defineProps<{ enabled: boolean; viewerId?: number; loginRequired?: boolean }>()
+const { t, locale } = useI18n()
 const id = useId()
+const { copyToClipboard } = useClipboard()
 const query = ref('')
-const selectedFamily = ref<HomeModelFamily>('gpt')
+const selectedFamily = ref<HomeCardFamily>('gpt')
+const catalogSection = ref<HTMLElement>()
+const catalogInView = ref(false)
+const cardsGrid = ref<HTMLElement>()
+const cardsInView = ref(false)
+const settledCards = ref(new Set<string>())
+const openTier = ref<{ model: string; translate: string } | null>(null)
+function settleCard(model: string) { settledCards.value.add(model) }
+function onTierOpen(model: string, open: boolean) {
+  if (!open) {
+    if (openTier.value?.model === model) openTier.value = null
+    return
+  }
+  settleCard(model)
+  const card = Array.from(cardsGrid.value?.querySelectorAll<HTMLElement>('.model-card') || []).find(el => el.dataset.modelKey === model)
+  // The popup is teleported out of the card. Keep the current lift while its
+  // pointer/focus leaves the card so the anchor cannot move under the popup.
+  openTier.value = { model, translate: card ? getComputedStyle(card).translate || 'none' : 'none' }
+}
+watch(cardsGrid, () => {
+  cardsInView.value = false
+  settledCards.value = new Set()
+  openTier.value = null
+}, { flush: 'sync' })
+useIntersectionObserver(cardsGrid, entries => {
+  const entry = entries.find(item => item.target === cardsGrid.value)
+  if (entry) {
+    cardsInView.value = entry.isIntersecting
+    if (!entry.isIntersecting) settledCards.value = new Set()
+  }
+}, { threshold: 0, rootMargin: '0px 0px -8% 0px' })
 
-function selectFamily(family: HomeModelFamily) {
+useIntersectionObserver(catalogSection, entries => {
+  const entry = entries.find(item => item.target === catalogSection.value)
+  if (entry) catalogInView.value = entry.isIntersecting
+}, { threshold: 0 })
+
+const { data: homePricing, loading: catalogLoading, failed: catalogFailed } = useLiveModelCatalog(
+  signal => getHomeModelPricing({ signal }),
+  () => [props.viewerId, locale?.value, props.loginRequired],
+  () => props.enabled,
+  () => catalogInView.value,
+)
+const pricedCatalog = computed(() => buildHomeModelCards(homePricing.value ?? { groups: [] }))
+const catalogIds = computed(() => [...new Set(pricedCatalog.value.map(card => card.id))])
+const families = computed<HomeCardFamily[]>(() => pricedCatalog.value.some(card => card.family === 'other')
+  ? [...homeModelFamilies, 'other'] : [...homeModelFamilies])
+const priceStateKey = computed(() => !props.enabled && props.loginRequired ? 'homeModels.loginForPrices'
+  : catalogFailed.value ? 'homeModels.priceError' : catalogLoading.value ? 'homeModels.loadingPrices' : 'homeModels.unlisted')
+const emptyStateKey = computed(() => !props.enabled ? (props.loginRequired ? 'homeModels.loginForPrices' : 'homeModels.catalogDisabled')
+  : catalogFailed.value ? 'homeModels.priceError' : catalogLoading.value ? 'homeModels.loadingPrices'
+  : pricedCatalog.value.length ? 'homeModels.noResults' : 'homeModels.catalogEmpty')
+
+// Deleting the last model in a family selects the next available family.
+watch(pricedCatalog, (next, previous) => {
+  if (next.length && (!previous.length || previous.some(card => card.family === selectedFamily.value))
+    && !next.some(card => card.family === selectedFamily.value)) {
+    selectedFamily.value = next[0].family
+    query.value = ''
+  }
+  if (openTier.value && !next.some(card => card.key === openTier.value?.model)) openTier.value = null
+})
+
+const monitorMatrix = shallowRef<MonitorMatrixResponse | null>(null)
+const monitorProbes = shallowRef<UserMonitorView[]>([])
+const monitorState = ref('homeModels.noMonitorData')
+const monitorSettings = computed(() => appStore.cachedPublicSettings)
+const monitorEmptyKey = computed(() => !props.viewerId ? 'homeModels.monitorLogin' : monitorState.value)
+watch([() => props.viewerId, () => props.enabled, () => monitorSettings.value?.channel_monitor_enabled, () => monitorSettings.value?.channel_monitor_mode, () => JSON.stringify(catalogIds.value)], async (_, __, onCleanup) => {
+  monitorMatrix.value = null
+  monitorProbes.value = []
+  monitorState.value = 'homeModels.noMonitorData'
+  if (!props.viewerId || !props.enabled || !catalogIds.value.length || !monitorSettings.value?.channel_monitor_enabled) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  monitorState.value = 'homeModels.loadingMonitor'
+  try {
+    if (monitorSettings.value.channel_monitor_mode === 'v2') {
+      const matrix = await getMatrix({ range: '24h', platforms: [], groupIds: [], models: catalogIds.value }, 'platform_group_model', false, controller.signal)
+      if (!controller.signal.aborted) monitorMatrix.value = matrix
+    } else {
+      const result = await getMonitorProbes({ signal: controller.signal })
+      if (!controller.signal.aborted) monitorProbes.value = result.items
+    }
+    if (!controller.signal.aborted) monitorState.value = 'homeModels.noMonitorData'
+  } catch {
+    if (!controller.signal.aborted) monitorState.value = 'homeModels.monitorError'
+  }
+}, { immediate: true })
+function monitoringFor(model: string, group: HomePricingGroup | null) {
+  return homeModelMonitoring(model, group, monitorMatrix.value, monitorProbes.value, monitorSettings.value?.channel_monitor_hide_throughput !== false)
+}
+
+function selectFamily(family: HomeCardFamily) {
   if (selectedFamily.value === family) return
   selectedFamily.value = family
   query.value = ''
@@ -85,60 +232,183 @@ function selectFamily(family: HomeModelFamily) {
 
 const cards = computed(() => {
   const terms = query.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  return homeModelCatalog.filter(card => {
+  return pricedCatalog.value.filter(card => {
     if (card.family !== selectedFamily.value) return false
-    const text = [card.id, card.provider, t(card.descriptionKey), ...card.tagKeys.map(key => t(key))].join(' ').toLocaleLowerCase()
+    const text = [card.id, card.provider, card.descriptionKey ? t(card.descriptionKey) : '', ...card.tagKeys.map(key => t(key))].join(' ').toLocaleLowerCase()
     return terms.every(term => text.includes(term))
   })
 })
-function hasPrice(card: HomeModelCard): boolean {
-  const price = card.pricing
-  return !!price && [price.input, price.output].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)
-}
 </script>
 
 <style scoped>
-.home-models { padding: 88px 0 24px; scroll-margin-top: 140px; }
-.models-heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 28px; }
-.models-heading h2 { font-size: clamp(28px, 3.5vw, 44px); line-height: 1.3; text-wrap: balance; }
-.models-heading p { color: var(--landing-muted); font-size: 14px; margin-top: 14px; max-width: 620px; line-height: 1.8; }
-.models-link { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--landing-accent); }
-.models-heading > a { flex-shrink: 0; }
+@font-face {
+  font-family: 'Gangl UI Latin';
+  src: url('/fonts/manrope-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+}
+.home-models { padding: var(--landing-section-space, 96px) 0; scroll-margin-top: 120px; }
+.models-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 28px; }
+.models-intro { min-width: 0; }
+.models-heading h2 { font-size: clamp(28px, 3.5vw, 44px); font-weight: 550; letter-spacing: -.035em; line-height: 1.3; text-wrap: balance; }
+.models-heading p { max-width: 620px; margin-top: 14px; color: var(--landing-muted); font-size: 14px; line-height: 1.8; }
+.models-link { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; font-size: 13px; color: var(--landing-accent); }
 .models-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; margin-bottom: 16px; }
-.models-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.models-filters button { min-height: 44px; padding: 8px 14px; border-radius: 8px; font-size: 13px; color: var(--landing-muted); border: 1px solid transparent; transition: color .18s, background .18s; }
+.models-filters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.models-filters button { min-height: 44px; padding: 8px 14px; border: 1px solid transparent; border-radius: 8px; font-size: 13px; color: var(--landing-muted); transition: color .18s, background .18s; }
 .models-filters button[aria-pressed='true'] { color: var(--landing-accent); background: var(--landing-soft); border-color: var(--landing-line); }
 .models-filters button:hover { color: var(--landing-ink); background: var(--landing-soft); }
 .models-search { display: flex; align-items: center; gap: 9px; min-width: 0; width: 280px; max-width: 100%; margin-left: auto; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--landing-line); background: var(--landing-surface); color: var(--landing-muted); }
 .models-search svg { flex-shrink: 0; }
 .models-search input { background: transparent; color: var(--landing-ink); font-size: 13px; min-width: 0; width: 100%; border: 0; padding: 0; }
 .models-search input::placeholder { color: var(--landing-muted); opacity: .8; }
-.models-count { text-align: end; margin-bottom: 18px; color: var(--landing-muted); font-size: 12px; line-height: 1.75; }
-.models-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.model-card { min-width: 0; display: flex; flex-direction: column; padding: 22px; border: 1px solid var(--landing-line); border-radius: 16px; background: var(--landing-surface); box-shadow: inset 0 1px #ffffff12; transition: border-color .2s; }
-.model-card:hover { border-color: var(--landing-accent); }
-.model-card-heading { display: flex; align-items: start; gap: 12px; }
-.model-mark { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px; color: var(--landing-ink); background: var(--landing-soft); }
-.model-mark :deep(path) { fill: currentColor; }
-.model-card-heading > div { min-width: 0; flex: 1; }
-.model-card h3 { font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
-.model-card-heading p { color: var(--landing-muted); font-size: 12px; margin-top: 4px; }
-.model-description { font-size: 13px; line-height: 1.8; color: var(--landing-muted); margin: 18px 0 16px; overflow-wrap: anywhere; }
-.model-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-bottom: 16px; }
-.model-tags li { font-size: 11px; padding: 4px 7px; border: 1px solid var(--landing-line); border-radius: 6px; color: var(--landing-muted); }
-.model-card footer { border-top: 1px solid var(--landing-line); padding-top: 14px; }
-.model-prices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; font-size: 12px; }
-.model-prices > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.model-prices strong { font-size: 20px; color: var(--landing-accent); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.model-card small { color: var(--landing-muted); font-size: 10px; display: block; margin-top: 8px; }
-.model-price-pending { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--landing-muted); }
-.model-price-pending strong { color: var(--landing-accent); font-size: 14px; font-weight: 500; }
-.model-card footer > a { margin-top: 12px; font-size: 12px; }
+.models-count { margin-bottom: 18px; text-align: right; color: var(--landing-muted); font-size: 13px; line-height: 1.75; }
+.models-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; max-width: 1320px; margin-inline: auto; }
+/* The grid slot owns hover; only the inner card moves so its edges cannot retrigger hover. */
+.model-card-slot { display: flex; min-width: 0; width: 100%; }
+.model-card {
+  flex: 1;
+  --card-paper: #fff;
+  --card-ink: #192e49;
+  --card-body: #3e526c;
+  --card-rule: #d6e0ec;
+  --card-badge: #edf3fb;
+  --card-reference: #5d6e84;
+  --card-discount-bg: #dcfce7;
+  --card-discount-ink: #12632d;
+  --card-discount-border: #86dba0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  color: var(--card-ink);
+  background-color: var(--card-paper);
+  border: 1px solid var(--card-rule);
+  border-radius: 16px;
+  transition: translate .32s cubic-bezier(.22, 1, .36, 1), border-color .24s ease, box-shadow .24s ease;
+}
+.model-card:focus-within {
+  border-color: var(--landing-accent);
+  box-shadow: 0 14px 32px -18px #02091670;
+}
+@media (hover: hover) and (pointer: fine) {
+  .model-card-slot:hover .model-card {
+    translate: 0 -10px;
+    border-color: var(--landing-accent);
+    box-shadow: 0 24px 42px -16px #02091699;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cards-dealing .model-card {
+    transform-origin: left bottom;
+    animation: model-deal .8s cubic-bezier(.2, .7, .25, 1) var(--deal-delay) backwards;
+  }
+  /* Keep completion latched for this viewport visit. A :focus-within override
+     would remove/re-add the animation every time focus crosses the popup. */
+  .cards-dealing .model-card.deal-settled { animation: none; }
+}
+.model-card-slot.tier-open .model-card { translate: var(--held-translate, none); }
+@keyframes model-deal {
+  from { opacity: 0; transform: translate(-36px, 54px) rotate(-4deg) scale(.9); }
+  to { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+.dark .model-card {
+  --card-paper: #101b2d;
+  --card-ink: #f4f7fc;
+  --card-body: #b2bfd3;
+  --card-rule: #293a52;
+  --card-badge: #15253b;
+  --card-reference: #8e9fbf;
+  --card-discount-bg: #094b2a;
+  --card-discount-ink: #63f59a;
+  --card-discount-border: #208349;
+}
+.model-card-heading { display: flex; align-items: center; gap: 12px; padding: 22px 24px 0; }
+.model-mark { display: grid; place-items: center; flex-shrink: 0; width: 32px; }
+.dark .model-mark-gpt :deep(path) { fill: #fff; }
+.model-mark-claude :deep(path) { fill: #d97757; }
+.model-identity { min-width: 0; flex: 1; }
+.model-card h3 { font-family: 'Gangl UI Latin', var(--landing-label-font); font-weight: 600; font-size: 21px; line-height: 1.35; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.model-provider { display: block; margin-top: 4px; color: var(--card-body); font-size: 13px; line-height: 1.5; }
+.model-copy { display: grid; align-self: flex-start; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; color: var(--card-reference); }
+.model-copy:hover { color: var(--card-ink); background: var(--card-badge); }
+.model-value-line { display: flex; align-items: center; min-height: 28px; margin: 12px 24px 0; font-size: 12px; line-height: 1.5; }
+.model-discount { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--card-discount-border); border-radius: 999px; color: var(--card-discount-ink); background: var(--card-discount-bg); font-weight: 550; white-space: nowrap; }
+.model-discount svg { width: 18px; height: 18px; stroke-width: 2; }
+.model-billing-basis { color: var(--card-body); }
+.model-price-section { --price-columns: minmax(0, .65fr) minmax(0, 1fr) minmax(0, .85fr); min-width: 0; padding: 18px 24px 10px; }
+.model-price-heading { display: grid; grid-template-columns: var(--price-columns); gap: 14px; margin-bottom: 7px; color: var(--card-reference); font-size: 12px; line-height: 1.5; }
+.model-site-heading, .model-reference-heading { text-align: right; white-space: nowrap; }
+.model-site-heading { color: var(--card-body); }
+.model-price-unit { margin-left: auto; color: var(--card-reference); font-size: 11px; white-space: nowrap; }
+.model-prices { display: grid; margin: 0; font-variant-numeric: tabular-nums; }
+.model-price-row { display: grid; grid-template-columns: var(--price-columns); align-items: baseline; gap: 14px; padding: 8px 0; min-width: 0; }
+.model-price-row dt { color: var(--card-body); font-size: 14px; line-height: 1.5; }
+.model-price-row dd { display: grid; grid-column: 2 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); align-items: baseline; gap: 14px; min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
+.model-site-price { max-width: 100%; color: var(--card-ink); font: 600 27px/1.3 'Gangl UI Latin', var(--experience-ui-font); letter-spacing: -.025em; }
+.model-reference-price { color: var(--card-reference); font: 450 13px/1.6 var(--landing-label-font); }
+.model-reference-price .price-amount { font-family: 'Gangl UI Latin', var(--experience-ui-font); font-weight: 500; }
+.model-reference-price.is-discounted .price-amount { text-decoration: line-through; text-decoration-thickness: 1px; }
+.model-price-unlisted { color: var(--card-body); font: 450 12px/1.5 var(--landing-label-font); }
+.model-price-pending { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--card-body); font-size: 13px; }
+.model-price-pending strong { font-weight: 450; }
+.model-card-footer { display: grid; container-type: inline-size; align-content: start; gap: 10px; padding: 0 24px 18px; }
+.model-card-terms { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 28px; }
+.model-billing-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.billing-tag { padding: 3px 8px; border: 1px solid var(--card-rule); border-radius: 6px; color: var(--card-body); font-size: 12px; line-height: 1.6; }
+.model-billing-tags :deep(.tier-trigger) { border-radius: 6px; padding: 4px 9px; color: var(--card-body); font: 450 12px/1.6 var(--landing-label-font); }
+.model-rate { margin-left: auto; color: var(--card-body); font-size: 12px; }
+.model-card :deep(.model-health) { margin: 0; border-top: 1px solid var(--card-rule); padding-top: 10px; }
+.model-card :deep(.model-health-empty) { font-size: 11px; color: var(--card-reference); }
 .models-empty { display: grid; justify-items: center; gap: 16px; padding: 64px 24px; border: 1px dashed var(--landing-line); border-radius: 16px; color: var(--landing-muted); font-size: 14px; }
 .models-empty button { color: var(--landing-accent); padding: 8px 16px; text-decoration: underline; text-underline-offset: 4px; }
-.models-footnote { font-size: 11px; margin-top: 18px; color: var(--landing-muted); line-height: 1.8; }
+.models-count, .models-filters button, .models-link, .models-search input, .model-provider,
+.model-value-line, .model-price-heading, .model-price-row dt, .model-price-pending,
+.billing-tag, .model-rate, .model-price-unit {
+  font-family: var(--landing-label-font);
+  font-weight: 450;
+  font-style: normal;
+  letter-spacing: 0;
+  font-synthesis: none;
+}
 .home-models :focus-visible { outline: 2px solid var(--landing-accent); outline-offset: 3px; }
-@media (max-width: 1000px) { .models-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .home-models { padding-top: 56px; } .models-heading { align-items: start; flex-direction: column; gap: 16px; } .models-grid { grid-template-columns: 1fr; gap: 14px; } .models-filters { width: 100%; gap: 4px; } .models-filters button { padding-inline: 4px; } .models-search { width: 100%; } .models-search input { font-size: 16px; } }
-@media (prefers-reduced-motion: reduce) { .model-card, .models-filters button { transition: none; } }
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 641px) {
+    .model-card-slot, .model-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; }
+  }
+}
+@media (min-width: 1360px) {
+  .models-grid { width: calc(100% + 64px); max-width: 1384px; margin-inline: -32px; }
+}
+@media (max-width: 1359px) {
+  .models-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1200px; }
+}
+@media (max-width: 1040px) {
+  .models-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 792px; }
+}
+@media (max-width: 700px) {
+  .models-grid { grid-template-columns: minmax(0, 1fr); max-width: 384px; gap: 20px; }
+}
+@media (max-width: 640px) {
+  .home-models { scroll-margin-top: 140px; }
+  .models-heading { align-items: flex-start; flex-direction: column; gap: 16px; }
+  .models-heading h2 { font-size: 28px; }
+  .models-heading p { margin-top: 12px; }
+  .models-filters { width: 100%; gap: 4px; }
+  .models-filters button { padding-inline: 4px; }
+  .models-search { width: 100%; }
+  .models-search input { font-size: 16px; }
+  .model-card-heading { padding: 20px 20px 0; }
+  .model-value-line { margin-inline: 20px; }
+  .model-price-section { padding: 18px 20px 10px; }
+  .model-card-footer { padding: 0 20px 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-card, .models-filters button { transition: none; }
+  .model-card-slot:hover .model-card { translate: none; }
+}
+@media (max-width: 380px) {
+  .model-site-price { font-size: 23px; }
+}
 </style>

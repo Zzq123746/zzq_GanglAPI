@@ -6,6 +6,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -116,7 +117,32 @@ func (h *PaymentHandler) RetryFulfillment(c *gin.Context) {
 	response.Success(c, gin.H{"message": "fulfillment retried"})
 }
 
+func (h *PaymentHandler) ConfirmManualPayment(c *gin.Context) {
+	orderID, ok := parseIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		TradeNo string  `json:"trade_no" binding:"required"`
+		Amount  float64 `json:"amount" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "transaction number and received amount are required")
+		return
+	}
+	operator := "admin"
+	if subject, exists := middleware.GetAuthSubjectFromContext(c); exists {
+		operator += ":" + strconv.FormatInt(subject.UserID, 10)
+	}
+	if err := h.paymentService.ConfirmManualPayment(c.Request.Context(), orderID, req.TradeNo, req.Amount, operator); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"message": "receipt confirmed"})
+}
+
 type AdminPaymentOrderResult struct {
+	ManualPayment       bool       `json:"manual_payment"`
 	ID                  int64      `json:"id"`
 	UserID              int64      `json:"user_id"`
 	UserEmail           string     `json:"user_email,omitempty"`
@@ -175,6 +201,7 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 		return nil
 	}
 	return &AdminPaymentOrderResult{
+		ManualPayment:       service.IsManualPaymentOrder(order),
 		ID:                  order.ID,
 		UserID:              order.UserID,
 		UserEmail:           order.UserEmail,

@@ -306,3 +306,41 @@ describe('PaymentProviderDialog payment guide', () => {
     expect(wrapper.emitted('save')).toBeUndefined()
   })
 })
+
+describe('personal collection QR configuration', () => {
+  it('keeps uploaded images and manual mode without enabling automatic refunds', async () => {
+    const provider = providerFactory({
+      provider_key: 'manual', name: 'Personal QR', supported_types: ['alipay', 'wxpay'],
+      config: { alipayQRCode: 'data:image/png;base64,AAAA', wxpayQRCode: 'data:image/png;base64,BBBB' },
+      payment_mode: 'manual', refund_enabled: true, allow_user_refund: true,
+    })
+    const wrapper = mountDialog({ editing: provider })
+    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    await nextTick()
+    expect(wrapper.findAll('input[type="file"]')).toHaveLength(2)
+    await wrapper.find('form').trigger('submit')
+    const payload = wrapper.emitted('save')?.[0]?.[0] as ProviderInstance
+    expect(payload.config).toEqual(provider.config)
+    expect(payload.payment_mode).toBe('manual')
+    expect(payload.refund_enabled).toBe(false)
+    expect(payload.allow_user_refund).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+it('prefills the bundled owner QR images when personal collection is selected', async () => {
+  const wrapper = mountDialog()
+  ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('manual')
+  await nextTick()
+  expect(wrapper.findAll('img').map(image => image.attributes('src'))).toEqual([
+    '/payment-qr/alipay-collection.jpg',
+    '/payment-qr/wechat-collection.jpg',
+  ])
+  await wrapper.find('input[type="text"]').setValue('Personal collection')
+  await wrapper.find('form').trigger('submit')
+  const payload = wrapper.emitted('save')?.[0]?.[0] as ProviderInstance
+  expect(payload.payment_mode).toBe('manual')
+  expect(payload.config.alipayQRCode).toBe('/payment-qr/alipay-collection.jpg')
+  expect(payload.config.wxpayQRCode).toBe('/payment-qr/wechat-collection.jpg')
+  wrapper.unmount()
+})

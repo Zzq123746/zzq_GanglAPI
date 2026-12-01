@@ -178,10 +178,15 @@ func (s *PaymentConfigService) countPendingOrdersByPlan(ctx context.Context, pla
 }
 
 var validProviderKeys = map[string]bool{
-	payment.TypeEasyPay: true, payment.TypeAlipay: true, payment.TypeWxpay: true, payment.TypeStripe: true, payment.TypeAirwallex: true,
+	payment.TypeManual: true, payment.TypeEasyPay: true, payment.TypeAlipay: true, payment.TypeWxpay: true, payment.TypeStripe: true, payment.TypeAirwallex: true,
 }
 
 func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req CreateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
+	if req.ProviderKey == payment.TypeManual {
+		req.PaymentMode = "manual"
+		req.RefundEnabled = false
+		req.AllowUserRefund = false
+	}
 	typesStr := joinTypes(req.SupportedTypes)
 	if err := validateProviderRequest(req.ProviderKey, req.Name, typesStr); err != nil {
 		return nil, err
@@ -193,6 +198,11 @@ func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req C
 	}
 	if err := s.validateVisibleMethodEnablementConflicts(ctx, 0, req.ProviderKey, typesStr, req.Enabled); err != nil {
 		return nil, err
+	}
+	if req.ProviderKey == payment.TypeManual && req.Enabled {
+		if err := validateManualPaymentMethods(req.Config, typesStr); err != nil {
+			return nil, err
+		}
 	}
 	if req.Enabled {
 		if err := s.validateProviderConfig(req.ProviderKey, req.Config); err != nil {
@@ -293,6 +303,12 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	if err != nil {
 		return nil, fmt.Errorf("load provider instance: %w", err)
 	}
+	if current.ProviderKey == payment.TypeManual {
+		mode, disabled := "manual", false
+		req.PaymentMode = &mode
+		req.RefundEnabled = &disabled
+		req.AllowUserRefund = &disabled
+	}
 	var pendingOrderCount *int
 	getPendingOrderCount := func() (int, error) {
 		if pendingOrderCount != nil {
@@ -365,6 +381,11 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	finalEnabled := current.Enabled
 	if req.Enabled != nil {
 		finalEnabled = *req.Enabled
+	}
+	if current.ProviderKey == payment.TypeManual && finalEnabled {
+		if err := validateManualPaymentMethods(configToValidate, nextSupportedTypes); err != nil {
+			return nil, err
+		}
 	}
 	if finalEnabled {
 		if err := s.validateProviderConfig(current.ProviderKey, configToValidate); err != nil {
@@ -542,4 +563,20 @@ func (s *PaymentConfigService) encryptConfig(cfg map[string]string) (string, err
 		return "", fmt.Errorf("marshal config: %w", err)
 	}
 	return string(data), nil
+}
+
+func validateManualPaymentMethods(config map[string]string, methods string) error {
+	selected := splitTypes(methods)
+	if len(selected) == 0 {
+		return infraerrors.BadRequest("VALIDATION_ERROR", "select a collection payment method")
+	}
+	for _, method := range selected {
+		if method != payment.TypeAlipay && method != payment.TypeWxpay {
+			return infraerrors.BadRequest("VALIDATION_ERROR", "personal QR supports only Alipay and WeChat")
+		}
+		if strings.TrimSpace(config[method+"QRCode"]) == "" {
+			return infraerrors.BadRequest("VALIDATION_ERROR", "upload a receipt QR image for each selected method")
+		}
+	}
+	return nil
 }

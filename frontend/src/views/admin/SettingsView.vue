@@ -6629,6 +6629,10 @@
                 </p>
               </div>
 
+              <p v-if="!siteContentSupported" role="status" class="text-sm text-amber-700 dark:text-amber-300">{{ t('siteContent.backendRequired') }}</p>
+              <SiteContentEditor v-model="form.api_docs_content" kind="docs" />
+              <SiteContentEditor v-model="form.faq_content" kind="faq" />
+
               <!-- Doc URL -->
               <div>
                 <label
@@ -7309,6 +7313,18 @@
                 </p>
               </div>
               <Toggle v-model="form.model_plaza_enabled" />
+            </div>
+
+            <div v-if="form.model_plaza_enabled" class="flex items-center justify-between gap-4">
+              <div>
+                <label for="model-plaza-admin-only" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t('admin.settings.features.modelPlaza.adminOnly') }}
+                </label>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.modelPlaza.adminOnlyHint') }}
+                </p>
+              </div>
+              <Toggle id="model-plaza-admin-only" v-model="form.model_plaza_admin_only" :aria-label="t('admin.settings.features.modelPlaza.adminOnly')" />
             </div>
 
             <div v-if="form.model_plaza_enabled" class="flex items-center justify-between">
@@ -8424,7 +8440,7 @@
             v-if="form.payment_enabled"
             :providers="providers"
             :loading="providersLoading"
-            :can-create="hasAnyPaymentTypeEnabled"
+            :can-create="enabledProviderKeyOptions.length > 0"
             :enabled-payment-types="form.payment_enabled_types"
             :all-payment-types="allPaymentTypes"
             :redirect-label="t('admin.settings.payment.easypayRedirect')"
@@ -8938,6 +8954,8 @@
 </template>
 
 <script setup lang="ts">
+import { siteContentError, SITE_CONTENT_LIMITS } from "@/utils/siteContent";
+import SiteContentEditor from "@/components/admin/SiteContentEditor.vue";
 import { DEFAULT_SITE_NAME, resolveSiteName } from "@/constants/branding";
 import { ref, reactive, computed, onMounted, watch } from "vue";
 import { listPlatformIds } from "@/constants/platformCatalog";
@@ -9134,6 +9152,7 @@ const { copyToClipboard } = useClipboard();
 
 const loading = ref(true);
 const loadFailed = ref(false);
+const siteContentSupported = ref(false);
 const saving = ref(false);
 const testingSmtp = ref(false);
 const sendingTestEmail = ref(false);
@@ -9779,6 +9798,8 @@ const form = reactive<SettingsForm>({
   api_base_url: "",
   contact_info: "",
   doc_url: "",
+  api_docs_content: "",
+  faq_content: "",
   home_content: "",
   compact_home_enabled: false,
   backend_mode_enabled: false,
@@ -10029,6 +10050,7 @@ const form = reactive<SettingsForm>({
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
   model_plaza_require_auth: false,
+  model_plaza_admin_only: false,
   model_plaza_description: '',
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
@@ -11014,6 +11036,7 @@ async function loadSettings() {
   loadFailed.value = false;
   try {
     const settings = await adminAPI.settings.getSettings();
+    siteContentSupported.value = typeof settings.api_docs_content === "string" && typeof settings.faq_content === "string";
     settings.payment_load_balance_strategy =
       settings.payment_load_balance_strategy || "round-robin";
     // Only assign non-null values from backend (null means unconfigured, keep defaults)
@@ -11285,6 +11308,18 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  if (!siteContentSupported.value && (form.api_docs_content?.trim() || form.faq_content?.trim())) {
+    appStore.showError(t("siteContent.backendRequired"));
+    return;
+  }
+  for (const kind of ["docs", "faq"] as const) {
+    const content = (kind === "docs" ? form.api_docs_content : form.faq_content) || "";
+    const error = siteContentError(content, kind);
+    if (error) {
+      appStore.showError(t(`siteContent.${error}`, { size: SITE_CONTENT_LIMITS[kind] / 1024 }));
+      return;
+    }
+  }
   saving.value = true;
   try {
     const normalizedTableDefaultPageSize = Math.floor(
@@ -11487,6 +11522,8 @@ async function saveSettings() {
       api_base_url: form.api_base_url,
       contact_info: form.contact_info,
       doc_url: form.doc_url,
+      api_docs_content: form.api_docs_content,
+      faq_content: form.faq_content,
       home_content: form.home_content,
       compact_home_enabled: form.compact_home_enabled,
       backend_mode_enabled: form.backend_mode_enabled,
@@ -11765,6 +11802,7 @@ async function saveSettings() {
       // Model Plaza feature switches + description
       model_plaza_enabled: form.model_plaza_enabled,
       model_plaza_require_auth: form.model_plaza_require_auth,
+      model_plaza_admin_only: form.model_plaza_admin_only,
       model_plaza_description: form.model_plaza_description,
       plugin_management_enabled: form.plugin_management_enabled,
       // Affiliate (邀请返利) feature switch
@@ -12541,10 +12579,6 @@ function isPaymentTypeEnabled(type: string): boolean {
   return form.payment_enabled_types.includes(type);
 }
 
-const hasAnyPaymentTypeEnabled = computed(
-  () => form.payment_enabled_types.length > 0,
-);
-
 function togglePaymentType(type: string) {
   if (form.payment_enabled_types.includes(type)) {
     form.payment_enabled_types = form.payment_enabled_types.filter(
@@ -12587,6 +12621,7 @@ const providerDialogRef = ref<InstanceType<
 > | null>(null);
 
 const providerKeyOptions = computed(() => [
+  { value: "manual", label: t("manualPayment.providerName") },
   { value: "easypay", label: t("admin.settings.payment.providerEasypay") },
   { value: "alipay", label: t("admin.settings.payment.providerAlipay") },
   { value: "wxpay", label: t("admin.settings.payment.providerWxpay") },
@@ -12596,7 +12631,7 @@ const providerKeyOptions = computed(() => [
 
 const enabledProviderKeyOptions = computed(() => {
   const enabled = form.payment_enabled_types;
-  return providerKeyOptions.value.filter((opt) => enabled.includes(opt.value));
+  return providerKeyOptions.value.filter((opt) => opt.value === "manual" || enabled.includes(opt.value));
 });
 
 const loadBalanceOptions = computed(() => [
@@ -12775,6 +12810,16 @@ async function handleSaveProvider(payload: Partial<ProviderInstance>) {
       await adminAPI.payment.updateProvider(editingProvider.value.id, payload);
     } else {
       await adminAPI.payment.createProvider(payload);
+    }
+    if (payload.provider_key === "manual" && payload.enabled) {
+      if (payload.supported_types?.includes("alipay")) {
+        form.payment_visible_method_alipay_source = "manual_alipay";
+        form.payment_visible_method_alipay_enabled = true;
+      }
+      if (payload.supported_types?.includes("wxpay")) {
+        form.payment_visible_method_wxpay_source = "manual_wxpay";
+        form.payment_visible_method_wxpay_enabled = true;
+      }
     }
     showProviderDialog.value = false;
     // Reload full list (API returns decrypted/formatted data with correct sort order)

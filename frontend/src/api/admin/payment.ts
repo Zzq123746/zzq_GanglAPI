@@ -110,6 +110,10 @@ export const adminPaymentAPI = {
     return apiClient.post(`/admin/payment/orders/${id}/cancel`)
   },
 
+  confirmManualPayment(id: number, data: { trade_no: string; amount: number }) {
+    return apiClient.post(`/admin/payment/orders/${id}/manual-confirm`, data)
+  },
+
   /** Retry recharge for a failed order */
   retryRecharge(id: number) {
     return apiClient.post(`/admin/payment/orders/${id}/retry`)

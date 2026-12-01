@@ -88,6 +88,28 @@ export interface ModelPlazaResponse {
   groups: ModelPlazaGroup[]
 }
 
+export type HomePricingModel = Pick<PlazaModel, 'name' | 'platform' | 'pricing' | 'long_context_basis' | 'time_pricing'>
+  & { official_pricing?: PlazaOfficialPricing | null }
+export type HomePricingGroup = Pick<ModelPlazaGroup,
+  'id' | 'name' | 'platform' | 'rate_multiplier' | 'user_rate_multiplier' |
+  'image_rate_independent' | 'image_rate_multiplier' | 'video_rate_independent' |
+  'video_rate_multiplier' | 'peak_rate_enabled'
+> & { models: HomePricingModel[] }
+
+export interface HomeModelPricingResponse {
+  groups: HomePricingGroup[]
+  official_pricing?: Record<string, PlazaOfficialPricing>
+}
+
+/** Homepage pricing is independent of the Model Plaza page's administrator-only setting. */
+export async function getHomeModelPricing(options?: { signal?: AbortSignal; models?: readonly string[] }): Promise<HomeModelPricingResponse> {
+  const { data } = await apiClient.get<HomeModelPricingResponse>('/home/model-pricing', {
+    signal: options?.signal,
+    params: options?.models?.length ? { models: options.models.join(',') } : undefined,
+  })
+  return data
+}
+
 /** 获取模型广场数据。开关未启用时后端返回 404。 */
 export async function getModelPlaza(options?: { signal?: AbortSignal }): Promise<ModelPlazaResponse> {
   const { data } = await apiClient.get<ModelPlazaResponse>('/model-plaza', {

@@ -5,7 +5,9 @@ on Apple devices and Helvetica Neue / Segoe UI / Arial for Latin fallback.
 Chinese uses native PingFang SC where available, then the locally hosted
 variable `noto-sans-sc-ui.woff2` (Noto Sans SC, weights 100–900). On Windows,
 this provides a consistent Chinese fallback for user-facing content.
-The homepage navigation explicitly uses MiSans Normal from Xiaomi; its
+The homepage navigation and small labels (model counts, capabilities, price
+labels and chart annotations) use MiSans Normal from Xiaomi at its supplied
+450 weight, without synthetic bold or italic. Its
 original files and separate license are documented in [misans/README.md](misans/README.md).
 Admin layouts retain their original font stack.
 
@@ -18,8 +20,8 @@ bundled or requested. Native rendering still varies by operating system.
 - https://www.apple.com.cn/global-cn/styles/sfpro-cn.css
 - https://developer.apple.com/fonts/
 
-`manrope-latin.woff2` is retained as an unused asset from the earlier design;
-it is no longer declared in CSS or requested by the interface.
+`manrope-latin.woff2` supplies the model names and price numerals on homepage
+model cards. It is declared as `Gangl UI Latin` within the card component.
 
 Manrope and Noto Sans SC are distributed under the SIL Open Font License 1.1; original copyright
 and license notices are preserved in `OFL-Manrope.txt` and `OFL-NotoSansSC.txt`.

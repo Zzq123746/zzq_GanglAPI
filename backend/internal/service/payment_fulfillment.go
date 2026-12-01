@@ -109,6 +109,9 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		slog.Error("order not found", "orderID", oid)
 		return nil
 	}
+	if IsManualPaymentOrder(o) {
+		return infraerrors.BadRequest("MANUAL_CONFIRMATION_REQUIRED", "personal QR payments require administrator confirmation")
+	}
 	instanceProviderKey := ""
 	if inst, instErr := s.getOrderProviderInstance(ctx, o); instErr == nil && inst != nil {
 		instanceProviderKey = inst.ProviderKey

@@ -196,6 +196,13 @@ const routes: RouteRecordRaw[] = [
     }
   },
 
+  {
+    path: '/faq',
+    name: 'SiteFAQ',
+    component: () => import('@/views/public/FAQView.vue'),
+    meta: { requiresAuth: false, title: 'FAQ', titleKey: 'experience.faqTitle' }
+  },
+
   // ==================== User Routes ====================
   {
     path: '/',
@@ -863,7 +870,7 @@ router.beforeEach(async (to, _from, next) => {
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return
     }
-    // Model Plaza:公开路由但受「启用开关 + 可选强制登录」双重控制(后端同口径 fail-closed)
+    // Model Plaza:公开路由受启用、管理员专属和登录要求控制，后端也校验权限。
     if (to.path === '/model-plaza') {
       if (!appStore.publicSettingsLoaded) {
         try {
@@ -884,7 +891,11 @@ router.beforeEach(async (to, _from, next) => {
         )
         return
       }
-      if (plazaSettings?.model_plaza_require_auth === true && !authStore.isAuthenticated) {
+      if (plazaSettings?.model_plaza_admin_only === true && !authStore.isAdmin) {
+        next(authStore.isAuthenticated ? '/dashboard' : { path: '/login', query: { redirect: to.fullPath } })
+        return
+      }
+      if ((plazaSettings?.model_plaza_require_auth === true || plazaSettings?.model_plaza_admin_only === true) && !authStore.isAuthenticated) {
         next({ path: '/login', query: { redirect: to.fullPath } })
         return
       }

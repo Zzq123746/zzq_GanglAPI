@@ -1,0 +1,27 @@
+/* Match PackyAPI's actual CustomFont face assignments, including its regular
+ * serif text face. See public/fonts/reference/README.md for the inspected source.
+ */
+@font-face {
+  font-family: 'Gangl Reference';
+  src: url('/fonts/reference/06fe80d45fc12f7f-s.p.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Gangl Reference';
+  src: url('/fonts/reference/0cd27f4e808e3c8d-s.p.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --site-font: 'Gangl Reference', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, Helvetica, 'Gangl Sans SC', sans-serif;
+}
+
+body {
+  font-family: var(--site-font);
+  font-weight: 400;
+}

@@ -25,7 +25,7 @@ export type OrderType = 'balance' | 'subscription'
 
 // ==================== Configuration ====================
 
-/** 充值赠送档位：支付金额 ≥ min_amount 时在到账基数上赠送 bonus_percent% */
+/** 固定金额优惠：输入金额等于 min_amount 才生效；沿用旧字段名以兼容 API。 */
 export interface RechargeBonusTier {
   min_amount: number
   bonus_percent: number
@@ -95,6 +95,7 @@ export interface CheckoutInfoResponse {
 // ==================== Orders ====================
 
 export interface PaymentOrder {
+  manual_payment?: boolean
   id: number
   user_id: number
   amount: number

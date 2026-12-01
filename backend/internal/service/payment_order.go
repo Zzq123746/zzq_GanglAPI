@@ -68,7 +68,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		orderAmount = plan.Price
 		limitAmount = plan.Price
 	} else if req.OrderType == payment.OrderTypeBalance {
-		// 阈值按支付金额命中。赠金模式：到账 = 基数 + 赠送；折扣模式：到账 = 基数，实付基数按折扣减少。
+		// 输入金额须精确匹配优惠档位。赠金模式：到账 = 基数 + 赠送；折扣模式：到账 = 基数，实付基数按折扣减少。
 		quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
 		limitAmount = quote.PayBase
 		bonusAmount = quote.Bonus
@@ -283,7 +283,7 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 		snapshot["provider_key"] = providerKey
 	}
 
-	paymentMode := strings.TrimSpace(sel.PaymentMode)
+	paymentMode := paymentDisplayMode(sel)
 	if paymentMode != "" {
 		snapshot["payment_mode"] = paymentMode
 	}
@@ -763,7 +763,7 @@ func buildCreateOrderResponse(order *dbent.PaymentOrder, req CreateOrderRequest,
 		JSAPI:        pr.JSAPI,
 		JSAPIPayload: pr.JSAPI,
 		ExpiresAt:    order.ExpiresAt,
-		PaymentMode:  sel.PaymentMode,
+		PaymentMode:  paymentDisplayMode(sel),
 	}
 }
 
@@ -908,4 +908,14 @@ func (s *PaymentService) AdminListOrders(ctx context.Context, userID int64, p Or
 		return nil, 0, fmt.Errorf("query admin orders: %w", err)
 	}
 	return orders, total, nil
+}
+
+func paymentDisplayMode(sel *payment.InstanceSelection) string {
+	if sel != nil && sel.ProviderKey == payment.TypeManual {
+		return "manual"
+	}
+	if sel == nil {
+		return ""
+	}
+	return strings.TrimSpace(sel.PaymentMode)
 }

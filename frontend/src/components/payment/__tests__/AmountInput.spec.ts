@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import AmountInput from '../AmountInput.vue'
+import zh from '@/i18n/locales/zh'
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
-    t: (key: string, params?: Record<string, unknown>) =>
-      params && 'amount' in params ? `${key} ${String(params.amount)}` : key,
+    t: (key: string, params?: Record<string, unknown>) => {
+      const message = key.split('.').reduce<unknown>((value, part) =>
+        value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined, zh)
+      return String(message ?? key).replace(/\{(\w+)\}/g, (_, name) => String(params?.[name] ?? ''))
+    },
   }),
 }))
 enableAutoUnmount(afterEach)
@@ -47,10 +51,11 @@ describe('recharge bonus hints on quick amounts', () => {
     { min_amount: 500, bonus_percent: 30 },
   ]
 
-  it('renders no badge or second line when no tiers are configured', () => {
+  it('shows wallet credit without advertising a bonus when no tiers are configured', () => {
     const wrapper = mount(AmountInput, { props: { modelValue: null, amounts: [50, 100, 500] } })
     expect(wrapper.find('[data-testid="quick-amount-bonus-badge"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="quick-amount-credited"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="quick-amount-benefit"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="quick-amount-50"]').text()).toContain('合计到账$50.00')
   })
 
   it('bonus mode: price tag only on amounts that hit a tier, credited totals on every button', () => {
@@ -61,23 +66,26 @@ describe('recharge bonus hints on quick amounts', () => {
 
     expect(below.find('[data-testid="quick-amount-bonus-badge"]').exists()).toBe(false)
     expect(below.get('[data-testid="quick-amount-credited"]').text()).toContain('$50.00')
-    expect(first.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('+20%')
+    expect(first.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('赠送 20%')
+    expect(first.get('[data-testid="quick-amount-benefit"]').text()).toContain('+$20.00')
     expect(first.get('[data-testid="quick-amount-credited"]').text()).toContain('$120.00')
-    expect(second.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('+30%')
+    expect(second.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('赠送 30%')
+    expect(second.get('[data-testid="quick-amount-benefit"]').text()).toContain('+$150.00')
     expect(second.get('[data-testid="quick-amount-credited"]').text()).toContain('$650.00')
   })
 
   it('bonus mode: matches tiers by the entered amount but credits by the multiplier', () => {
     const wrapper = mount(AmountInput, {
-      props: { modelValue: null, amounts: [1000], bonusTiers: tiers, multiplier: 0.14 },
+      props: { modelValue: null, amounts: [500], bonusTiers: tiers, multiplier: 0.14 },
     })
-    const button = wrapper.get('[data-testid="quick-amount-1000"]')
-    expect(button.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('+30%')
-    // 1000 × 0.14 = 140 base, +30% = 182
-    expect(button.get('[data-testid="quick-amount-credited"]').text()).toContain('$182.00')
+    const button = wrapper.get('[data-testid="quick-amount-500"]')
+    expect(button.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('赠送 30%')
+    expect(button.get('[data-testid="quick-amount-benefit"]').text()).toContain('+$21.00')
+    // 500 × 0.14 = 70 base, +30% = 91
+    expect(button.get('[data-testid="quick-amount-credited"]').text()).toContain('$91.00')
   })
 
-  it('discount mode: tag reads N% OFF and the second line shows the discounted payment', () => {
+  it('separates payment savings from wallet credit in discount mode', () => {
     const wrapper = mount(AmountInput, {
       props: { modelValue: null, amounts: [50, 500], bonusTiers: tiers, bonusMode: 'discount', currency: 'USD' },
     })
@@ -85,8 +93,34 @@ describe('recharge bonus hints on quick amounts', () => {
     const hit = wrapper.get('[data-testid="quick-amount-500"]')
     expect(below.find('[data-testid="quick-amount-bonus-badge"]').exists()).toBe(false)
     expect(below.get('[data-testid="quick-amount-credited"]').text()).toContain('50.00')
-    expect(hit.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('30% OFF')
+    expect(hit.get('[data-testid="quick-amount-bonus-badge"]').text()).toBe('立减 30%')
+    expect(hit.get('[data-testid="quick-amount-benefit"]').text()).toContain('立省 $150.00')
+    expect(hit.get('[data-testid="quick-amount-credited"]').text()).toContain('$500.00')
     // 500 × (1 − 30%) = 350
-    expect(hit.get('[data-testid="quick-amount-credited"]').text()).toContain('350.00')
+    expect(hit.get('.amount-discount-pay').text()).toContain('350.00')
+    expect(hit.text()).not.toContain('额外赠送')
+  })
+
+  it('keeps the original order amount when selecting a discounted preset and updates on mode changes', async () => {
+    const wrapper = mount(AmountInput, {
+      props: { modelValue: null, amounts: [100, 500], bonusTiers: tiers, bonusMode: 'discount', multiplier: 0.14 },
+    })
+    const hit = wrapper.get('[data-testid="quick-amount-500"]')
+    await hit.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[500]])
+    expect(hit.get('[data-testid="quick-amount-credited"]').text()).toContain('$70.00')
+    await wrapper.setProps({ bonusMode: 'bonus', modelValue: 500 })
+    expect(hit.attributes('aria-pressed')).toBe('true')
+    expect(hit.get('[data-testid="quick-amount-benefit"]').text()).toContain('+$21.00')
+    expect(hit.get('[data-testid="quick-amount-credited"]').text()).toContain('$91.00')
+    expect(hit.find('.amount-discount-pay').exists()).toBe(false)
+  })
+
+  it('does not advertise an invalid discount that the checkout will not apply', () => {
+    const wrapper = mount(AmountInput, {
+      props: { modelValue: null, amounts: [100], bonusTiers: [{ min_amount: 100, bonus_percent: 100 }], bonusMode: 'discount' },
+    })
+    expect(wrapper.find('[data-testid="quick-amount-bonus-badge"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="quick-amount-credited"]').text()).toContain('$100.00')
   })
 })

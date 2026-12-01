@@ -149,9 +149,17 @@ func NormalizePaymentSource(source string) string {
 }
 
 func NormalizeVisibleMethodSource(method, source string) string {
+	if strings.EqualFold(strings.TrimSpace(source), payment.TypeManual) && (NormalizeVisibleMethod(method) == payment.TypeAlipay || NormalizeVisibleMethod(method) == payment.TypeWxpay) {
+		if NormalizeVisibleMethod(method) == payment.TypeAlipay {
+			return "manual_alipay"
+		}
+		return "manual_wxpay"
+	}
 	switch NormalizeVisibleMethod(method) {
 	case payment.TypeAlipay:
 		switch strings.TrimSpace(strings.ToLower(source)) {
+		case "manual_alipay":
+			return "manual_alipay"
 		case VisibleMethodSourceOfficialAlipay, payment.TypeAlipay, payment.TypeAlipayDirect, "official":
 			return VisibleMethodSourceOfficialAlipay
 		case VisibleMethodSourceEasyPayAlipay, payment.TypeEasyPay:
@@ -159,6 +167,8 @@ func NormalizeVisibleMethodSource(method, source string) string {
 		}
 	case payment.TypeWxpay:
 		switch strings.TrimSpace(strings.ToLower(source)) {
+		case "manual_wxpay":
+			return "manual_wxpay"
 		case VisibleMethodSourceOfficialWechat, payment.TypeWxpay, payment.TypeWxpayDirect, "wechat", "official":
 			return VisibleMethodSourceOfficialWechat
 		case VisibleMethodSourceEasyPayWechat, payment.TypeEasyPay:
@@ -170,6 +180,8 @@ func NormalizeVisibleMethodSource(method, source string) string {
 
 func VisibleMethodProviderKeyForSource(method, source string) (string, bool) {
 	switch NormalizeVisibleMethodSource(method, source) {
+	case "manual_alipay", "manual_wxpay":
+		return payment.TypeManual, true
 	case VisibleMethodSourceOfficialAlipay:
 		return payment.TypeAlipay, NormalizeVisibleMethod(method) == payment.TypeAlipay
 	case VisibleMethodSourceEasyPayAlipay:

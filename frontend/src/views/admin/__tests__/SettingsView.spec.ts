@@ -7,6 +7,7 @@ import enSettings from "@/i18n/locales/en/admin/settings";
 import zhCommon from "@/i18n/locales/zh/common";
 import zhSettings from "@/i18n/locales/zh/admin/settings";
 import SettingsView from "../SettingsView.vue";
+import SiteContentEditor from "@/components/admin/SiteContentEditor.vue";
 
 const {
   getSettings,
@@ -388,6 +389,8 @@ const baseSettingsResponse = {
   api_base_url: "",
   contact_info: "",
   doc_url: "",
+  api_docs_content: "",
+  faq_content: "",
   home_content: "",
   compact_home_enabled: false,
   hide_ccs_import_button: false,
@@ -564,6 +567,7 @@ function mountView() {
         ProxySelector: true,
         ImageUpload: ImageUploadStub,
         BackupSettings: true,
+        EmailTemplateEditor: true,
       },
     },
   });
@@ -764,6 +768,28 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ compact_home_enabled: true }),
     );
+  });
+
+  it("loads and saves administrator-only Model Plaza access", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, model_plaza_enabled: true, model_plaza_admin_only: true });
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect((wrapper.get('#model-plaza-admin-only').element as HTMLInputElement).checked).toBe(true);
+    await wrapper.get('#model-plaza-admin-only').setValue(false);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      model_plaza_enabled: true, model_plaza_admin_only: false,
+    }));
+
+    await wrapper.get('#model-plaza-admin-only').setValue(true);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      model_plaza_enabled: true, model_plaza_admin_only: true,
+    }));
+    wrapper.unmount();
   });
 
   it("renders panel rate limit card and saves settings", async () => {
@@ -1079,7 +1105,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
     await openPaymentTab(wrapper);
 
-    // 回填按阈值升序，并渲染区间预览（首段为「不赠送」）
+    // 按固定金额排序，预览明确其他金额无优惠。
     let rows = wrapper.findAll('[data-testid="recharge-bonus-tier-row"]');
     expect(rows).toHaveLength(2);
     const minValue = (row: (typeof rows)[number]) =>
@@ -1087,7 +1113,7 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(minValue(rows[0]!)).toBe("100");
     expect(minValue(rows[1]!)).toBe("500");
     expect(wrapper.get('[data-testid="recharge-bonus-tier-preview"]').text()).toContain(
-      "admin.settings.payment.rechargeBonus.previewRangeNone",
+      "admin.settings.payment.rechargeBonus.previewOther",
     );
 
     await wrapper.get('[data-testid="recharge-bonus-tier-add"]').trigger("click");
@@ -1114,7 +1140,7 @@ describe("admin SettingsView payment visible method controls", () => {
     rows = wrapper.findAll('[data-testid="recharge-bonus-tier-row"]');
     expect(rows[2]!.find('[data-testid="recharge-bonus-tier-error"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="recharge-bonus-tier-preview"]').text()).toContain(
-      "admin.settings.payment.rechargeBonus.previewRangeDiscount",
+      "admin.settings.payment.rechargeBonus.previewExactDiscount",
     );
 
     const notice = wrapper.get('[data-testid="recharge-bonus-notice-input"]');
@@ -1258,6 +1284,31 @@ describe("admin SettingsView payment visible method controls", () => {
         rewrite_message_cache_control: true,
       }),
     );
+  });
+
+  it("publishes imported documents through settings and refreshes public content", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const editors = wrapper.findAllComponents(SiteContentEditor);
+    editors.find(editor => editor.props("kind") === "docs")!.vm.$emit("update:modelValue", "# API\nMy documentation");
+    editors.find(editor => editor.props("kind") === "faq")!.vm.$emit("update:modelValue", "## My question\nMy answer");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ api_docs_content: "# API\nMy documentation", faq_content: "## My question\nMy answer" }));
+    expect(fetchPublicSettings).toHaveBeenCalledWith(true);
+    wrapper.unmount();
+  });
+
+  it("does not claim to save documents against an older backend", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, api_docs_content: undefined, faq_content: undefined });
+    const wrapper = mountView();
+    await flushPromises();
+    wrapper.findAllComponents(SiteContentEditor).find(editor => editor.props("kind") === "docs")!.vm.$emit("update:modelValue", "# API\nDraft");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(showError).toHaveBeenCalledWith("siteContent.backendRequired");
+    wrapper.unmount();
   });
 
   it("submits Claude OAuth system prompt injection gateway settings", async () => {

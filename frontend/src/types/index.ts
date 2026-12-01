@@ -238,6 +238,8 @@ export interface PublicSettings {
   api_base_url: string
   contact_info: string
   doc_url: string
+  api_docs_content?: string
+  faq_content?: string
   home_content: string
   compact_home_enabled: boolean
   hide_ccs_import_button: boolean
@@ -283,6 +285,8 @@ export interface PublicSettings {
   payment_balance_disabled: boolean
   model_plaza_enabled: boolean
   model_plaza_require_auth: boolean
+  /** Restricts the plaza and its navigation entries to authenticated administrators. */
+  model_plaza_admin_only?: boolean
   plugin_management_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean

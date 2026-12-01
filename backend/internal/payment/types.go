@@ -12,6 +12,7 @@ type PaymentType = string
 
 // Supported payment type constants.
 const (
+	TypeManual       PaymentType = "manual"
 	TypeAlipay       PaymentType = "alipay"
 	TypeWxpay        PaymentType = "wxpay"
 	TypeAlipayDirect PaymentType = "alipay_direct"

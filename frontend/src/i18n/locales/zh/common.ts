@@ -83,6 +83,7 @@ export default {
       enable: '启用自动刷新',
       countdown: '自动刷新: {seconds}s',
       seconds: '{n} 秒',
+      minutes: '{n} 分钟',
     },
     view: '查看',
     settings: '设置',

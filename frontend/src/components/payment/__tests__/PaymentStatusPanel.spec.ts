@@ -73,6 +73,29 @@ describe('PaymentStatusPanel', () => {
     vi.useRealTimers()
   })
 
+  it('displays a personal collection image and waits for admin confirmation without querying a gateway', async () => {
+    pollOrderStatus.mockResolvedValue(orderFactory('PENDING'))
+    const image = 'data:image/png;base64,aGVsbG8='
+    const wrapper = mount(PaymentStatusPanel, {
+      props: { orderId: 42, qrCode: image, paymentMode: 'manual', expiresAt: '2099-01-01T12:30:00Z', paymentType: 'wxpay', outTradeNo: 'sub2_manual_42', payAmount: 50 },
+      global: { stubs: { Icon: true } },
+    })
+    await flushPromises()
+    expect(wrapper.get('img').attributes('src')).toBe(image)
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(wrapper.find('a[download]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('manualPayment.waiting')
+    expect(wrapper.text()).toContain('sub2_manual_42')
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(verifyOrder).not.toHaveBeenCalled()
+    expect(toCanvas).not.toHaveBeenCalled()
+    expect(wrapper.emitted('success')).toBeUndefined()
+    pollOrderStatus.mockResolvedValue(orderFactory('COMPLETED'))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.emitted('success')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('treats RECHARGING as a successful terminal state', async () => {
     pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
 
@@ -290,7 +313,8 @@ describe('PaymentStatusPanel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="alipay-qr-fallback"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('payment.qr.saveQRCode')
+    expect(wrapper.text()).not.toContain('payment.qr.saveQRCode')
+    expect(wrapper.find('[data-test="save-alipay-qr"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('sub2_20260420abcd1234')
     expect(toCanvas).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 'https://qr.alipay.com/dynamic-order-42', expect.any(Object))
 

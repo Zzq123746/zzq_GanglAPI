@@ -15,13 +15,6 @@ export interface RechargeBonusTierDraft {
   bonus_percent: number | null
 }
 
-export interface RechargeBonusInterval {
-  from: number
-  /** null 表示开区间（≥ from） */
-  to: number | null
-  percent: number
-}
-
 export interface RechargeBonusQuote {
   mode: RechargeBonusMode
   /** 命中档位的百分比；未命中或未产生优惠时为 0 */
@@ -127,15 +120,10 @@ export function isDuplicateRechargeBonusMinAmount(tiers: RechargeBonusTierDraft[
   return tiers.some((tier, i) => i !== index && isRechargeBonusMinAmountValid(tier.min_amount) && minAmountKey(tier.min_amount) === key)
 }
 
-// 命中规则：取不超过支付金额的最大阈值档位；与后端 matchRechargeBonusTier 一致。
+// 仅匹配配置的固定金额；min_amount 沿用 API 字段名，不再表示最低门槛。
 export function matchRechargeBonusTier(tiers: RechargeBonusTier[], paymentAmount: number): RechargeBonusTier | null {
   if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) return null
-  let matched: RechargeBonusTier | null = null
-  for (const tier of tiers) {
-    if (paymentAmount + AMOUNT_EPSILON < tier.min_amount) continue
-    if (!matched || tier.min_amount > matched.min_amount) matched = tier
-  }
-  return matched
+  return tiers.find(tier => Math.abs(paymentAmount - tier.min_amount) <= AMOUNT_EPSILON) ?? null
 }
 
 // 赠送额度 = 到账基数 × 百分比，保留两位小数；与后端 calculateRechargeBonus 一致。
@@ -151,7 +139,7 @@ export interface RechargeBonusQuoteOptions {
   currencyDigits?: number
 }
 
-// 充值页报价：阈值按支付金额比较；赠金模式按到账基数加赠送，折扣模式按百分比减实付。
+// 充值页报价：按输入金额精确匹配档位；赠金模式按到账基数加赠送，折扣模式按百分比减实付。
 // 与后端 quoteRechargeBonus 一致（含折扣 ≥ 100% 的 fail-safe）。
 export function quoteRechargeBonus(
   tiers: RechargeBonusTier[],
@@ -184,20 +172,6 @@ export function quoteRechargeBonus(
   quote.credited = roundRechargeAmount(base + bonus)
   quote.percent = tier.bonus_percent
   return quote
-}
-
-// 区间预览：把升序阈值列表展开为 [from, to) 区间；首档阈值 > 0 时补一段「无优惠」。
-export function describeRechargeBonusIntervals(tiers: RechargeBonusTier[]): RechargeBonusInterval[] {
-  const sorted = [...tiers].sort((a, b) => a.min_amount - b.min_amount)
-  const out: RechargeBonusInterval[] = []
-  if (sorted.length === 0) return out
-  if (sorted[0]!.min_amount > 0) {
-    out.push({ from: 0, to: sorted[0]!.min_amount, percent: 0 })
-  }
-  sorted.forEach((tier, index) => {
-    out.push({ from: tier.min_amount, to: sorted[index + 1]?.min_amount ?? null, percent: tier.bonus_percent })
-  })
-  return out
 }
 
 // 展示用：去掉多余的小数 0（20 → "20"，12.5 → "12.5"）。

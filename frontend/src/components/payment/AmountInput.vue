@@ -1,67 +1,68 @@
 <template>
-  <div class="amount-picker space-y-6">
+  <div class="amount-picker">
     <!-- Quick Amount Buttons -->
     <div>
-      <p class="mb-3 block text-sm font-medium text-gray-700 dark:text-gray-300">
-        {{ t('payment.quickAmounts') }}
-      </p>
-      <div class="amount-presets grid grid-cols-3 gap-3">
+      <div class="amount-presets-heading">
+        <p>{{ t('payment.rechargeDesign.selectCredit') }}</p>
+        <span>{{ t('payment.rechargeBenefits.currencyHint', { currency: normalizePaymentCurrency(currency) }) }}</span>
+      </div>
+      <div class="amount-presets">
         <button
-          v-for="amt in filteredAmounts"
+          v-for="{ amount: amt, quote } in presets"
           :key="amt"
           type="button"
           class="amount-option"
-          :class="{ 'is-selected': modelValue === amt, 'has-bonus': quoteFor(amt).percent > 0 }"
+          :class="{ 'is-selected': modelValue === amt, 'has-bonus': quote.percent > 0 }"
           :aria-pressed="modelValue === amt"
           :data-testid="`quick-amount-${amt}`"
           @click="selectAmount(amt)"
         >
-          <!-- Keep the offer inside the tile so it cannot overlap adjacent amounts. -->
-          <span
-            v-if="quoteFor(amt).percent > 0"
-            class="amount-bonus-badge"
-            data-testid="quick-amount-bonus-badge"
-          >
-            {{ badgeText(amt) }}
+          <span class="amount-conversion">
+            <span class="amount-payment">
+              <span class="amount-label">{{ t('payment.amountLabel') }}</span>
+              <span class="amount-value"><small>{{ currencySymbol(currency) }}</small>{{ amt }}</span>
+            </span>
+            <svg class="amount-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <span class="amount-credit" data-testid="quick-amount-credited">
+              <span class="amount-label">{{ t('payment.rechargeBenefits.totalCredit') }}</span>
+              <strong>${{ quote.credited.toFixed(2) }}</strong>
+            </span>
           </span>
-          <span class="amount-value"><small>{{ currencySymbol(currency) }}</small>{{ amt }}</span>
-          <svg v-if="modelValue === amt" class="amount-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="m4 8 2.5 2.5L12 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <!-- 配置了优惠阶梯时，所有按钮都显示第二行，保持高度一致：赠金显示到账 USD，折扣显示折后实付 -->
-          <span
-            v-if="showSecondLine"
-            :class="[
-              'mt-0.5 block text-[11px] font-normal leading-tight',
-              quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
-            ]"
-            data-testid="quick-amount-credited"
-          >{{ secondLine(amt) }}</span>
+          <span class="amount-option-footer">
+            <span v-if="quote.percent > 0" class="amount-benefit" data-testid="quick-amount-benefit">
+              <span class="amount-bonus-badge" data-testid="quick-amount-bonus-badge">
+                {{ t(bonusMode === 'discount' ? 'payment.rechargeBenefits.discountBadge' : 'payment.rechargeBenefits.bonusBadge', { percent: formatRechargeBonusNumber(quote.percent) }) }}
+              </span>
+              <span>{{ t(bonusMode === 'discount' ? 'payment.rechargeBenefits.saved' : 'payment.rechargeBenefits.extraBonus') }} <strong>{{ bonusMode === 'discount' ? formatPaymentAmount(amt - quote.payBase, currency) : `+$${quote.bonus.toFixed(2)}` }}</strong></span>
+            </span>
+            <span v-else class="amount-no-bonus">{{ t('payment.rechargeBenefits.standard') }}</span>
+            <span class="amount-check" :class="{ 'is-checked': modelValue === amt }" aria-hidden="true">
+              <svg v-if="modelValue === amt" viewBox="0 0 16 16" fill="none"><path d="m4 8 2.5 2.5L12 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </span>
+          </span>
+          <span v-if="bonusMode === 'discount'" class="amount-discount-pay">
+            {{ t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(quote.payBase, currency) }) }}
+          </span>
         </button>
+        <div class="amount-custom-tile" :class="{ 'is-custom': modelValue && !presets.some(preset => preset.amount === modelValue) }">
+          <label :for="inputId">{{ t('payment.customAmount') }}</label>
+          <div class="amount-custom-control">
+            <span class="amount-input-currency">{{ currencySymbol(currency) }}</span>
+            <input
+              :id="inputId"
+              type="text"
+              inputmode="decimal"
+              :value="customText"
+              :placeholder="placeholderText"
+              class="amount-custom-input"
+              @input="handleInput"
+            />
+            <span class="amount-input-code">{{ normalizePaymentCurrency(currency) }}</span>
+          </div>
+          <p>{{ t('payment.rechargeDesign.customHint') }}</p>
+        </div>
       </div>
-    </div>
-
-    <!-- Custom Amount Input -->
-    <div>
-      <label :for="inputId" class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-        {{ t('payment.customAmount') }}
-      </label>
-      <div class="relative">
-        <span class="amount-input-currency">
-          {{ currencySymbol(currency) }}
-        </span>
-        <input
-          :id="inputId"
-          type="text"
-          inputmode="decimal"
-          :value="customText"
-          :placeholder="placeholderText"
-          class="input amount-custom-input w-full py-3"
-          :style="{ paddingLeft: `${Math.max(2.5, currencySymbol(currency).length * 0.65 + 1.5)}rem` }"
-          @input="handleInput"
-        />
-        <span class="amount-input-code">{{ normalizePaymentCurrency(currency) }}</span>
-      </div>
+      <p class="amount-presets-note">{{ t('payment.rechargeBenefits.amountHint') }}</p>
     </div>
   </div>
 </template>
@@ -78,7 +79,7 @@ const props = withDefaults(defineProps<{
   modelValue: number | null
   min?: number
   max?: number
-  /** 充值优惠阶梯（按 min_amount 升序）；为空时不显示价签与第二行 */
+  /** 充值优惠阶梯；仅命中有效优惠时显示优惠价签 */
   bonusTiers?: RechargeBonusTier[]
   /** 阶梯模式：bonus 赠金 / discount 折扣 */
   bonusMode?: RechargeBonusMode
@@ -87,7 +88,7 @@ const props = withDefaults(defineProps<{
   /** 支付币种（折扣模式第二行实付金额的币种与精度） */
   currency?: string
 }>(), {
-  amounts: () => [10, 20, 50, 100, 200, 500, 1000, 2000, 5000],
+  amounts: () => [50, 100, 200, 500],
   min: 0,
   max: 0,
   bonusTiers: () => [],
@@ -106,11 +107,11 @@ const inputId = useId()
 const customText = ref('')
 
 // 0 = no limit
-const filteredAmounts = computed(() =>
-  props.amounts.filter((a) => (props.min <= 0 || a >= props.min) && (props.max <= 0 || a <= props.max))
+const presets = computed(() =>
+  props.amounts
+    .filter((a) => (props.min <= 0 || a >= props.min) && (props.max <= 0 || a <= props.max))
+    .map(amount => ({ amount, quote: quoteFor(amount) }))
 )
-
-const showSecondLine = computed(() => props.bonusTiers.length > 0)
 
 function currencyDigits(): number {
   if (!props.currency) return 2
@@ -127,20 +128,6 @@ function quoteFor(amt: number) {
     mode: props.bonusMode,
     currencyDigits: currencyDigits(),
   })
-}
-
-// 价签文案：赠金「+20%」，折扣「20% OFF」
-function badgeText(amt: number): string {
-  const percent = formatRechargeBonusNumber(quoteFor(amt).percent)
-  return props.bonusMode === 'discount' ? `${percent}% OFF` : `+${percent}%`
-}
-
-function secondLine(amt: number): string {
-  const quote = quoteFor(amt)
-  if (props.bonusMode === 'discount') {
-    return t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(quote.payBase, props.currency) })
-  }
-  return t('payment.rechargeBonus.creditedShort', { amount: '$' + quote.credited.toFixed(2) })
 }
 
 const placeholderText = computed(() => {
@@ -184,28 +171,26 @@ watch(() => props.modelValue, (v) => {
 }, { immediate: true })
 </script>
 
+<style scoped src="./checkoutOptions.css"></style>
+
 <style scoped>
-.amount-option { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 78px; padding: 18px 8px; border: 1px solid var(--experience-border, #e5e7ec); border-radius: 11px; color: var(--experience-ink, #191b21); background: var(--surface-canvas, #f7f8fa); transition: border-color .15s, background .15s; }
-.amount-option:hover { border-color: var(--billing-accent, var(--experience-accent)); }
-.amount-option.is-selected { border-color: var(--billing-accent, var(--experience-accent)); background: var(--billing-tint, var(--experience-tint)); color: var(--billing-accent, var(--experience-accent)); box-shadow: inset 0 0 0 1px var(--billing-accent, var(--experience-accent)); }
-.amount-value { display: flex; align-items: baseline; gap: 4px; font-size: 23px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.amount-value small { font-size: 12px; font-weight: 400; opacity: .65; }
-.amount-check { position: absolute; bottom: 5px; right: 5px; width: 15px; height: 15px; }
-.amount-option.has-bonus { padding-top: 30px; }
-.amount-bonus-badge { position: absolute; top: 0; right: 0; max-width: 100%; padding: 2px 7px; border-radius: 0 10px 0 7px; background: #fce8dd; color: #a64019; font-size: 10px; font-weight: 600; overflow-wrap: anywhere; }
-.dark .amount-bonus-badge { background: #482b24; color: #ffc4a6; }
-.amount-custom-input { min-height: 52px; padding-right: 3.5rem; font-size: 16px; font-variant-numeric: tabular-nums; }
-.amount-input-currency, .amount-input-code { position: absolute; top: 50%; transform: translateY(-50%); color: var(--experience-muted); pointer-events: none; }
-.amount-input-currency { left: 16px; font-size: 16px; }
-.amount-input-code { right: 16px; font-size: 11px; }
-.amount-option:focus-visible { outline: 2px solid var(--billing-accent, var(--experience-accent)); outline-offset: 3px; }
-@media (max-width: 420px) {
-  .amount-presets { gap: 10px; }
-  .amount-value { font-size: 20px; gap: 3px; }
-  .amount-value small { font-size: 10px; }
-  .amount-option { min-height: 72px; padding-inline: 4px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .amount-option { transition: none; }
+.amount-picker { container-type: inline-size; }
+.amount-presets-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; margin-bottom: 22px; }
+.amount-presets-heading p { color: var(--billing-ink, var(--experience-ink)); font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.amount-presets-heading > span { color: var(--billing-muted, var(--experience-muted)); font-size: 12px; }
+.amount-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.amount-custom-tile { display: flex; flex-direction: column; justify-content: center; gap: 9px; min-width: 0; padding: 16px 20px; border: 1px dashed var(--billing-border, #cad5e3); border-radius: 14px; background: var(--billing-custom, #f3f6fb); }
+.amount-custom-tile:focus-within, .amount-custom-tile.is-custom { border-style: solid; border-color: var(--billing-accent, #376cbd); }
+.amount-custom-tile label { color: var(--billing-ink, var(--experience-ink)); font-size: 13px; font-weight: 500; }
+.amount-custom-control { display: flex; align-items: baseline; gap: 6px; padding-bottom: 7px; border-bottom: 1px solid var(--billing-border, #cad5e3); }
+.amount-custom-input { min-width: 0; width: 100%; padding: 0; border: 0; outline: none; box-shadow: none; background: transparent; color: var(--billing-ink, var(--experience-ink)); font-size: 22px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.amount-custom-input::placeholder { color: var(--billing-muted, var(--experience-muted)); font-size: 14px; }
+.amount-input-currency { color: var(--billing-ink, var(--experience-ink)); font-size: 16px; }
+.amount-input-code { flex-shrink: 0; color: var(--billing-muted, var(--experience-muted)); font-size: 11px; }
+.amount-custom-tile p, .amount-presets-note { color: var(--billing-muted, var(--experience-muted)); font-size: 11px; line-height: 1.7; }
+.amount-presets-note { margin-top: 18px; max-width: 68ch; }
+@container (max-width: 580px) {
+  .amount-presets { grid-template-columns: minmax(0, 1fr); }
+  .amount-custom-tile { padding: 18px 20px; }
 }
 </style>

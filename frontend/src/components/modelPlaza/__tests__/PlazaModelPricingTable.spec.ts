@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PlazaModelPricingTable from '../PlazaModelPricingTable.vue'
 import type { PlazaModel } from '@/api/modelPlaza'
+import type { ModelPlazaGroup } from '@/api/modelPlaza'
+import { summarizeHomeModelPricing } from '@/utils/homeModelPricing'
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -58,6 +60,37 @@ function mountTable(
 }
 
 describe('PlazaModelPricingTable', () => {
+  it('matches first-tier homepage input and output prices to the corresponding plaza prices at fractional rates', () => {
+    const model = tokenModel({ pricing: {
+      ...tokenModel().pricing!,
+      cache_write_1h_price: 6e-6,
+      cache_write_12h_price: 8e-6,
+      intervals: [
+        { min_tokens: 1000, max_tokens: null, input_price: null, output_price: null,
+          cache_read_price: null, cache_write_price: null, per_request_price: null,
+          input_multiplier: 2, output_multiplier: 1.5, cache_write_multiplier: 2, cache_read_multiplier: 2 },
+        { min_tokens: 0, max_tokens: 1000, input_price: null, output_price: null,
+          cache_read_price: null, cache_write_price: null, per_request_price: null },
+      ],
+    } })
+    const wrapper = mountTable([model], .5, .125)
+    try {
+      const paidCells = wrapper.findAll('tbody tr').at(0)!.findAll('.pz-cell')
+      const summary = summarizeHomeModelPricing(model, {
+        rate_multiplier: .5, user_rate_multiplier: .125,
+      } as ModelPlazaGroup)
+      expect(summary.rows.map(row => row.key)).toEqual(['input', 'output'])
+      expect(summary.tierLabel).toBe('≤1K')
+      for (const row of summary.rows) {
+        const cell = paidCells[row.key === 'input' ? 0 : 1]
+        const displayed = cell.text().match(/\$\d+(?:\.\d+)?/g) ?? []
+        expect(row.price).not.toContain('–')
+        expect(displayed).toContain(row.price)
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
   it.each([false, true])('shows independent 12h prices without a 1h label (intervals=%s)', (intervals) => {
     const model = tokenModel({ name: 'gpt-6-luna', platform: 'openai' })
     model.pricing!.cache_write_price = null

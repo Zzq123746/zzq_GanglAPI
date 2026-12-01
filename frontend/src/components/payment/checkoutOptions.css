@@ -1,0 +1,42 @@
+.amount-option { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 0; text-align: left; overflow: hidden; border: 1px solid var(--billing-border, #cad5e3); border-radius: 14px; color: var(--billing-ink, var(--experience-ink)); background: var(--billing-card, var(--experience-surface)); transition: border-color .2s, background .2s, box-shadow .2s; }
+.amount-option:hover { border-color: var(--billing-accent, #376cbd); background: var(--billing-hover, #eff5ff); }
+.amount-option.is-selected { border-color: var(--billing-accent, #376cbd); background: var(--billing-selected, #e8f1ff); box-shadow: inset 0 0 0 1px var(--billing-accent, #376cbd); }
+.amount-conversion { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1.3fr); gap: 10px; align-items: center; padding: 18px 20px 16px; }
+.amount-payment, .amount-credit { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
+.amount-credit { text-align: right; }
+.amount-label { color: var(--billing-muted, var(--experience-muted)); font-size: 12px; font-weight: 400; }
+.amount-value, .amount-credit strong { font-size: clamp(21px, 3.5cqi, 27px); font-weight: 600; line-height: 1.4; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.amount-value { display: flex; align-items: baseline; gap: 3px; }
+.amount-value small { font-size: 15px; font-weight: 400; letter-spacing: 0; }
+.amount-credit strong { color: var(--billing-credit, #376cbd); overflow-wrap: anywhere; }
+.amount-arrow { width: 20px; height: 20px; margin-top: 19px; color: var(--billing-muted, var(--experience-muted)); transition: transform .22s; }
+.amount-option:is(:hover, :focus-visible) .amount-arrow { transform: translateX(3px); }
+.amount-option-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 42px; padding: 9px 16px; border-top: 1px solid var(--billing-border, #cad5e3); background: var(--billing-card-foot, #f3f6fb); }
+.amount-benefit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; color: var(--billing-benefit, #885d1d); font-size: 13px; line-height: 1.6; }
+.amount-benefit strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.amount-bonus-badge { font-weight: 600; }
+.amount-benefit > span + span { padding-left: 9px; border-left: 1px solid var(--billing-border, #cad5e3); }
+.amount-option.is-selected .amount-option-footer { background: var(--billing-selected, #eaf2ff); }
+.amount-no-bonus { color: var(--billing-muted, var(--experience-muted)); font-size: 11px; }
+.amount-check { display: grid; place-items: center; flex-shrink: 0; width: 17px; height: 17px; border: 1px solid var(--billing-border, #cad5e3); border-radius: 50%; color: var(--billing-on-accent, #fff); }
+.amount-check.is-checked { border-color: var(--billing-accent, #376cbd); background: var(--billing-accent, #376cbd); }
+.amount-check svg { width: 14px; height: 14px; }
+.amount-discount-pay { padding: 0 16px 10px; background: var(--billing-card-foot, #f3f6fb); color: var(--billing-benefit, #885d1d); font-size: 12px; }
+.amount-option:focus-visible { outline: 2px solid var(--billing-accent, #376cbd); outline-offset: 3px; }
+@container (max-width: 580px) {
+  .amount-conversion { padding: 16px 20px 14px; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1.3fr); }
+  .amount-value, .amount-credit strong { font-size: 25px; }
+  .amount-option-footer { min-height: 38px; padding: 8px 20px; }
+  .amount-benefit { font-size: 12px; }
+}
+@container (max-width: 350px) {
+  .amount-conversion { grid-template-columns: minmax(0, .9fr) 16px minmax(0, 1.3fr); gap: 6px; padding-inline: 14px; }
+  .amount-value, .amount-credit strong { font-size: 21px; }
+  .amount-arrow { width: 16px; }
+  .amount-option-footer { padding-inline: 14px; }
+  .amount-benefit { font-size: 11px; gap: 4px 6px; }
+  .amount-benefit > span + span { padding-left: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .amount-option, .amount-arrow { transition: none; }
+}

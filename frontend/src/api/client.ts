@@ -14,6 +14,7 @@ import {
 } from './adminUIRequest'
 import { refreshAuthTokens } from './tokenRefresh'
 import { getAPIBaseURL } from './url'
+import { changesModelCatalog, notifyModelCatalogChanged } from '@/utils/modelCatalogSync'
 export { buildApiUrl, buildGatewayUrl } from './url'
 
 // ==================== Axios Instance Configuration ====================
@@ -104,6 +105,9 @@ apiClient.interceptors.response.use(
           metadata: resp.metadata,
         })
       }
+    }
+    if (response.status >= 200 && response.status < 300 && changesModelCatalog(response.config?.method, response.config?.url)) {
+      notifyModelCatalogChanged()
     }
     return response
   },

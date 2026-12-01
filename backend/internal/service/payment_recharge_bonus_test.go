@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -109,10 +110,16 @@ func TestMatchRechargeBonusTier(t *testing.T) {
 		{amount: 0, ok: false},
 		{amount: 99.99, ok: false},
 		{amount: 100, percent: 20, ok: true},
-		{amount: 499.99, percent: 20, ok: true},
+		{amount: 100.01, ok: false},
+		{amount: 150, ok: false},
+		{amount: 499.99, ok: false},
 		{amount: 500, percent: 30, ok: true},
 		{amount: 1000, percent: 35, ok: true},
-		{amount: 1000000, percent: 35, ok: true},
+		{amount: 500.01, ok: false},
+		{amount: 600, ok: false},
+		{amount: 1000000, ok: false},
+		{amount: math.NaN(), ok: false},
+		{amount: math.Inf(1), ok: false},
 	}
 	for _, tc := range cases {
 		tier, ok := matchRechargeBonusTier(tiers, tc.amount)
@@ -141,12 +148,13 @@ func TestCalculateRechargeBonusRounding(t *testing.T) {
 	require.Zero(t, calculateRechargeBonus(100, 0))
 	require.Zero(t, calculateRechargeBonus(0, 20))
 
-	// 阈值按支付金额命中，赠送按到账基数计算：1000 CNY × 0.14 = 140 USD，命中 1000 档 30% → 42
+	// 档位按输入金额精确匹配，赠送按到账基数计算：500 CNY × 0.14 = 70 USD，30% → 21。
 	cfg := &PaymentConfig{
 		BalanceRechargeMultiplier: 0.14,
 		RechargeBonusTiers:        []RechargeBonusTier{{MinAmount: 100, BonusPercent: 20}, {MinAmount: 500, BonusPercent: 30}},
 	}
-	require.Equal(t, rechargeBonusQuote{PayBase: 1000, Credited: 182, Bonus: 42, Percent: 30}, quoteRechargeBonus(cfg, 1000, "CNY"))
+	require.Equal(t, rechargeBonusQuote{PayBase: 500, Credited: 91, Bonus: 21, Percent: 30}, quoteRechargeBonus(cfg, 500, "CNY"))
+	require.Equal(t, rechargeBonusQuote{PayBase: 1000, Credited: 140}, quoteRechargeBonus(cfg, 1000, "CNY"))
 	// 命中 0% 档位视为无优惠
 	cfg.RechargeBonusTiers = []RechargeBonusTier{{MinAmount: 10, BonusPercent: 0}}
 	require.Equal(t, rechargeBonusQuote{PayBase: 50, Credited: 7}, quoteRechargeBonus(cfg, 50, "CNY"))
@@ -271,22 +279,23 @@ func TestQuoteRechargeBonus(t *testing.T) {
 		q := quoteRechargeBonus(cfg, 500, "USD")
 		require.Equal(t, rechargeBonusQuote{PayBase: 250, Credited: 500, Bonus: 250, Percent: 50}, q)
 
-		// 倍率 0.14：1000 CNY 到账 140 USD；20% off 实付 800 CNY，免费部分 = 140 − 112 = 28 USD
+		// 自定义金额不继承前一个档位；精确的 100 档仍按倍率换算。
 		cfg.BalanceRechargeMultiplier = 0.14
 		q = quoteRechargeBonus(cfg, 1000, "CNY")
-		require.Equal(t, rechargeBonusQuote{PayBase: 500, Credited: 140, Bonus: 70, Percent: 50}, q)
+		require.Equal(t, rechargeBonusQuote{PayBase: 1000, Credited: 140}, q)
 		q = quoteRechargeBonus(cfg, 200, "CNY")
-		require.Equal(t, rechargeBonusQuote{PayBase: 160, Credited: 28, Bonus: 5.6, Percent: 20}, q)
+		require.Equal(t, rechargeBonusQuote{PayBase: 200, Credited: 28}, q)
+		require.Equal(t, rechargeBonusQuote{PayBase: 80, Credited: 14, Bonus: 2.8, Percent: 20}, quoteRechargeBonus(cfg, 100, "CNY"))
 	})
 
 	t.Run("discount rounds pay base to currency precision", func(t *testing.T) {
-		cfg := &PaymentConfig{BalanceRechargeMultiplier: 1, RechargeBonusTiers: []RechargeBonusTier{{MinAmount: 1, BonusPercent: 15}}, RechargeBonusMode: RechargeBonusModeDiscount}
+		cfg := &PaymentConfig{BalanceRechargeMultiplier: 1, RechargeBonusTiers: []RechargeBonusTier{{MinAmount: 101, BonusPercent: 15}}, RechargeBonusMode: RechargeBonusModeDiscount}
 		require.Equal(t, 85.85, quoteRechargeBonus(cfg, 101, "USD").PayBase)
 		require.Equal(t, 86.0, quoteRechargeBonus(cfg, 101, "JPY").PayBase)
 	})
 
 	t.Run("discount percent at or above 100 is ignored fail-safe", func(t *testing.T) {
-		cfg := &PaymentConfig{BalanceRechargeMultiplier: 1, RechargeBonusTiers: []RechargeBonusTier{{MinAmount: 1, BonusPercent: 100}}, RechargeBonusMode: RechargeBonusModeDiscount}
+		cfg := &PaymentConfig{BalanceRechargeMultiplier: 1, RechargeBonusTiers: []RechargeBonusTier{{MinAmount: 100, BonusPercent: 100}}, RechargeBonusMode: RechargeBonusModeDiscount}
 		require.Equal(t, rechargeBonusQuote{PayBase: 100, Credited: 100}, quoteRechargeBonus(cfg, 100, "USD"))
 	})
 

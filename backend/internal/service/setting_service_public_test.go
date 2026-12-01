@@ -103,6 +103,24 @@ func TestSettingService_GetPublicSettings_ExposesCompactHomeEnabled(t *testing.T
 	require.False(t, missingSettings.CompactHomeEnabled)
 }
 
+func TestSettingService_ModelPlazaAdminOnly(t *testing.T) {
+	for _, value := range []string{"", "false", "true"} {
+		t.Run(value, func(t *testing.T) {
+			svc := NewSettingService(&settingPublicRepoStub{values: map[string]string{
+				SettingKeyModelPlazaEnabled:   "true",
+				SettingKeyModelPlazaAdminOnly: value,
+			}}, &config.Config{})
+			settings, err := svc.GetPublicSettings(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, value == "true", settings.ModelPlazaAdminOnly)
+			require.Equal(t, value == "true", svc.GetModelPlazaRuntime(context.Background()).AdminOnly)
+			payload, err := svc.GetPublicSettingsForInjection(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, value == "true", payload.(*PublicSettingsInjectionPayload).ModelPlazaAdminOnly)
+		})
+	}
+}
+
 func TestSettingService_ChannelMonitorHideThroughputDefaultsToPrivate(t *testing.T) {
 	missing := NewSettingService(&settingPublicRepoStub{values: map[string]string{}}, &config.Config{}).GetChannelMonitorRuntime(context.Background())
 	require.True(t, missing.HideThroughput)

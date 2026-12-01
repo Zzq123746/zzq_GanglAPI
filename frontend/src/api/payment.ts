@@ -59,6 +59,10 @@ export const paymentAPI = {
     return apiClient.get<PaymentOrder>(`/payment/orders/${id}`)
   },
 
+  getCollectionQR(id: number) {
+    return apiClient.get<{ qr_code: string }>(`/payment/orders/${id}/collection-qr`)
+  },
+
   /** Cancel a pending order */
   cancelOrder(id: number) {
     return apiClient.post(`/payment/orders/${id}/cancel`)

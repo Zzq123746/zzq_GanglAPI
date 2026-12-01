@@ -120,7 +120,7 @@ model = ${JSON.stringify(config.model)}
 web_search = "live"
 
 [model_providers.sub2api]
-name = "Sub2API"
+name = ${JSON.stringify(input.providerName)}
 base_url = ${JSON.stringify(config.endpoint)}
 wire_api = "responses"
 ${buildCodexApiKeyAuthConfig(input.apiKey)}

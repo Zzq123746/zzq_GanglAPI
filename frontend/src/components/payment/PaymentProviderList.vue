@@ -137,7 +137,7 @@ function onDragEnd() {
 }
 
 function isEnabled(providerKey: string): boolean {
-  return props.enabledPaymentTypes.includes(providerKey)
+  return providerKey === 'manual' || props.enabledPaymentTypes.includes(providerKey)
 }
 
 function getTypes(providerKey: string): TypeOption[] {

@@ -71,6 +71,7 @@ import Icon from '@/components/icons/Icon.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
+import { comparePlazaGroups } from '@/utils/modelPlazaPricing'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -147,9 +148,7 @@ const filteredGroups = computed(() => {
       .filter((g) => g.models.length > 0)
   }
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
-  return [...groups].sort(
-    (a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name)
-  )
+  return [...groups].sort(comparePlazaGroups)
 })
 </script>
 

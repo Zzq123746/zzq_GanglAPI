@@ -34,6 +34,7 @@ beforeEach(() => {
   cancel = vi.fn(() => { queued = undefined })
   vi.stubGlobal('cancelAnimationFrame', cancel)
   vi.stubGlobal('innerHeight', 900)
+  vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(3500)
   vi.stubGlobal('scrollY', 0)
 })
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -47,11 +48,13 @@ describe('landing scroll behavior', () => {
     scroll(1800)
     await wrapper.vm.$nextTick()
     expect(scene.style.getPropertyValue('--scroll-enter')).toBe('1.0000')
+    expect(scene.style.getPropertyValue('--scroll-exit')).toBe('1.0000')
     expect(wrapper.get('output').text()).toBe('2')
     scroll(0)
     await wrapper.vm.$nextTick()
     expect(scene.style.getPropertyValue('--scroll-enter')).toBe('0.0000')
     expect(wrapper.get('output').text()).toBe('0')
+    expect(scene.style.getPropertyValue('--scroll-exit')).toBe('0.0000')
   })
 
   it('immediately restores static content when reduced motion is enabled', () => {
@@ -62,6 +65,7 @@ describe('landing scroll behavior', () => {
     expect(wrapper.classes()).not.toContain('scroll-enhanced')
     const scene = wrapper.get('[data-scroll-scene]').element as HTMLElement
     expect(scene.style.getPropertyValue('--scroll-enter')).toBe('')
+    expect(scene.style.getPropertyValue('--scroll-exit')).toBe('')
     vi.mocked(requestAnimationFrame).mockClear()
     scroll(1000)
     expect(requestAnimationFrame).not.toHaveBeenCalled()

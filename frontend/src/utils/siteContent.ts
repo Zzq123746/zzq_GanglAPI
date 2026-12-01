@@ -1,0 +1,133 @@
+import DOMPurify from 'dompurify'
+import { marked, type Tokens, type TokensList } from 'marked'
+
+export type SiteContentKind = 'docs' | 'faq'
+export const SITE_CONTENT_LIMITS = { docs: 256 * 1024, faq: 64 * 1024 } as const
+export const MAX_SITE_FAQS = 40
+
+export interface SiteFAQ { question: string; answer: string }
+
+export const HOME_FAQ_LIMIT = 3
+
+/** The landing preview and full FAQ page share the same saved questions. */
+export function resolveSiteFAQs(content: string, translate: (key: string) => string): SiteFAQ[] {
+  if (content.trim() && !siteContentError(content, 'faq')) return parseSiteFAQs(content)
+  return ['One', 'Two', 'Three'].map(key => ({
+    question: translate(`experience.faq${key}`),
+    answer: translate(`experience.faq${key}Answer`),
+  }))
+}
+
+export function renderSiteMarkdown(content: string): string {
+  const html = DOMPurify.sanitize(marked.parse(content, { async: false, gfm: true }), {
+    ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'strong', 'em', 'del', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
+    ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'start', 'align'],
+    ALLOW_DATA_ATTR: false,
+  })
+  const container = document.createElement('div')
+  container.innerHTML = html
+  for (const table of container.querySelectorAll('table')) {
+    const scroller = document.createElement('div')
+    scroller.className = 'site-table-scroll'
+    table.replaceWith(scroller)
+    scroller.append(table)
+  }
+  return container.innerHTML
+}
+
+function questionText(text: string): string {
+  const heading = document.createElement('div')
+  heading.innerHTML = DOMPurify.sanitize(marked.parseInline(text, { async: false }), { ALLOWED_TAGS: [], ALLOWED_ATTR: [] })
+  return heading.textContent?.trim() || ''
+}
+
+function withReferences(answer: string, tokens: TokensList): string {
+  if (!answer.trim()) return ''
+  const definitions = Object.entries(tokens.links).map(([key, link]) => {
+    const title = link.title ? ` "${link.title.replace(/([\\"])/g, '\\$1')}"` : ''
+    return `[${key}]: <${link.href}>${title}`
+  })
+  return [answer.trim(), ...definitions].join('\n\n')
+}
+
+/** Notion toggle lists export as list items with indented answers, or as
+ * details/summary HTML. Keep those formats distinct from lists inside H2 answers.
+ * Parsing code examples as questions is deliberately avoided.
+ */
+export function parseSiteFAQs(content: string): SiteFAQ[] {
+  const tokens = marked.lexer(content)
+  const hasHeadings = tokens.some(token => token.type === 'heading' && token.depth === 2)
+  if (!hasHeadings) {
+    const container = document.createElement('div')
+    container.innerHTML = DOMPurify.sanitize(marked.parse(content, { async: false, gfm: true }), { ADD_TAGS: ['details', 'summary'] })
+    const toggles = [...container.querySelectorAll('details')].filter(toggle => !toggle.parentElement?.closest('details'))
+    if (toggles.length) {
+      return toggles.map(toggle => {
+        const summary = [...toggle.children].find(child => child.tagName === 'SUMMARY')
+        const question = questionText(summary?.innerHTML || '')
+        summary?.remove()
+        return { question, answer: withReferences(toggle.innerHTML, tokens) }
+      })
+    }
+    const items = tokens.filter(token => token.type === 'list').flatMap(token => (token as Tokens.List).items)
+    if (items.length) {
+      return items.map(item => {
+        const [firstLine, ...answerLines] = item.text.split('\n')
+        const nonempty = answerLines.filter(line => line.trim())
+        // Marked already removes the bullet indent. Remove only the common
+        // remaining indent so nested lists and fenced code retain their structure.
+        const indent = nonempty.length ? Math.min(...nonempty.map(line => line.match(/^ */)![0].length)) : 0
+        return {
+          question: item.task ? '' : questionText(firstLine.replace(/^#{1,6}\s+/, '')),
+          answer: withReferences(answerLines.map(line => line.slice(Math.min(indent, line.match(/^ */)![0].length))).join('\n'), tokens),
+        }
+      })
+    }
+  }
+  const result: SiteFAQ[] = []
+  let current: SiteFAQ | undefined
+  for (const token of tokens) {
+    if (token.type === 'heading' && token.depth === 2) {
+      if (current) result.push(current)
+      current = { question: questionText(token.text), answer: '' }
+    } else if (current) {
+      current.answer += token.raw
+    }
+  }
+  if (current) result.push(current)
+  return result.map(item => ({ ...item, answer: withReferences(item.answer, tokens) }))
+}
+
+/** Normalize imported toggles before image discovery/replacement. Existing H2
+ * documents stay unchanged; imported questions remain editable in Markdown.
+ */
+export function normalizeSiteFAQImport(content: string): string {
+  if (marked.lexer(content).some(token => token.type === 'heading' && token.depth === 2)) return content
+  const faqs = parseSiteFAQs(content)
+  if (!faqs.length || faqs.some(item => !item.question || !item.answer)) return content
+  return faqs.map(item => {
+    const question = item.question.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([\\`*_\[\]])/g, '\\$1').replace(/\s*\n\s*/g, ' ')
+    return `## ${question}\n\n${item.answer}`
+  }).join('\n\n') + '\n'
+}
+
+export function siteContentError(content: string, kind: SiteContentKind): string | null {
+  if (new TextEncoder().encode(content).byteLength > SITE_CONTENT_LIMITS[kind]) return 'tooLarge'
+  if (content.includes('\u0000') || content.includes('\ufffd')) return 'invalidText'
+  if (kind === 'faq' && content.trim()) {
+    const faqs = parseSiteFAQs(content)
+    if (!faqs.length || faqs.some(item => !item.question || !item.answer)) return 'invalidFaq'
+    if (faqs.length > MAX_SITE_FAQS) return 'tooManyFaqs'
+  }
+  return null
+}
+
+export async function readSiteContentFile(file: File, kind: SiteContentKind): Promise<string> {
+  if (!/\.(md|markdown|txt)$/i.test(file.name)) throw new Error('invalidFile')
+  if (file.size > SITE_CONTENT_LIMITS[kind]) throw new Error('tooLarge')
+  const raw = (await file.text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const content = kind === 'faq' ? normalizeSiteFAQImport(raw) : raw
+  const error = siteContentError(content, kind)
+  if (error) throw new Error(error)
+  return content
+}

@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import type { ModelPlazaGroup } from '@/api/modelPlaza'
+import type { MonitorMatrixResponse } from '@/api/channelMonitorV2'
+import type { UserMonitorView } from '@/api/channelMonitor'
+import { homeModelMonitoring } from '../homeModelMonitoring'
+
+const group = { id: 1, name: 'Standard', platform: 'openai' } as ModelPlazaGroup
+function matrix() {
+  const metrics = { request_count: 0, rpm: 0, tpm: 600, error_rate: .02, ttft: { p50_ms: 1200 } }
+  return { coverage: { data_through: '2026-11-25T10:00:00Z' }, items: [{ group_id: 1, model: 'gpt-6-astra', platform: 'openai', metrics, health: { overall: 'healthy' }, buckets: [
+    { bucket_start: '2026-11-25T10:00:00Z', metrics, health: { overall: 'healthy' } },
+    { bucket_start: '2026-11-25T09:00:00Z', metrics: { ...metrics, tpm: 0 }, health: { overall: 'unknown' } },
+  ] }] } as unknown as MonitorMatrixResponse
+}
+
+describe('homepage model monitoring', () => {
+  it('matches the priced group and model, respecting hidden throughput even when the payload contains it', () => {
+    const data = homeModelMonitoring('gpt-6-astra', group, matrix(), [])!
+    expect(data.latency).toBe(1200)
+    expect(data.successRate).toBe(98)
+    expect(data.throughput).toBeNull()
+    expect(data.points.map(point => point.state)).toEqual(['unknown', 'healthy'])
+    expect(homeModelMonitoring('gpt-6-astra', group, matrix(), [], false)?.throughput).toBe(10)
+    expect(homeModelMonitoring('gpt-6-astra', { ...group, id: 2 }, matrix(), [])).toBeNull()
+    expect(homeModelMonitoring('gpt-other', group, matrix(), [])).toBeNull()
+    expect(homeModelMonitoring('gpt-6-astra', { ...group, platform: 'anthropic' }, matrix(), [])).toBeNull()
+  })
+  it('does not report 100% success for empty samples or invalid percentages', () => {
+    const empty = matrix()
+    empty.items[0].metrics.tpm = 0
+    empty.items[0].health.overall = 'unknown'
+    empty.items[0].metrics.error_rate = 0
+    expect(homeModelMonitoring('gpt-6-astra', group, empty, [])).toBeNull()
+    empty.items[0].health.overall = 'healthy'
+    empty.items[0].metrics.error_rate = NaN
+    expect(homeModelMonitoring('gpt-6-astra', group, empty, [])?.successRate).toBeNull()
+  })
+  it('uses only an unambiguous primary-model probe and never borrows another model’s history', () => {
+    const probe = { primary_model: 'gpt-6-astra', group_name: 'Standard', provider: 'openai', availability_7d: 99.5, primary_latency_ms: 2000, timeline: [
+      { checked_at: '2026-11-25T10:00:00Z', status: 'operational' },
+    ], extra_models: [{ model: 'gpt-6-luna', status: 'operational', latency_ms: 100 }] } as UserMonitorView
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [probe])?.successRate).toBe(99.5)
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [probe])?.kind).toBe('probes')
+    expect(homeModelMonitoring('gpt-6-luna', group, null, [probe])).toBeNull()
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [probe, probe])).toBeNull()
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [{ ...probe, timeline: [] }])).toBeNull()
+  })
+})

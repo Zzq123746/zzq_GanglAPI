@@ -4,14 +4,11 @@
     <a href="#home-main" class="landing-skip-link">{{ t('experience.skipContent') }}</a>
     <header class="landing-nav-wrap">
       <nav class="landing-nav" :aria-label="t('experience.navigation')">
-        <RouterLink to="/" class="landing-brand"><img :src="siteLogo || '/logo.svg'" alt="" /><span>{{ siteName }}<i>.</i></span></RouterLink>
+        <RouterLink to="/home" class="landing-brand" @click.left.exact="scrollHomeToTop"><BrandMark ref="brandMark" :src="siteLogo" /><span class="brand-wordmark">{{ siteName }}.</span></RouterLink>
         <div ref="navigation" class="landing-nav-links" @pointerover="moveNavigationHighlight" @pointerleave="releaseNavigationHighlight" @focusin="moveNavigationHighlight" @focusout="releaseNavigationHighlight">
           <span class="landing-nav-highlight" aria-hidden="true" :style="navigationHighlight"></span>
-          <RouterLink v-if="showModelPlazaEntry" to="/model-plaza">{{ t('nav.modelPlaza') }}</RouterLink>
-          <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer">{{ t('experience.apiDocs') }}<Icon name="arrowUpRight" size="xs" /></a>
-          <RouterLink v-else to="/docs/quickstart">{{ t('experience.apiDocs') }}</RouterLink>
-          <a href="#models">{{ t('experience.modelsNav') }}</a>
-          <a href="#request-example">{{ t('experience.requestExample') }}</a>
+          <a href="#models">{{ t('nav.modelPlaza') }}</a>
+          <RouterLink to="/docs/quickstart">{{ t('experience.apiDocs') }}</RouterLink>
           <a href="#faq">{{ t('experience.faqTitle') }}</a>
         </div>
         <div class="landing-nav-actions">
@@ -31,9 +28,7 @@
           <p class="landing-hero-description">{{ t('experience.homeDescription', { name: siteName }) }}</p>
           <div class="landing-hero-actions">
             <RouterLink :to="dashboardPathOrLogin" class="landing-primary">{{ isAuthenticated ? t('home.goToDashboard') : t('experience.startConnecting') }}<span><Icon name="arrowUpRight" size="md" /></span></RouterLink>
-            <RouterLink v-if="showModelPlazaEntry" to="/model-plaza" class="landing-secondary">{{ t('experience.exploreModels') }}<Icon name="arrowRight" size="sm" /></RouterLink>
-            <a v-else-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="landing-secondary">{{ t('home.viewDocs') }}<Icon name="arrowRight" size="sm" /></a>
-            <RouterLink v-else to="/docs/quickstart" class="landing-secondary">{{ t('experience.quickStart') }}<Icon name="arrowRight" size="sm" /></RouterLink>
+            <a href="#models" class="landing-secondary" @click.left.exact.prevent="scrollToModels">{{ t('experience.exploreModels') }}<Icon name="arrowRight" size="sm" /></a>
           </div>
           <ul class="landing-hero-benefits"><li><Icon name="terminal" size="sm" />{{ t('experience.homeProtocols') }}</li><li><Icon name="key" size="sm" />{{ t('experience.apiKeys') }}</li><li><Icon name="chart" size="sm" />{{ t('experience.usageRecords') }}</li></ul>
         </div>
@@ -51,59 +46,67 @@
       <p class="landing-protocol-note">{{ t('experience.protocolNote') }}</p>
 
 
-      <HomeModelShowcase :enabled="showModelPlazaEntry" />
+      <HomeModelShowcase :enabled="modelPricingEnabled === true" :viewer-id="viewerId" :login-required="priceLoginRequired" />
 
-      <section class="landing-story-heading" data-scroll-scene>
-        <div class="story-aperture" aria-hidden="true"><span></span><span></span><span></span></div>
-        <h2>{{ t('experience.storyTitle') }}</h2>
-        <p>{{ t('experience.storyDescription') }}</p>
-      </section>
       <section id="connection" class="landing-connection" :data-active-step="activeStep">
-        <div class="landing-section-copy">
-          <div class="landing-connection-heading" data-scroll-scene>
-            <h2>{{ t('experience.connectTitle') }}</h2>
-            <p>{{ t('experience.connectDescription') }}</p>
-          </div>
-          <ol class="landing-steps">
-            <li v-for="(step, index) in steps" :key="step.title" data-scroll-scene :class="{ 'step-active': activeStep === index }">
-              <span>0{{ index + 1 }}</span>
-              <div><h3>{{ t(step.title) }}</h3><p>{{ t(step.description) }}</p></div>
+        <header class="landing-section-heading landing-connection-heading" data-scroll-scene>
+          <h2>{{ t('experience.connectTitle') }}</h2>
+          <p>{{ t('experience.connectDescription') }}</p>
+        </header>
+        <div class="landing-connection-body">
+          <ol ref="stepsList" class="landing-steps" :class="{ 'steps-in-view': stepsInView }">
+            <li v-for="(step, index) in steps" :key="step.title" data-scroll-scene :class="{ 'step-active': activeStep === index }" :style="{ '--step-delay': `${index * 260}ms` }">
+              <span><span class="step-number-label">0{{ index + 1 }}</span></span>
+              <div>
+                <h3>
+                  <RouterLink v-if="index === 0" :to="isAuthenticated ? '/keys' : { path: '/login', query: { redirect: '/keys' } }">{{ t(step.title) }}<Icon name="arrowRight" size="sm" /></RouterLink>
+                  <RouterLink v-else-if="index === 1 && showModelPlazaEntry" to="/model-plaza">{{ t(step.title) }}<Icon name="arrowRight" size="sm" /></RouterLink>
+                  <a v-else :href="index === 1 ? '#models' : '#request-example'">{{ t(step.title) }}<Icon name="arrowRight" size="sm" /></a>
+                </h3>
+                <p>{{ t(step.description) }}</p>
+              </div>
             </li>
           </ol>
-          <RouterLink v-if="showModelPlazaEntry" to="/model-plaza" class="landing-text-link">{{ t('nav.modelPlaza') }}<Icon name="arrowUpRight" size="md" /></RouterLink>
-        </div>
-        <div class="landing-request-stage">
-          <div class="landing-request-heading">
-            <span>{{ t('experience.requestExample') }}</span>
-            <span class="landing-step-track" aria-hidden="true"><i v-for="index in 3" :key="index" :class="{ complete: activeStep >= index - 1 }"></i></span>
+          <div class="landing-request-stage">
+            <div class="landing-code-frame" data-scroll-scene>
+              <ApiRequestExample id="request-example" tabindex="-1" class="landing-request-example" />
+            </div>
           </div>
-          <div class="landing-code-frame" data-scroll-scene>
-            <ApiRequestExample id="request-example" class="landing-request-example" />
-          </div>
-          <p class="landing-stage-caption">{{ t(steps[activeStep].title) }}</p>
         </div>
       </section>
 
-      <section class="landing-feature-grid">
-        <article v-for="(feature, index) in features" :key="feature.title" class="landing-feature" data-scroll-scene :style="{ '--feature-direction': index % 2 === 0 ? -1 : 1 }">
-          <div class="landing-feature-copy"><Icon :name="feature.icon" size="lg" class="landing-feature-icon" />
-          <h3>{{ t(feature.title) }}</h3><p>{{ t(feature.description) }}</p></div>
-          <FeatureScene :kind="index" />
-        </article>
+      <section class="landing-feature" data-scroll-scene>
+        <header class="landing-section-heading">
+          <h2>{{ t('experience.featureTwo') }}</h2>
+          <p>{{ t('experience.featureTwoDescription') }}</p>
+        </header>
+        <FeatureScene :viewer-id="isAuthenticated ? viewerId : undefined" />
       </section>
       <section id="faq" class="landing-faq" data-scroll-scene>
-        <div><h2>{{ t('experience.faqTitle') }}</h2><p>{{ t('experience.faqDescription') }}</p></div>
-        <div class="landing-faq-list"><details v-for="item in faqs" :key="item.question"><summary>{{ t(item.question) }}<Icon name="plus" size="sm" /></summary><p>{{ t(item.answer) }}</p></details></div>
+        <div>
+          <h2>{{ t('experience.faqTitle') }}</h2><p>{{ t('experience.faqDescription') }}</p>
+          <RouterLink to="/faq" class="landing-faq-more">{{ t('experience.faqMore') }}<Icon name="arrowRight" size="sm" /></RouterLink>
+        </div>
+        <div ref="faqList" class="landing-faq-list" :class="{ 'faq-in-view': faqInView }">
+          <details v-for="(item, index) in faqs" :key="index" :style="{ '--faq-delay': `${index * 150}ms` }">
+            <summary><span>{{ item.question }}</span><Icon name="plus" size="sm" /></summary>
+            <SiteMarkdown class="landing-faq-answer" :content="item.answer" />
+          </details>
+        </div>
       </section>
-      <section class="landing-closing" data-scroll-scene><div><h2>{{ t('experience.finalTitle') }}</h2><p>{{ t('experience.finalDescription') }}</p></div><RouterLink :to="dashboardPathOrLogin" class="landing-primary">{{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}<span><Icon name="arrowUpRight" size="md" /></span></RouterLink></section>
+      <section class="landing-closing" data-scroll-scene><h2>{{ t('experience.finalTitle') }}</h2><RouterLink :to="dashboardPathOrLogin" class="landing-primary">{{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}<span><Icon name="arrowUpRight" size="md" /></span></RouterLink></section>
     </main>
-    <footer class="landing-footer"><span>© {{ new Date().getFullYear() }} {{ siteName }}</span><span>{{ t('experience.interfaceLabel') }}</span><a href="https://github.com/Wei-Shaw/sub2api" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
+    <footer class="landing-footer" data-scroll-scene><span>© {{ new Date().getFullYear() }} {{ siteName }}</span><span class="landing-footer-slogan">{{ t('experience.footerSlogan') }}</span></footer>
+    <LandingIntro :target="brandMark?.$el" :logo="siteLogo || '/logo-home.svg'" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
 import ApiRequestExample from './ApiRequestExample.vue'
+import LandingIntro from './LandingIntro.vue'
+import BrandMark from './BrandMark.vue'
 import AtmosphereBackground from './AtmosphereBackground.vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
@@ -112,16 +115,29 @@ import ModelIcon from '@/components/common/ModelIcon.vue'
 import ModelConnection from './ModelConnection.vue'
 import FeatureScene from './FeatureScene.vue'
 import HomeModelShowcase from './HomeModelShowcase.vue'
+import SiteMarkdown from '@/components/common/SiteMarkdown.vue'
+import { resolveSiteFAQs, HOME_FAQ_LIMIT } from '@/utils/siteContent'
 import { useLandingScroll } from '@/composables/useLandingScroll'
 
 const props = defineProps<{
-  siteName: string; siteLogo: string; siteSubtitle: string; docUrl: string
-  isAuthenticated: boolean; dashboardPath: string; isDark: boolean; showModelPlazaEntry: boolean
+  siteName: string; siteLogo: string; siteSubtitle: string; docUrl: string; faqContent?: string
+  isAuthenticated: boolean; dashboardPath: string; isDark: boolean; showModelPlazaEntry: boolean; viewerId?: number; priceLoginRequired?: boolean; modelPricingEnabled?: boolean
 }>()
 defineEmits<{ (e: 'toggleTheme'): void }>()
 const { t } = useI18n()
+const brandMark = ref<InstanceType<typeof BrandMark>>()
 const landing = ref<HTMLElement>()
 const { activeStep } = useLandingScroll(landing)
+const stepsList = ref<HTMLOListElement>()
+const stepsInView = ref(false)
+useIntersectionObserver(stepsList, ([entry]) => {
+  stepsInView.value = !!entry?.isIntersecting
+}, { threshold: 0.18 })
+const faqList = ref<HTMLElement>()
+const faqInView = ref(false)
+useIntersectionObserver(faqList, ([entry]) => {
+  faqInView.value = !!entry?.isIntersecting
+}, { threshold: 0, rootMargin: '0px 0px -8% 0px' })
 const dashboardPathOrLogin = computed(() => props.isAuthenticated ? props.dashboardPath : '/login')
 const navigation = ref<HTMLElement>()
 const navigationHighlight = ref({ width: '0px', transform: 'translateX(0px)', opacity: 0 })
@@ -164,280 +180,360 @@ const steps = [
   { title: 'experience.stepModel', description: 'experience.stepModelDescription' },
   { title: 'experience.stepRequest', description: 'experience.stepRequestDescription' },
 ]
-const faqs = [
-  { question: 'experience.faqOne', answer: 'experience.faqOneAnswer' },
-  { question: 'experience.faqTwo', answer: 'experience.faqTwoAnswer' },
-  { question: 'experience.faqThree', answer: 'experience.faqThreeAnswer' },
-]
-const features = [
-  { title: 'experience.featureOne', description: 'experience.featureOneDescription', icon: 'terminal' },
-  { title: 'experience.featureTwo', description: 'experience.featureTwoDescription', icon: 'chart' },
-  { title: 'experience.featureThree', description: 'experience.featureThreeDescription', icon: 'key' },
-] as const
+const faqs = computed(() => resolveSiteFAQs(props.faqContent || '', t).slice(0, HOME_FAQ_LIMIT))
+function scrollToModels() {
+  const target = landing.value?.querySelector<HTMLElement>('#models')
+  if (!target) return
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
+}
+function scrollHomeToTop() {
+  window.scrollTo({ top: 0, behavior: 'instant' })
+}
 
 </script>
 
 <style scoped>
 .gangl-landing {
-  --landing-bg: #dceaff; --landing-ink: #10264b; --landing-muted: #3e577b; --landing-line: #aac6ed;
-  --landing-surface: #eff7ffb8; --landing-soft: #c5ddfb; --landing-accent: #1456bf;
-  --code-bg: var(--landing-surface); --code-ink: var(--landing-ink); --code-muted: var(--landing-muted); --code-border: var(--landing-line); --code-accent: var(--landing-accent); --code-string: #436184;
-  --experience-ink: var(--landing-ink); --experience-muted: var(--landing-muted); --experience-border: var(--landing-line);
-  --experience-surface: var(--landing-surface); --experience-accent: var(--landing-accent);
+  --landing-bg: #dceaff;
+  --landing-ink: #10264b;
+  --landing-muted: #3e577b;
+  --landing-line: #a4b9d1;
+  --landing-surface: #fcfdff;
+  --landing-soft: #c5ddfb;
+  --landing-accent: #1456bf;
+  --landing-deep-blue: #245487;
+  --blue-on-dark: color-mix(in srgb, var(--landing-deep-blue) 55%, white);
+  --code-bg: var(--landing-surface);
+  --code-ink: var(--landing-ink);
+  --code-muted: var(--landing-muted);
+  --code-border: var(--landing-line);
+  --code-accent: var(--landing-accent);
+  --code-string: #436184;
+  --experience-ink: var(--landing-ink);
+  --experience-muted: var(--landing-muted);
+  --experience-border: var(--landing-line);
+  --experience-surface: var(--landing-surface);
+  --experience-accent: var(--landing-accent);
   --landing-font: 'MiSans', 'Gangl Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
-  position: relative; min-height: 100vh; background: var(--landing-bg); color: var(--landing-ink); overflow: clip;
-  font-family: var(--landing-font); font-weight: 450; font-synthesis: none; isolation: isolate;
+  --landing-gutter: clamp(22px, 4vw, 48px);
+  --landing-section-space: clamp(64px, 7.5vw, 104px);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  min-height: 100vh;
+  background: var(--landing-bg);
+  color: var(--landing-ink);
+  font: 450 16px/1.6 var(--landing-font);
+  font-synthesis: none;
+}
+.dark .gangl-landing {
+  --landing-bg: #090e19;
+  --landing-ink: #f4f7ff;
+  --landing-muted: #b5c0d8;
+  --landing-line: #41526b;
+  --landing-surface: #0c1524;
+  --landing-soft: #1d2a42;
+  --landing-accent: #b7d1ff;
+  --code-string: #c8e0ff;
 }
 .landing-atmosphere { z-index: -1; }
-.dark .gangl-landing { --landing-bg: #0b0f19; --landing-ink: #f4f7ff; --landing-muted: #b5c0d8; --landing-line: #2c3950; --landing-surface: #151e30; --landing-soft: #1d2a42; --landing-accent: #b7d1ff; --code-string: #c8e0ff; }
+.dark .landing-atmosphere { opacity: .78; }
+.gangl-landing main, .landing-footer { max-width: 1416px; margin-inline: auto; padding-inline: var(--landing-gutter); }
 .landing-skip-link { position: fixed; left: 20px; top: -100px; z-index: 50; padding: 12px 20px; border-radius: 8px; background: var(--landing-ink); color: var(--landing-bg); }
 .landing-skip-link:focus { top: 12px; }
-.landing-nav-wrap { position: sticky; top: 0; z-index: 30; padding: 16px 32px; border-bottom: 1px solid color-mix(in srgb, var(--landing-line) 30%, transparent); background: color-mix(in srgb, var(--landing-bg) 22%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.landing-nav { max-width: 1200px; margin: auto; display: flex; align-items: center; gap: 20px; justify-content: space-between; }
-.landing-brand { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 25px; letter-spacing: -.04em; }
-.landing-brand img { width: 28px; height: 28px; object-fit: contain; }
-.landing-brand > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.landing-brand i { color: var(--landing-accent); font-style: normal; }
-.landing-brand { font-family: Georgia, 'Times New Roman', serif; font-weight: 600; letter-spacing: -.025em; color: var(--landing-accent); }
-.landing-nav-links { position: relative; isolation: isolate; display: flex; gap: 4px; align-items: center; margin-left: auto; }
-.landing-nav-links a { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; padding: 9px 12px; font: 450 15px/1.5 var(--landing-font); color: var(--landing-ink); white-space: nowrap; transition: color .2s; }
+.landing-nav-wrap {
+  position: sticky; top: 0; z-index: 30;
+  padding: 16px var(--landing-gutter);
+  border-bottom: 1px solid color-mix(in srgb, var(--landing-line) 30%, transparent);
+  background: color-mix(in srgb, var(--landing-bg) 22%, transparent);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.landing-nav { max-width: 1320px; margin-inline: auto; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.landing-brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--landing-accent); font: 600 26px/1.2 var(--brand-wordmark-font); letter-spacing: -.025em; }
+.landing-brand .brand-mark { width: 36px; height: 36px; }
+.landing-brand .brand-wordmark { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.landing-nav-links { position: relative; isolation: isolate; display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.landing-nav-links a { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; padding: 9px 12px; font-size: 14px; color: var(--landing-ink); white-space: nowrap; transition: color .2s; }
 .landing-nav-links a:hover { color: var(--landing-accent); }
 .landing-nav-highlight { position: absolute; top: 3px; bottom: 3px; left: 0; z-index: 0; border-radius: 7px; background: var(--landing-soft); pointer-events: none; transition: width .18s ease-out, transform .18s ease-out, opacity .16s; }
 .landing-nav-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-.landing-icon-button { display: grid; place-items: center; height: 36px; width: 36px; border-radius: 50%; color: var(--landing-ink); transition: color .2s, background .2s; }
-.landing-icon-button:hover { color: var(--landing-ink); background: var(--landing-soft); }
-.landing-nav-cta { display: flex; align-items: center; gap: 14px; background: var(--landing-accent); color: var(--landing-bg); border-radius: 8px; padding: 11px 20px; font-size: 15px; }
-.gangl-landing main { max-width: 1264px; margin: auto; padding: 0 32px; }
-.landing-hero { position: relative; }
-.landing-hero-stage { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: 56px; padding: 64px 0 52px; min-height: 540px; }
-.landing-hero-copy { position: relative; z-index: 1; min-width: 0; }
-.landing-intro { display: inline-flex; padding: 7px 12px; border-radius: 6px; background: var(--landing-soft); font-size: 12px; color: var(--landing-accent); margin-bottom: 28px; }
-.landing-hero h1 { font-family: var(--landing-font); font-size: clamp(42px, 4.3vw, 60px); font-weight: 600; line-height: 1.28; letter-spacing: -.025em; }
-.landing-hero h1 > span { display: block; }
-.landing-hero h1:lang(zh) { letter-spacing: 0; }
-.landing-hero h1:lang(en) { font-size: clamp(38px, 4.1vw, 56px); letter-spacing: -.045em; line-height: 1.15; }
-.landing-hero-description { max-width: 460px; margin-top: 22px; font-size: 16px; line-height: 1.8; color: var(--landing-muted); text-wrap: pretty; }
-.landing-hero-actions { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; margin-top: 28px; }
-.landing-primary { display: inline-flex; align-items: center; justify-content: center; gap: 18px; border-radius: 9px; padding: 13px 22px; min-height: 48px; background: var(--landing-accent); color: #fff; font-size: 14px; font-weight: 550; white-space: nowrap; transition: background .16s, box-shadow .16s; }
-.landing-primary > span { display: grid; place-items: center; }
-.dark .landing-primary { color: #10121b; }
-.landing-primary:hover { background: color-mix(in srgb, var(--landing-accent) 88%, var(--landing-ink)); box-shadow: 0 4px 14px #284b8322; }
-.landing-primary:active { box-shadow: none; }
-.landing-secondary { display: inline-flex; align-items: center; min-height: 48px; padding: 12px 18px; border: 1px solid var(--landing-line); border-radius: 9px; background: var(--landing-surface); gap: 10px; font-size: 14px; color: var(--landing-muted); transition: color .2s; }
-.landing-secondary:hover { color: var(--landing-ink); }
-.landing-hero-visual { min-width: 0; }
-.landing-request-example { min-width: 0; scroll-margin-top: 150px; }
+.landing-nav-actions :deep(button[aria-current='true']) { color: white; background: var(--landing-deep-blue); }
+.landing-nav-actions :deep(button[aria-current='true'] svg) { color: currentColor; }
+.landing-icon-button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--landing-ink); transition: background .2s; }
+.landing-icon-button:hover { background: var(--landing-soft); }
+.landing-nav-cta { display: inline-flex; align-items: center; gap: 18px; padding: 10px 20px; border-radius: 8px; background: var(--landing-accent); color: var(--landing-bg); font-size: 14px; }
 
-.landing-hero-benefits { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-top: 28px; font-size: 12px; color: var(--landing-muted); }
+.landing-hero { --hero-sticky-top: 112px; position: relative; }
+.landing-hero-stage {
+  display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: center;
+  gap: clamp(28px, 4vw, 64px); min-height: clamp(580px, calc(100svh - 210px), 760px);
+  padding-block: 56px 40px;
+}
+.landing-hero-copy { position: relative; z-index: 1; min-width: 0; }
+.landing-intro { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; color: var(--landing-accent); font-size: 13px; }
+.landing-intro::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 14px color-mix(in srgb, currentColor 50%, transparent); }
+.landing-hero h1 { font-size: clamp(44px, 4.6vw, 68px); font-weight: 550; line-height: 1.22; letter-spacing: -.035em; }
+.landing-hero h1 > span { display: block; }
+.landing-hero h1:lang(zh) { letter-spacing: -.025em; }
+.landing-hero h1:lang(en) { font-size: clamp(38px, 4.4vw, 64px); letter-spacing: -.04em; line-height: 1.12; }
+.landing-hero-description { max-width: 490px; margin-top: 28px; color: var(--landing-muted); font-size: 16px; line-height: 1.9; text-wrap: pretty; }
+.landing-hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 30px; }
+.landing-primary, .landing-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 18px; min-height: 48px; padding: 12px 22px; border-radius: 8px; font-size: 14px; font-weight: 550; }
+.landing-primary { background: var(--landing-accent); color: #fff; border: 1px solid color-mix(in srgb, var(--landing-accent) 60%, white); transition: background .16s, box-shadow .16s; }
+.landing-primary > span { display: grid; place-items: center; }
+.landing-primary:hover { background: color-mix(in srgb, var(--landing-accent) 88%, var(--landing-ink)); box-shadow: 0 4px 14px #284b8322; }
+.dark .landing-primary { background: #b7d1ff; color: #10121b; box-shadow: 0 0 24px #60a5fa24; }
+.landing-secondary { color: var(--landing-muted); border: 1px solid var(--landing-line); background: var(--landing-surface); transition: color .2s; }
+.landing-secondary:hover { color: var(--landing-ink); }
+.landing-hero-visual { min-width: 0; width: 100%; max-width: 580px; justify-self: end; }
+.landing-hero-benefits { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 28px; color: var(--landing-muted); font-size: 13px; }
 .landing-hero-benefits li { display: inline-flex; align-items: center; gap: 7px; }
-.landing-hero-benefits svg { width: 14px; height: 14px; opacity: .8; }
-.landing-ecosystem { display: grid; grid-template-columns: 1.15fr 1fr 1fr 1fr; align-items: center; gap: 24px; padding: 24px 0; border-block: 1px solid var(--landing-line); background: transparent; }
-.landing-ecosystem-copy p { font-size: 17px; line-height: 1.6; white-space: pre-line; }
-.landing-ecosystem-copy > span { display: block; margin-top: 8px; font-size: 10px; color: var(--landing-muted); }
-.landing-provider { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.landing-hero-benefits svg { width: 14px; height: 14px; color: var(--landing-deep-blue); }
+.dark .landing-hero-benefits svg { color: var(--blue-on-dark); }
+.landing-scroll-cue { display: flex; align-items: center; justify-content: center; gap: 10px; padding-bottom: 24px; color: var(--landing-muted); font-size: 12px; }
+.landing-scroll-cue svg { animation: scroll-invite 2.4s ease-in-out 3; }
+
+.landing-ecosystem {
+  position: relative; display: grid; grid-template-columns: 1.15fr 1fr 1fr 1fr; align-items: center;
+  gap: 24px; padding: 24px 28px; border-radius: 8px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--landing-surface) 44%, transparent), color-mix(in srgb, var(--landing-surface) 64%, transparent) 46%, color-mix(in srgb, var(--landing-surface) 50%, transparent));
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.landing-ecosystem::before, .landing-ecosystem::after { content: ''; position: absolute; left: 12px; right: 12px; height: 1px; pointer-events: none; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--landing-line) 75%, transparent) 18%, color-mix(in srgb, var(--landing-line) 75%, transparent) 82%, transparent); }
+.landing-ecosystem::before { top: 0; }
+.landing-ecosystem::after { bottom: 0; }
+.landing-ecosystem-copy p { font-size: 16px; white-space: pre-line; }
+.landing-ecosystem-copy > span { display: block; margin-top: 5px; color: var(--landing-muted); font-size: 12px; }
+.landing-provider { display: flex; align-items: center; justify-content: center; gap: 16px; min-width: 0; }
 .landing-provider strong { display: block; font-size: clamp(18px, 2vw, 26px); letter-spacing: -.045em; font-weight: 450; line-height: 1.4; }
-.landing-provider small { display: block; margin-top: 5px; color: var(--landing-muted); font-size: 10px; }
+.landing-provider small { display: block; margin-top: 4px; color: var(--landing-muted); font-size: 12px; }
 .provider-symbol { flex-shrink: 0; }
 .provider-symbol-openai :deep(path) { fill: var(--landing-ink); }
 .provider-symbol-anthropic { color: #ad7863; }
 .provider-symbol-gemini { color: #708be0; }
 .dark .provider-symbol-anthropic { color: #d09c84; }
-.landing-protocol-note { color: var(--landing-muted); font-size: 10px; margin-top: 14px; text-align: right; line-height: 1.6; }
+.landing-protocol-note { margin-top: 12px; text-align: right; color: var(--landing-muted); font-size: 11px; line-height: 1.6; }
 
-.landing-connection { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: center; gap: 48px; padding: 72px 0 64px; scroll-margin-top: 100px; }
-.landing-section-copy { min-width: 0; }
-.landing-section-copy h2, .landing-faq h2 { font: 450 clamp(28px, 3vw, 40px)/1.4 var(--landing-font); letter-spacing: -.035em; text-wrap: balance; }
-.landing-connection-heading > p { margin-top: 20px; font-size: 15px; line-height: 1.85; color: var(--landing-muted); }
-.landing-steps { display: flex; flex-direction: column; gap: 24px; }
-.landing-steps li { display: flex; gap: 18px; }
-.landing-steps li > span { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; font-size: 12px; color: var(--landing-accent); background: var(--landing-soft); border-radius: 8px; font-variant-numeric: tabular-nums; }
-.landing-steps h3 { font-size: 15px; font-weight: 450; }
-.landing-steps p { margin-top: 5px; font-size: 12px; line-height: 1.8; color: var(--landing-muted); }
-.landing-text-link { display: inline-flex; align-items: center; gap: 10px; margin-top: 28px; color: var(--landing-accent); font-size: 13px; }
-.landing-feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; padding: 20px 0 80px; }
-.landing-feature { min-width: 0; }
-.landing-feature-icon { color: var(--landing-muted); }
-.landing-feature h3 { font-size: 17px; font-weight: 450; line-height: 1.5; margin: 18px 0 10px; letter-spacing: -.02em; }
-.landing-feature p { font-size: 13px; line-height: 1.9; color: var(--landing-muted); }
-.landing-faq { display: grid; grid-template-columns: .85fr 1.15fr; gap: 48px; border-top: 1px solid var(--landing-line); padding: 56px 0 64px; scroll-margin-top: 100px; }
-.landing-faq > div > p { margin-top: 16px; font-size: 14px; line-height: 1.7; color: var(--landing-muted); }
-.landing-faq details { border-bottom: 1px solid var(--landing-line); }
-.landing-faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 22px 0; font-size: 15px; }
-.landing-faq summary::-webkit-details-marker { display: none; }
-.landing-faq summary svg { flex-shrink: 0; color: var(--landing-muted); transition: transform .25s; }
-.landing-faq details[open] summary svg { transform: rotate(45deg); }
-.landing-faq details > p { padding: 0 32px 22px 0; color: var(--landing-muted); font-size: 13px; line-height: 1.9; }
-.landing-faq details[open] > p { animation: landing-arrive .16s ease-out both; }
-.landing-closing { display: flex; align-items: center; justify-content: space-between; gap: 40px; padding: 48px; margin-bottom: 32px; border: 1px solid var(--landing-line); border-radius: 18px; background: var(--landing-soft); }
-.landing-closing h2 { font-size: clamp(26px, 2.8vw, 36px); font-weight: 450; letter-spacing: -.045em; line-height: 1.4; }
-.landing-closing p { margin-top: 16px; font-size: 14px; line-height: 1.8; color: var(--landing-muted); }
-.landing-footer { max-width: 1264px; margin: auto; padding: 28px 32px; display: flex; justify-content: space-between; gap: 16px; font-size: 11px; color: var(--landing-muted); }
-@keyframes landing-arrive { from { opacity: 0; } to { opacity: 1; } }
-@media (max-width: 1050px) {
-  .landing-nav { flex-wrap: wrap; gap: 10px; }
-  .landing-nav-actions { margin-left: auto; }
-  .landing-nav-links { order: 3; width: 100%; justify-content: center; }
-  .landing-hero-stage { gap: 32px; }
-  
+.landing-connection, .landing-feature, .landing-faq { padding-block: var(--landing-section-space); border-top: 1px solid color-mix(in srgb, var(--landing-line) 70%, transparent); scroll-margin-top: 90px; }
+.landing-section-heading { display: flex; align-items: end; justify-content: space-between; gap: 32px; margin-bottom: 36px; }
+.landing-section-heading h2, .landing-faq h2 { font-size: clamp(28px, 3vw, 40px); font-weight: 550; line-height: 1.3; letter-spacing: -.035em; text-wrap: balance; }
+.landing-section-heading p { max-width: 350px; color: var(--landing-muted); font-size: 14px; line-height: 1.85; }
+.landing-connection-body { display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
+.landing-steps { display: flex; flex-direction: column; }
+.landing-steps li { position: relative; display: flex; align-items: flex-start; gap: 16px; padding-block: 24px; border-bottom: 1px solid color-mix(in srgb, var(--landing-line) 65%, transparent); }
+.landing-steps li:first-child { padding-top: 6px; }
+.landing-steps li:last-child { border-bottom: 0; padding-bottom: 0; }
+.landing-steps li > span { position: relative; display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; color: var(--landing-accent); font-size: 12px; border: 1px solid var(--landing-line); border-radius: 50%; font-variant-numeric: tabular-nums; transition: border-color .25s, box-shadow .25s, background .25s, scale .3s; }
+.landing-steps h3 { font-size: 17px; font-weight: 550; line-height: 1.6; }
+.landing-steps h3 a { display: inline-flex; align-items: center; gap: 8px; transform-origin: left center; transition: translate .3s cubic-bezier(.22, 1, .36, 1), color .2s; }
+.landing-steps h3 svg { color: var(--landing-accent); transition: transform .25s ease; }
+.landing-steps h3 a:hover { color: var(--landing-accent); }
+.landing-steps h3 a:is(:hover, :focus-visible) svg { transform: translateX(6px); }
+.landing-steps li:focus-within > span { border-color: var(--landing-accent); box-shadow: 0 0 16px color-mix(in srgb, var(--landing-accent) 22%, transparent); }
+.landing-steps p { margin-top: 8px; color: var(--landing-muted); font-size: 14px; line-height: 1.8; }
+@media (hover: hover) {
+  .landing-steps li:hover > span { border-color: var(--landing-accent); box-shadow: 0 0 16px color-mix(in srgb, var(--landing-accent) 22%, transparent); }
 }
-@media (min-width: 641px) and (max-width: 850px) { .landing-connection { grid-template-columns: 1fr; gap: 32px; } .landing-hero-stage { grid-template-columns: 1fr; gap: 20px; padding-block: 56px; } .landing-hero-visual { max-width: 500px; margin: auto; } .landing-hero-copy { max-width: 560px; } .landing-hero h1 { font-size: 48px; } .landing-hero h1:lang(en) { font-size: 38px; } .landing-hero-description { font-size: 15px; } .landing-hero-actions { gap: 18px; } }
-@media (max-width: 640px) {
-  .landing-nav-wrap { padding: 12px 20px 8px; }
-  .landing-brand { font-size: 21px; }
-  .landing-brand img { width: 25px; height: 25px; }
-  .landing-nav-actions { gap: 3px; }
-  .landing-nav-cta { padding: 9px 14px; }
-  .landing-nav-cta svg { display: none; }
-  .landing-nav-links { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
-  .landing-nav-links a { padding: 9px 10px; font-size: 13px; }
-  .gangl-landing main { padding: 0 22px; }
-  .landing-hero-stage { grid-template-columns: 1fr; gap: 20px; padding: 40px 0 28px; min-height: auto; }
-  .landing-intro { font-size: 12px; margin-bottom: 22px; }
-  .landing-hero h1 { font-size: clamp(32px, 8.5vw, 48px); line-height: 1.35; }
-  .landing-hero h1:lang(en) { font-size: clamp(36px, 10vw, 54px); }
-  .landing-hero-description { font-size: 15px; margin-top: 20px; max-width: 320px; }
-  .landing-hero-actions { margin-top: 26px; gap: 22px; }
-  .landing-primary { font-size: 13px; padding-inline: 20px; }
-  .landing-secondary { font-size: 13px; }
-  .landing-hero-benefits { gap: 12px; font-size: 10px; margin-top: 22px; }
-  .landing-ecosystem { grid-template-columns: 1fr 1fr; gap: 24px 16px; padding: 24px 18px; }
-  .landing-ecosystem-copy p { font-size: 14px; }
-  .landing-provider { justify-content: flex-start; gap: 10px; }
-  .landing-provider strong { font-size: 20px; }
-  .provider-symbol { font-size: 28px; }
-  .landing-protocol-note { text-align: left; }
-  .landing-request-example { grid-column: 1; grid-row: auto; }
-  .landing-connection { grid-template-columns: 1fr; gap: 32px; padding: 64px 0 48px; scroll-margin-top: 140px; }
-  .landing-feature-grid { grid-template-columns: 1fr; gap: 30px; padding: 0 0 56px; }
-  .landing-feature { display: grid; grid-template-columns: 24px 1fr; column-gap: 18px; }
-  .landing-feature-icon { grid-row: span 2; margin-top: 3px; }
-  .landing-feature h3 { margin: 0 0 6px; }
-  .landing-faq { grid-template-columns: 1fr; gap: 20px; padding: 48px 0; scroll-margin-top: 140px; }
-  .landing-faq summary { font-size: 14px; }
-  .landing-closing { flex-direction: column; align-items: flex-start; padding: 28px; gap: 24px; }
-  .landing-footer { padding: 24px 22px; flex-wrap: wrap; }
-  .landing-footer > span:nth-child(2) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .landing-steps li:focus-within h3 a { translate: 4px -2px; }
+  .landing-steps li:focus-within > span { scale: 1.08; }
+  .landing-steps li:focus-within .step-number-label { animation: option-bounce .55s ease-out; }
+  .steps-in-view li > div { animation: step-reveal .95s cubic-bezier(.2, .7, .25, 1) var(--step-delay) backwards; }
+  .steps-in-view li > span { animation: step-number .85s cubic-bezier(.22, 1, .36, 1) var(--step-delay) backwards; }
+  .steps-in-view li > span::after {
+    content: ''; position: absolute; inset: -1px; border: 1px solid var(--landing-accent); border-radius: 50%;
+    pointer-events: none; opacity: 0;
+    animation: step-ring 1.3s ease-out calc(var(--step-delay) + 120ms) backwards;
+  }
+  .steps-in-view li:not(:last-child)::after {
+    content: ''; position: absolute; left: 46px; right: 0; bottom: -1px; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--landing-accent) 65%, transparent);
+    transform-origin: left; pointer-events: none; opacity: 0;
+    animation: step-trace 1.45s ease-out calc(var(--step-delay) + 200ms) backwards;
+  }
+  .landing-steps li:focus-within > div { animation: none; }
 }
-
-/* Scroll scenes: readable without JS, reversible when scroll enhancement is available. */
-.landing-scroll-cue { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 0 0 28px; color: var(--landing-muted); font-size: 12px; }
-.landing-scroll-cue svg { animation: scroll-invite 2.4s ease-in-out 3; }
-.landing-story-heading { position: relative; isolation: isolate; max-width: 880px; margin: 0 auto; padding: 190px 0 120px; text-align: center; }
-.landing-story-heading h2 { font-size: clamp(34px, 5vw, 66px); font-weight: 550; line-height: 1.3; text-wrap: balance; letter-spacing: -.025em; }
-.landing-story-heading p { max-width: 560px; margin: 24px auto 0; font-size: 17px; line-height: 1.8; color: var(--landing-muted); }
-.landing-connection { align-items: start; padding-top: 30px; }
-.landing-steps { margin-top: 32px; }
-.landing-steps li { border-left: 1px solid var(--landing-line); padding: 24px 0 24px 20px; align-items: baseline; }
-.landing-steps h3 { font-size: 24px; line-height: 1.4; }
-.landing-steps p { font-size: 14px; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-steps li:hover h3 a { translate: 4px -2px; }
+  .landing-steps li:hover > span { scale: 1.08; }
+  .landing-steps li:hover .step-number-label { animation: option-bounce .55s ease-out; }
+}
+@keyframes option-bounce {
+  0%, 100% { translate: 0 0; }
+  40% { translate: 0 -4px; }
+  70% { translate: 0 1px; }
+}
+@keyframes step-reveal {
+  from { opacity: .08; transform: translate(42px, 24px); }
+  to { opacity: 1; transform: translate(0, 0); }
+}
+@keyframes step-number {
+  from { opacity: .15; transform: scale(.55); }
+  65% { opacity: 1; transform: scale(1.16); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes step-ring {
+  from { opacity: .7; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.9); }
+}
+@keyframes step-trace {
+  from { opacity: 0; transform: scaleX(0); }
+  30% { opacity: .8; }
+  to { opacity: 0; transform: scaleX(1); }
+}
 .landing-request-stage { min-width: 0; }
-.landing-request-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 18px; font-size: 13px; color: var(--landing-muted); }
-.landing-step-track { display: flex; gap: 6px; }
-.landing-step-track i { width: 26px; height: 3px; background: var(--landing-line); border-radius: 3px; transition: background .25s; }
-.landing-step-track .complete { background: var(--landing-accent); }
-.landing-stage-caption { margin-top: 20px; color: var(--landing-accent); font-size: 13px; text-align: center; }
-.landing-code-frame { transform-origin: center; }
-.landing-feature-grid { grid-template-columns: 1fr; gap: 0; padding: 48px 0 100px; }
-.landing-feature { position: relative; display: grid; grid-template-columns: 72px minmax(0, 1fr) minmax(0, .85fr); gap: 32px; align-items: center; padding: 64px 24px; border-top: 1px solid var(--landing-line); }
-.landing-feature-icon { width: 44px; height: 44px; color: var(--landing-accent); }
-.landing-feature h3 { font-size: clamp(24px, 3vw, 36px); line-height: 1.4; margin: 0; }
-.landing-feature p { font-size: 15px; margin: 0; }
-.landing-story-heading::before { content: ''; position: absolute; z-index: -1; inset: 18% -10%; pointer-events: none; background: radial-gradient(ellipse, color-mix(in srgb, var(--landing-accent) 16%, transparent), transparent 65%); }
-.landing-story-heading::after { content: ''; position: absolute; bottom: 48px; left: 15%; right: 15%; height: 1px; background: linear-gradient(90deg, transparent, var(--landing-accent), transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--landing-accent) 55%, transparent); transform: scaleX(var(--scroll-enter, 1)); }
-.landing-feature { isolation: isolate; }
-.landing-feature::before { content: ''; position: absolute; z-index: -1; inset: 8% 0; pointer-events: none; opacity: calc(var(--scroll-enter, 1) * .7); background: radial-gradient(ellipse at 12% 50%, color-mix(in srgb, var(--landing-accent) 12%, transparent), transparent 64%); }
-.landing-feature:nth-child(even)::before { transform: scaleX(-1); }
-.landing-feature-icon { filter: drop-shadow(0 0 12px color-mix(in srgb, var(--landing-accent) 35%, transparent)); }
-.landing-code-frame { border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--landing-accent) 18%, transparent), 0 24px 80px -40px color-mix(in srgb, var(--landing-accent) 35%, transparent); }
-.dark .landing-primary { background: #b7d1ff; box-shadow: 0 0 24px #60a5fa24; }
-.scroll-enhanced .landing-steps li.step-active > span { background: var(--landing-accent); color: var(--landing-bg); box-shadow: 0 0 22px color-mix(in srgb, var(--landing-accent) 30%, transparent); }
-.scroll-enhanced [data-scroll-scene] { --scroll-enter: 1; }
-.scroll-enhanced .landing-story-heading { opacity: calc(.08 + var(--scroll-enter) * .92); transform: translateY(calc((1 - var(--scroll-enter)) * 110px)) scale(calc(.84 + var(--scroll-enter) * .16)); filter: blur(calc((1 - var(--scroll-enter)) * 4px)); }
-.scroll-enhanced .landing-ecosystem { opacity: calc(.15 + var(--scroll-enter) * .85); transform: translateY(calc((1 - var(--scroll-enter)) * 60px)) scale(calc(.96 + var(--scroll-enter) * .04)); }
-.scroll-enhanced .landing-ecosystem .landing-provider { transform: translateX(calc((1 - var(--scroll-enter)) * 32px)); }
-.scroll-enhanced .landing-ecosystem .landing-provider:nth-child(3) { transform: translateX(calc((1 - var(--scroll-enter)) * 64px)); }
-.scroll-enhanced .landing-ecosystem .landing-provider:nth-child(4) { transform: translateX(calc((1 - var(--scroll-enter)) * 96px)); }
-.scroll-enhanced .landing-connection-heading { opacity: calc(.15 + var(--scroll-enter) * .85); transform: translateY(calc((1 - var(--scroll-enter)) * 70px)); }
-.scroll-enhanced .landing-steps li { opacity: calc(.2 + var(--scroll-enter) * .8); transform: translateY(calc((1 - var(--scroll-enter)) * 75px)) scale(calc(.94 + var(--scroll-enter) * .06)); transition: border-color .25s; }
-.scroll-enhanced .landing-steps li.step-active { border-left-color: var(--landing-accent); }
-.scroll-enhanced .landing-code-frame { transform: perspective(1200px) rotateX(calc((1 - var(--scroll-enter)) * 14deg)) rotateY(calc((1 - var(--scroll-enter)) * -4deg)) scale(calc(.86 + var(--scroll-enter) * .14)); filter: brightness(calc(.72 + var(--scroll-enter) * .28)); }
-.scroll-enhanced .landing-feature { opacity: calc(.12 + var(--scroll-enter) * .88); transform: translateX(calc((1 - var(--scroll-enter)) * var(--feature-direction) * 120px)) scale(calc(.92 + var(--scroll-enter) * .08)); }
-.scroll-enhanced .landing-feature-icon { transform: scale(calc(.55 + var(--scroll-enter) * .45)) rotate(calc((1 - var(--scroll-enter)) * -22deg)); }
-.scroll-enhanced .landing-faq { opacity: calc(.2 + var(--scroll-enter) * .8); transform: translateY(calc((1 - var(--scroll-enter)) * 60px)) scale(calc(.96 + var(--scroll-enter) * .04)); }
-.scroll-enhanced .landing-closing { transform: translateY(calc((1 - var(--scroll-enter)) * 80px)) scale(calc(.9 + var(--scroll-enter) * .1)); }
-.scroll-enhanced [data-scroll-scene]:has(:focus-visible) { opacity: 1; transform: none; }
-@keyframes scroll-invite { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
+.landing-request-example { min-width: 0; scroll-margin-top: 150px; --code-accent: var(--blue-on-dark); --code-well: #0e1829; }
+.landing-code-frame { border-radius: 16px; transform-origin: center; box-shadow: 0 0 0 1px color-mix(in srgb, var(--landing-accent) 14%, transparent), 0 24px 64px -44px #0008; }
+.landing-feature { min-width: 0; }
+.landing-faq { display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); gap: clamp(32px, 5vw, 72px); }
+.landing-faq > div > p { margin-top: 16px; max-width: 320px; color: var(--landing-muted); font-size: 14px; line-height: 1.85; }
+.landing-faq-list { min-width: 0; }
+.landing-faq-more { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 18px; color: var(--landing-accent); font-size: 14px; font-weight: 550; }
+.landing-faq-more svg { transition: transform .25s ease; }
+.landing-faq-more:hover svg { transform: translateX(4px); }
+.landing-faq-more:focus-visible { outline: 2px solid var(--landing-accent); outline-offset: 5px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { .landing-faq-more svg { transition: none; transform: none; } }
+.landing-faq details { border-bottom: 1px solid var(--landing-line); }
+.landing-faq details:first-child { border-top: 1px solid var(--landing-line); }
+.landing-faq summary { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px 0; cursor: pointer; list-style: none; font-size: 16px; font-weight: 500; }
+.landing-faq summary > span { transition: translate .3s cubic-bezier(.22, 1, .36, 1), color .25s; }
+.landing-faq summary:focus-visible > span { color: var(--landing-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .landing-faq summary:hover > span { color: var(--landing-accent); }
+}
+.landing-faq summary::-webkit-details-marker { display: none; }
+.landing-faq summary svg { flex-shrink: 0; color: var(--landing-muted); transition: transform .25s, scale .25s; }
+.landing-faq details[open] summary svg { transform: rotate(45deg); }
+.landing-faq .landing-faq-answer { padding: 0 32px 22px 0; color: var(--landing-muted); font-size: 14px; line-height: 1.9; }
+@media (prefers-reduced-motion: no-preference) {
+  .faq-in-view details { animation: faq-arrive .7s cubic-bezier(.2, .7, .25, 1) var(--faq-delay) backwards; }
+  .faq-in-view details:focus-within { animation: none; }
+  .landing-faq summary:focus-visible > span { translate: 6px 0; }
+  .landing-faq details[open] > .landing-faq-answer { animation: faq-answer .45s ease-out; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-faq summary:hover > span { translate: 6px 0; }
+  .landing-faq summary:hover svg { scale: 1.15; }
+}
+@keyframes faq-arrive { from { opacity: .1; transform: translate(26px, 16px); } to { opacity: 1; transform: translate(0, 0); } }
+@keyframes faq-answer { from { opacity: 0; translate: 0 -8px; } to { opacity: 1; translate: 0 0; } }
+.landing-closing { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px 28px; margin-bottom: 32px; border-block: 1px solid var(--landing-line); background: color-mix(in srgb, var(--landing-surface) 65%, transparent); border-radius: 8px; }
+.landing-closing h2 { font-size: clamp(20px, 2vw, 26px); font-weight: 550; letter-spacing: -.035em; line-height: 1.4; }
+.landing-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 20px; padding-block: 24px 32px; color: var(--landing-muted); font-size: 12px; }
+.landing-intro, .landing-hero-benefits, .landing-provider small, .landing-ecosystem-copy > span, .landing-footer {
+  font-family: var(--landing-label-font);
+  font-weight: 450;
+  font-style: normal;
+  letter-spacing: 0;
+}
+.landing-footer-slogan { grid-column: 2; justify-self: end; text-align: right; }
+.gangl-landing :is(a, button, summary):focus-visible { outline: 2px solid var(--landing-accent); outline-offset: 4px; }
+
+.scroll-enhanced .landing-steps li.step-active > span { background: var(--landing-soft); color: var(--landing-ink); border-color: var(--landing-accent); }
+.scroll-enhanced [data-scroll-scene] { --scroll-enter: 1; --scroll-exit: 0; translate: 0 calc(var(--scroll-exit) * -24px); }
+.scroll-enhanced .landing-ecosystem { transform: translateY(calc((1 - var(--scroll-enter)) * 64px)); }
+.scroll-enhanced .landing-connection-heading { transform: translateY(calc((1 - var(--scroll-enter)) * 64px)); }
+.scroll-enhanced .landing-steps li { transform: translateY(calc((1 - var(--scroll-enter)) * 20px)); }
+.scroll-enhanced .landing-code-frame { transform: perspective(1200px) rotateX(calc((1 - var(--scroll-enter)) * 16deg)) scale(calc(.88 + var(--scroll-enter) * .12)); }
+.scroll-enhanced .landing-feature, .scroll-enhanced .landing-faq, .scroll-enhanced .landing-closing { transform: translateY(calc((1 - var(--scroll-enter)) * 64px)); }
+.scroll-enhanced .landing-hero-copy { transform: translateY(calc(var(--hero-progress, 0) * -20px)); }
+.scroll-enhanced .landing-hero-visual { transform: translateY(calc(var(--hero-progress, 0) * -32px)); }
+.scroll-enhanced [data-scroll-scene]:has(:focus-visible) { translate: none; transform: none; }
 @media (min-width: 851px) and (min-height: 681px) {
   .scroll-enhanced .landing-hero { min-height: 180svh; }
-  .scroll-enhanced .landing-hero-stage { position: sticky; top: 112px; min-height: calc(100svh - 140px); padding-block: 32px 64px; }
-  .scroll-enhanced .landing-hero-copy { transform: translateY(calc(var(--hero-progress, 0) * -44px)) scale(calc(1 - var(--hero-progress, 0) * .08)); transform-origin: left center; opacity: calc(1 - var(--hero-progress, 0) * .5); }
+  .scroll-enhanced .landing-hero-stage {
+    position: sticky;
+    top: var(--hero-sticky-top);
+    min-height: calc(100svh - var(--hero-sticky-top) - 28px);
+    padding-block: 32px 64px;
+  }
+  .scroll-enhanced .landing-hero-copy {
+    transform: translateY(calc(var(--hero-progress, 0) * -44px)) scale(calc(1 - var(--hero-progress, 0) * .08));
+    transform-origin: left center;
+    opacity: calc(1 - var(--hero-progress, 0) * .5);
+  }
   .scroll-enhanced .landing-hero-copy:focus-within { opacity: 1; }
-  .scroll-enhanced .landing-hero-visual { transform: translateX(calc(var(--hero-progress, 0) * -48px)) scale(calc(1 + var(--hero-progress, 0) * .24)); filter: brightness(calc(1 + var(--hero-progress, 0) * .25)); }
-  .scroll-enhanced .landing-hero-visual :deep(.network-orbit) { transform-origin: center; transform-box: fill-box; rotate: calc(var(--hero-progress, 0) * 32deg); }
-  .scroll-enhanced .landing-hero-visual :deep(.connection-key) { box-shadow: inset 0 1px 0 #ffffff55, 0 0 0 10px color-mix(in srgb, var(--network-light) 7%, transparent), 0 0 calc(55px + var(--hero-progress, 0) * 35px) color-mix(in srgb, var(--network-light) 32%, transparent); }
+  .scroll-enhanced .landing-hero-visual {
+    transform: translateX(calc(var(--hero-progress, 0) * -32px)) scale(calc(1 + var(--hero-progress, 0) * .32));
+  }
   .scroll-enhanced .landing-scroll-cue { position: absolute; bottom: 16px; left: 0; right: 0; }
-  .scroll-enhanced .landing-request-stage { position: sticky; top: 112px; }
-  .scroll-enhanced .landing-steps li { min-height: 38svh; align-items: center; }
-  .scroll-enhanced .landing-steps h3 { font-size: 28px; }
 }
-@media (max-width: 850px), (max-height: 680px) {
-  .landing-story-heading { padding: 72px 0 48px; }
-  .landing-story-heading p { font-size: 15px; }
-  .landing-feature { grid-template-columns: 44px 1fr; gap: 12px 20px; padding: 40px 0; }
-  .landing-feature-icon { grid-row: span 2; width: 32px; height: 32px; }
-  .landing-feature p { grid-column: 2; font-size: 14px; }
-  .landing-feature h3 { font-size: 24px; }
-  .landing-feature-grid { padding-bottom: 48px; }
-  .scroll-enhanced .landing-feature { transform: translateX(calc((1 - var(--scroll-enter)) * var(--feature-direction) * 24px)); }
-  .landing-scroll-cue { padding-bottom: 20px; }
-}
+@keyframes scroll-invite { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
 
-/* Full-page visual chapters: each capability gets its own scroll-driven scene. */
-.landing-hero h1 { font-size: clamp(44px, 5.1vw, 74px); line-height: 1.18; letter-spacing: -.035em; }
-.landing-hero-description { font-size: 17px; margin-top: 30px; }
-.landing-intro { background: transparent; padding: 0; display: flex; align-items: center; gap: 10px; }
-.landing-intro::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--landing-accent); box-shadow: 0 0 16px var(--landing-accent); }
-.landing-primary { border: 1px solid color-mix(in srgb, var(--landing-accent) 60%, white); box-shadow: 0 6px 24px color-mix(in srgb, var(--landing-accent) 16%, transparent); }
-.landing-story-heading { max-width: 100%; padding-top: 260px; padding-bottom: 130px; }
-.landing-story-heading h2 { position: relative; font-size: clamp(38px, 5.8vw, 78px); }
-.landing-story-heading p { position: relative; }
-.story-aperture { position: absolute; top: 18px; left: 50%; width: min(600px, 90%); height: 300px; transform: translateX(-50%); pointer-events: none; }
-.story-aperture span { position: absolute; inset: 15% 0; border: 1px solid color-mix(in srgb, var(--landing-accent) 40%, transparent); border-radius: 50%; transform: perspective(700px) rotateX(68deg) rotateZ(calc(var(--scroll-enter, 1) * 24deg)); box-shadow: 0 0 20px color-mix(in srgb, var(--landing-accent) 8%, transparent), inset 0 0 20px color-mix(in srgb, var(--landing-accent) 8%, transparent); }
-.story-aperture span:nth-child(2) { inset: 5% 12%; transform: perspective(700px) rotateX(48deg) rotateZ(calc(var(--scroll-enter, 1) * -24deg)); opacity: .65; }
-.story-aperture span:nth-child(3) { inset: 28% 23%; background: radial-gradient(ellipse, color-mix(in srgb, var(--landing-accent) 15%, transparent), transparent); }
-.landing-feature-grid { gap: 48px; padding-top: 100px; }
-.landing-feature { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 64px; padding: 56px 0; min-height: 470px; }
-.landing-feature-copy { min-width: 0; }
-.landing-feature:nth-child(even) .landing-feature-copy { order: 2; }
-.landing-feature-icon { width: 32px; height: 32px; margin-bottom: 24px; }
-.landing-feature h3 { font-size: clamp(28px, 3.5vw, 46px); text-wrap: balance; }
-.landing-feature p { max-width: 390px; margin-top: 22px; font-size: 16px; line-height: 1.9; }
-.landing-closing { position: relative; isolation: isolate; overflow: hidden; padding: 88px 48px; border-radius: 24px; background: linear-gradient(120deg, var(--landing-surface), var(--landing-soft)); border-color: color-mix(in srgb, var(--landing-accent) 32%, var(--landing-line)); }
-.landing-closing::before { content: ''; position: absolute; z-index: -1; width: 620px; height: 620px; right: -240px; top: -290px; border: 1px solid color-mix(in srgb, var(--landing-accent) 35%, transparent); border-radius: 50%; box-shadow: 0 0 0 38px color-mix(in srgb, var(--landing-accent) 3%, transparent), 0 0 0 76px color-mix(in srgb, var(--landing-accent) 2%, transparent); }
-.landing-closing h2 { font-size: clamp(30px, 3.5vw, 46px); max-width: 700px; }
-@media (max-width: 850px) {
-  .landing-hero h1 { font-size: clamp(38px, 7vw, 58px); }
-  .landing-feature { grid-template-columns: 1fr; gap: 20px; padding: 40px 0; min-height: auto; }
-  .landing-feature:nth-child(even) .landing-feature-copy { order: initial; }
-  .landing-feature p { max-width: 100%; }
-  .landing-feature-grid { padding-top: 48px; gap: 24px; }
-  .landing-story-heading { padding-top: 200px; padding-bottom: 70px; }
-  .story-aperture { height: 240px; }
-  .landing-closing { padding: 44px 28px; }
-}
-@media (max-width: 640px) {
-  .landing-hero h1 { font-size: clamp(32px, 8.5vw, 48px); }
+@media (max-width: 1000px) {
+  .landing-hero { --hero-sticky-top: 144px; }
+  .landing-nav { flex-wrap: wrap; gap: 12px; }
+  .landing-nav-actions { margin-left: auto; }
+  .landing-nav-links { order: 3; width: 100%; margin-left: 0; justify-content: center; }
+  .landing-hero h1 { font-size: clamp(36px, 5vw, 50px); }
+  .landing-hero-stage { min-height: 560px; gap: 24px; }
   .landing-hero-description { font-size: 15px; }
-  .landing-feature h3 { font-size: 28px; }
-  .landing-feature p { font-size: 14px; }
-  .landing-feature-icon { margin-bottom: 16px; }
+  .landing-hero-actions { gap: 12px; }
+  .landing-ecosystem { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+  .landing-ecosystem-copy { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .landing-ecosystem-copy > span { margin-top: 0; }
+  .landing-provider { justify-content: flex-start; }
+  .landing-section-heading { align-items: start; }
+  .landing-section-heading p { max-width: 280px; }
+  .landing-connection, .landing-feature, .landing-faq { scroll-margin-top: 140px; }
 }
-
-/* Daylight material: translucent ice surfaces with a dark terminal focal point. */
-:global(html:not(.dark)) .landing-primary,
-:global(html:not(.dark)) .landing-nav-cta { background: linear-gradient(135deg, #246de0, #123f9a); color: #fff; box-shadow: inset 0 1px #ffffff50, 0 8px 22px #245bbb30; }
-:global(html:not(.dark)) .landing-secondary { background: #f5fbff94; border-color: #ffffffb0; box-shadow: inset 0 1px #fff, 0 8px 25px -16px #2350a4; }
-:global(html:not(.dark)) .landing-request-example { --code-bg: #10203c; --code-ink: #eff7ff; --code-muted: #b4c8e8; --code-border: #30496a; --code-accent: #9bd9ff; --code-string: #c4e1ff; }
-:global(html:not(.dark)) .landing-closing { background: linear-gradient(120deg, #f1f9ffac, #9fc9f980); border-color: #ffffffa0; box-shadow: inset 0 1px #fff, 0 24px 65px -45px #194a91; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .landing-primary:active, .landing-primary:hover > span { transform: none; } .landing-icon-button:hover svg { rotate: none; } }
+@media (max-width: 760px) {
+  .landing-hero-stage { grid-template-columns: 1fr; min-height: auto; padding-block: 44px 24px; gap: 16px; }
+  .landing-hero-copy { max-width: 580px; }
+  .landing-hero h1 { font-size: clamp(36px, 6.5vw, 52px); }
+  .landing-hero h1:lang(en) { font-size: clamp(38px, 8vw, 52px); }
+  .landing-hero-visual { max-width: 440px; justify-self: center; }
+  .landing-hero-description { max-width: 520px; margin-top: 22px; }
+  .landing-section-heading { flex-direction: column; gap: 12px; margin-bottom: 28px; }
+  .landing-section-heading p { max-width: 100%; }
+  .landing-connection-body, .landing-faq { grid-template-columns: 1fr; gap: 28px; }
+  .landing-steps li { padding-block: 18px; }
+  .landing-faq > div > p { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .landing-ecosystem { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
+  .landing-ecosystem-copy { display: block; }
+  .landing-ecosystem-copy > span { margin-top: 4px; }
+  .landing-provider { gap: 12px; }
+  .landing-provider > div { display: flex; flex: 1; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .landing-provider strong { font-size: 20px; }
+  .landing-provider small { text-align: right; font-size: 12px; }
+  .landing-protocol-note { font-size: 10px; text-align: left; }
+}
+@media (max-width: 480px) {
+  .landing-nav-wrap { padding-block: 12px 8px; }
+  .landing-nav { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+  .landing-brand { font-size: 21px; gap: 8px; }
+  .landing-brand .brand-mark { width: 30px; height: 30px; }
+  .landing-nav-actions { gap: 3px; }
+  .landing-nav-cta { padding: 9px 12px; font-size: 13px; }
+  .landing-nav-cta svg { display: none; }
+  .landing-nav-links { grid-column: 1 / -1; gap: 6px; justify-content: space-between; }
+  .landing-nav-links a { padding: 8px; font-size: 13px; }
+  .landing-hero-stage { padding-top: 36px; }
+  .landing-intro { margin-bottom: 22px; }
+  .landing-hero h1 { font-size: clamp(32px, 8.8vw, 42px); }
+  .landing-hero-description { font-size: 15px; }
+  .landing-hero-actions { gap: 10px; }
+  .landing-primary, .landing-secondary { padding-inline: 16px; gap: 12px; font-size: 13px; }
+  .landing-hero-benefits { gap: 10px 16px; font-size: 12px; margin-top: 22px; }
+  .landing-closing { flex-wrap: wrap; gap: 18px; padding: 22px; }
+  .landing-closing .landing-primary { width: 100%; }
+  .landing-footer { gap: 12px; font-size: 12px; }
+}
+html:not(.dark) .landing-primary, html:not(.dark) .landing-nav-cta { background: linear-gradient(135deg, #246de0, #123f9a); color: #fff; box-shadow: inset 0 1px #ffffff50, 0 8px 22px #245bbb30; }
+@media (max-width: 380px) {
+  .landing-header { padding-inline: 16px; }
+  .landing-nav { column-gap: 6px; }
+  .landing-brand { font-size: 18px; gap: 5px; }
+  .landing-brand .brand-mark { width: 25px; height: 25px; }
+  .landing-icon-button { width: 28px; }
+  .landing-nav-cta { padding-inline: 9px; }
+}
+html:not(.dark) .landing-secondary { background: #f5fbff; border-color: #ffffffb0; box-shadow: inset 0 1px #fff, 0 8px 25px -16px #2350a4; }
+:global(html:not(.dark) .landing-request-example) { --code-bg: #10203c; --code-ink: #eff7ff; --code-muted: #b4c8e8; --code-border: #30496a; --code-accent: var(--blue-on-dark); --code-string: #c4e1ff; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
 </style>

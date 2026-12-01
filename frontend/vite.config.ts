@@ -117,7 +117,7 @@ export default defineConfig(({ mode }) => {
           if (id.includes('node_modules')) {
             // Vue 核心库
             if (
-              id.includes('/vue/') ||
+              id.includes('/node_modules/vue/') ||
               id.includes('/vue-router/') ||
               id.includes('/pinia/') ||
               id.includes('/@vue/')

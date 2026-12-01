@@ -138,9 +138,9 @@
         </div>
       </div>
 
-      <!-- 区间预览：单行内联 -->
+      <!-- 固定金额预览，与前后端结算一致 -->
       <p
-        v-if="intervals.length > 0"
+        v-if="previewTiers.length > 0"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400"
         data-testid="recharge-bonus-tier-preview"
       >
@@ -148,10 +148,11 @@
           {{ t('admin.settings.payment.rechargeBonus.previewTitle') }}
         </span>
         <span
-          v-for="(interval, index) in intervals"
-          :key="index"
+          v-for="tier in previewTiers"
+          :key="tier.min_amount"
           class="rounded-md bg-gray-100 px-2 py-0.5 dark:bg-dark-700"
-        >{{ intervalLabel(interval) }}</span>
+        >{{ tierLabel(tier) }}</span>
+        <span>{{ t('admin.settings.payment.rechargeBonus.previewOther') }}</span>
       </p>
 
       <!-- 活动文案 -->
@@ -183,14 +184,13 @@ import Icon from '@/components/icons/Icon.vue'
 import {
   MAX_RECHARGE_BONUS_PERCENT,
   MAX_RECHARGE_BONUS_TIERS,
-  describeRechargeBonusIntervals,
   formatRechargeBonusNumber,
   isDuplicateRechargeBonusMinAmount,
   isRechargeBonusMinAmountValid,
   isRechargeBonusPercentValidForMode,
   normalizeRechargeBonusMode,
   sanitizeRechargeBonusTiersForSubmit,
-  type RechargeBonusInterval,
+  type RechargeBonusTier,
   type RechargeBonusMode,
   type RechargeBonusTierDraft,
 } from '@/utils/rechargeBonus'
@@ -217,7 +217,7 @@ const modeOptions = computed<{ value: RechargeBonusMode; label: string }[]>(() =
   { value: 'discount', label: t('admin.settings.payment.rechargeBonus.modeDiscount') },
 ])
 
-const intervals = computed(() => describeRechargeBonusIntervals(sanitizeRechargeBonusTiersForSubmit(tiers.value)))
+const previewTiers = computed(() => sanitizeRechargeBonusTiersForSubmit(tiers.value))
 
 function setMode(mode: RechargeBonusMode) {
   if (mode === currentMode.value) return
@@ -278,20 +278,9 @@ function rowIncomplete(index: number): boolean {
   return !!tier && (tier.min_amount === null || tier.bonus_percent === null)
 }
 
-function intervalLabel(interval: RechargeBonusInterval): string {
-  const from = formatRechargeBonusNumber(interval.from)
-  const percent = formatRechargeBonusNumber(interval.percent)
-  const discount = currentMode.value === 'discount'
-  if (interval.to === null) {
-    if (interval.percent <= 0) return t('admin.settings.payment.rechargeBonus.previewOpenNone', { from })
-    return discount
-      ? t('admin.settings.payment.rechargeBonus.previewOpenDiscount', { from, percent })
-      : t('admin.settings.payment.rechargeBonus.previewOpen', { from, percent })
-  }
-  const to = formatRechargeBonusNumber(interval.to)
-  if (interval.percent <= 0) return t('admin.settings.payment.rechargeBonus.previewRangeNone', { from, to })
-  return discount
-    ? t('admin.settings.payment.rechargeBonus.previewRangeDiscount', { from, to, percent })
-    : t('admin.settings.payment.rechargeBonus.previewRange', { from, to, percent })
+function tierLabel(tier: RechargeBonusTier): string {
+  const values = { amount: formatRechargeBonusNumber(tier.min_amount), percent: formatRechargeBonusNumber(tier.bonus_percent) }
+  if (tier.bonus_percent <= 0 || tier.min_amount <= 0) return t('admin.settings.payment.rechargeBonus.previewExactNone', values)
+  return t(currentMode.value === 'discount' ? 'admin.settings.payment.rechargeBonus.previewExactDiscount' : 'admin.settings.payment.rechargeBonus.previewExact', values)
 }
 </script>

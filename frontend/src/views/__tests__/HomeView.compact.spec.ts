@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, RouterLinkStub } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
+enableAutoUnmount(afterEach)
 
 const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
@@ -50,13 +51,15 @@ function mountHome(settings: Record<string, unknown> = {}) {
         RouterLink: RouterLinkStub,
         LocaleSwitcher: { template: '<div data-testid="locale-switcher" />' },
         Icon: { template: '<span data-testid="icon" />' },
+        HomeModelShowcase: true,
+        FeatureScene: true,
       },
     },
   })
 }
 
 function compactDestination(wrapper: ReturnType<typeof mountHome>) {
-  return wrapper.get('[data-testid="compact-home"]').findComponent(RouterLinkStub).props('to')
+  return wrapper.get('[data-testid="compact-home"] main').findComponent(RouterLinkStub).props('to')
 }
 
 function modelPlazaDestination(wrapper: ReturnType<typeof mountHome>) {
@@ -74,7 +77,7 @@ describe('HomeView compact mode', () => {
     authStore.checkAuth.mockClear()
     appStore.fetchPublicSettings.mockClear()
     localStorage.clear()
-    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList)
   })
 
   it('renders custom HTML ahead of compact mode', () => {
@@ -180,5 +183,26 @@ describe('HomeView compact mode', () => {
     })
 
     expect(modelPlazaDestination(wrapper)).toBeUndefined()
+  })
+
+  it.each([false, true])('hides administrator-only links from non-admins (signed in: %s)', (signedIn) => {
+    authStore.isAuthenticated = signedIn
+    const wrapper = mountHome({ model_plaza_enabled: true, model_plaza_admin_only: true })
+    expect(modelPlazaDestination(wrapper)).toBeUndefined()
+    expect(wrapper.findComponent({ name: 'HomeModelShowcase' }).props('enabled')).toBe(true)
+  })
+
+  it('keeps administrator-only links visible to administrators', () => {
+    authStore.isAuthenticated = true
+    authStore.isAdmin = true
+    const wrapper = mountHome({ model_plaza_enabled: true, model_plaza_admin_only: true })
+    expect(modelPlazaDestination(wrapper)).toBe('/model-plaza')
+    expect(wrapper.findComponent({ name: 'HomeModelShowcase' }).props('enabled')).toBe(true)
+  })
+
+  it('keeps homepage sign-in requirements separate from administrator-only plaza access', () => {
+    const wrapper = mountHome({ model_plaza_enabled: true, model_plaza_admin_only: true, model_plaza_require_auth: true })
+    expect(wrapper.findComponent({ name: 'HomeModelShowcase' }).props('enabled')).toBe(false)
+    expect(wrapper.findComponent({ name: 'HomeModelShowcase' }).props('loginRequired')).toBe(true)
   })
 })

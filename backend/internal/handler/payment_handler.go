@@ -383,6 +383,30 @@ func (h *PaymentHandler) GetOrder(c *gin.Context) {
 	response.Success(c, sanitizePaymentOrderForResponse(order))
 }
 
+// GetCollectionQR restores the original image only for the order owner.
+func (h *PaymentHandler) GetCollectionQR(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.BadRequest(c, "Invalid order ID")
+		return
+	}
+	order, err := h.paymentService.GetOrder(c.Request.Context(), id, subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if !service.IsManualPaymentOrder(order) || order.QrCode == nil {
+		response.ErrorFrom(c, infraerrors.NotFound("NOT_FOUND", "collection QR not available"))
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, gin.H{"qr_code": *order.QrCode})
+}
+
 // CancelOrder cancels a pending order for the authenticated user.
 // POST /api/v1/payment/orders/:id/cancel
 func (h *PaymentHandler) CancelOrder(c *gin.Context) {

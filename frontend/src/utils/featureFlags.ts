@@ -179,6 +179,18 @@ export function makeSidebarFlag(flag: FeatureFlagDefinition): () => boolean {
   return () => isFeatureFlagEnabled(flag)
 }
 
+/** Shared visibility rule for home and console Model Plaza entries. */
+export function canViewModelPlaza(
+  settings: Partial<PublicSettings> | null | undefined,
+  viewer: { isAuthenticated: boolean; isAdmin: boolean },
+): boolean {
+  if (!resolveFeatureFlag(settings, FeatureFlags.modelPlaza)) return false
+  if (settings?.model_plaza_admin_only === true) {
+    return viewer.isAuthenticated && viewer.isAdmin
+  }
+  return viewer.isAuthenticated || settings?.model_plaza_require_auth !== true
+}
+
 /** True when channel monitor feature flag is enabled. */
 export function isChannelMonitorRouteEnabled(): boolean {
   return isFeatureFlagEnabled(FeatureFlags.channelMonitor)

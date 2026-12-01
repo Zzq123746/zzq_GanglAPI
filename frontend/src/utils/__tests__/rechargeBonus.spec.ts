@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   calculateRechargeBonus,
-  describeRechargeBonusIntervals,
   formatBalanceRechargeMultiplier,
   formatRechargeBonusNumber,
   isDuplicateRechargeBonusMinAmount,
@@ -67,12 +66,12 @@ describe('rechargeBonus helpers', () => {
     expect(isDuplicateRechargeBonusMinAmount(drafts, 2)).toBe(false)
   })
 
-  it('matches the highest threshold not above the payment amount', () => {
+  it('matches only an exact configured amount, including decimal representation noise', () => {
     expect(matchRechargeBonusTier(tiers, 99.99)).toBeNull()
     expect(matchRechargeBonusTier(tiers, 100)?.bonus_percent).toBe(20)
-    expect(matchRechargeBonusTier(tiers, 499.99)?.bonus_percent).toBe(20)
+    expect(matchRechargeBonusTier(tiers, 499.99)).toBeNull()
     expect(matchRechargeBonusTier(tiers, 500)?.bonus_percent).toBe(30)
-    expect(matchRechargeBonusTier(tiers, 5000)?.bonus_percent).toBe(35)
+    expect(matchRechargeBonusTier(tiers, 5000)).toBeNull()
     expect(matchRechargeBonusTier(tiers, 0)).toBeNull()
     expect(matchRechargeBonusTier([{ min_amount: 0.3, bonus_percent: 1 }], 0.1 + 0.2)).not.toBeNull()
   })
@@ -83,12 +82,12 @@ describe('rechargeBonus helpers', () => {
     expect(calculateRechargeBonus(100, 0)).toBe(0)
   })
 
-  it('quotes threshold by payment amount and bonus by credited base', () => {
+  it('matches the exact entered amount and calculates bonus from credited base', () => {
     expect(quoteRechargeBonus(tiers, 100)).toMatchObject({ percent: 20, base: 100, bonus: 20, credited: 120 })
     // 1000 CNY × 0.14 = 140 USD base; threshold matched by the entered 1000 → 35%
     expect(quoteRechargeBonus(tiers, 1000, 0.14)).toMatchObject({ percent: 35, base: 140, bonus: 49, credited: 189 })
-    // 700 CNY → 98 USD base; matched by 700 → 30%
-    expect(quoteRechargeBonus(tiers, 700, 0.14)).toMatchObject({ percent: 30, base: 98, bonus: 29.4, credited: 127.4 })
+    // 700 is not a configured amount; conversion remains, promotion does not.
+    expect(quoteRechargeBonus(tiers, 700, 0.14)).toMatchObject({ percent: 0, base: 98, bonus: 0, credited: 98 })
     expect(quoteRechargeBonus(tiers, 50)).toMatchObject({ percent: 0, base: 50, bonus: 0, credited: 50, tier: null })
     expect(quoteRechargeBonus([], 100)).toMatchObject({ percent: 0, bonus: 0, credited: 100 })
   })
@@ -102,10 +101,10 @@ describe('rechargeBonus helpers', () => {
       percent: 35, payBase: 650, base: 140, bonus: 49, credited: 140,
     })
     // 币种精度：JPY 无小数
-    expect(quoteRechargeBonus([{ min_amount: 1, bonus_percent: 15 }], 101, { mode: 'discount' }).payBase).toBe(85.85)
-    expect(quoteRechargeBonus([{ min_amount: 1, bonus_percent: 15 }], 101, { mode: 'discount', currencyDigits: 0 }).payBase).toBe(86)
+    expect(quoteRechargeBonus([{ min_amount: 101, bonus_percent: 15 }], 101, { mode: 'discount' }).payBase).toBe(85.85)
+    expect(quoteRechargeBonus([{ min_amount: 101, bonus_percent: 15 }], 101, { mode: 'discount', currencyDigits: 0 }).payBase).toBe(86)
     // 折扣 ≥ 100% 视为无优惠（fail-safe）
-    expect(quoteRechargeBonus([{ min_amount: 1, bonus_percent: 100 }], 100, { mode: 'discount' })).toMatchObject({ percent: 0, payBase: 100, credited: 100 })
+    expect(quoteRechargeBonus([{ min_amount: 100, bonus_percent: 100 }], 100, { mode: 'discount' })).toMatchObject({ percent: 0, payBase: 100, credited: 100 })
     // 未命中
     expect(quoteRechargeBonus(tiers, 50, { mode: 'discount' })).toMatchObject({ percent: 0, payBase: 50, credited: 50, bonus: 0 })
   })
@@ -121,17 +120,16 @@ describe('rechargeBonus helpers', () => {
     expect(isRechargeBonusPercentValidForMode(99.99, 'discount')).toBe(true)
   })
 
-  it('describes intervals with an implicit no-bonus head segment', () => {
-    expect(describeRechargeBonusIntervals(tiers)).toEqual([
-      { from: 0, to: 100, percent: 0 },
-      { from: 100, to: 500, percent: 20 },
-      { from: 500, to: 1000, percent: 30 },
-      { from: 1000, to: null, percent: 35 },
-    ])
-    expect(describeRechargeBonusIntervals([{ min_amount: 0, bonus_percent: 5 }])).toEqual([
-      { from: 0, to: null, percent: 5 },
-    ])
-    expect(describeRechargeBonusIntervals([])).toEqual([])
+  it.each(['bonus', 'discount'] as const)('gives no %s promotion for custom amounts around or between 100, 200 and 500', mode => {
+    const exact = [{ min_amount: 100, bonus_percent: 10 }, { min_amount: 200, bonus_percent: 15 }, { min_amount: 500, bonus_percent: 20 }]
+    for (const amount of [50, 99.99, 100.01, 150, 199.99, 200.01, 250, 499.99, 500.01, 600, 1000]) {
+      expect(quoteRechargeBonus(exact, amount, { mode })).toMatchObject({ payBase: amount, credited: amount, bonus: 0, percent: 0, tier: null })
+    }
+    for (const [amount, bonus] of [[100, 10], [200, 30], [500, 100]]) {
+      expect(quoteRechargeBonus(exact, amount, { mode })).toMatchObject({
+        bonus, payBase: mode === 'bonus' ? amount : amount - bonus, credited: mode === 'bonus' ? amount + bonus : amount,
+      })
+    }
   })
 
   it('formats numbers without trailing zeros', () => {

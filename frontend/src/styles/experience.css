@@ -11,8 +11,14 @@
 :root {
   /* Native SF on Apple devices; licensed variable Chinese fallback elsewhere.
      Keep the same family across display and text to avoid mismatched glyphs. */
-  --experience-font: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Segoe UI', Arial, 'PingFang SC', 'Gangl Sans SC', 'Microsoft YaHei UI', sans-serif;
+  --experience-font: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Segoe UI', Arial, 'PingFang SC', 'Gangl Sans SC', 'Microsoft YaHei UI', 'MiSans', sans-serif;
   --experience-ui-font: var(--experience-font);
+  --brand-wordmark-font: Georgia, 'Times New Roman', serif;
+  --brand-start: #6096c6;
+  --brand-mid: #477caf;
+  --brand-end: #305f90;
+  --experience-caption-font: 'Gangl Sans SC', 'PingFang SC', 'Microsoft YaHei', Arial, 'MiSans', sans-serif;
+  --landing-label-font: 'MiSans', 'PingFang SC', 'Gangl Sans SC', 'Microsoft YaHei UI', sans-serif;
   --experience-heading-tracking: -.025em;
   --surface-canvas: #f7f8fa;
   --experience-surface: #fff;
@@ -115,7 +121,7 @@
 .auth-experience { --experience-ui-font: 'MiSans', 'Gangl Sans SC', -apple-system, BlinkMacSystemFont, sans-serif; position: relative; isolation: isolate; min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
 .auth-brand-panel { position: sticky; top: 0; height: 100vh; min-height: 700px; display: flex; flex-direction: column; padding: 44px clamp(32px, 4.5vw, 72px) 30px; color: #edeef3; background: #1b2033; overflow: hidden; z-index: 1; border-right: 1px solid #ffffff12; }
 .auth-brand-link { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600; letter-spacing: -.04em; position: relative; }
-.auth-brand-link img { width: 32px; height: 32px; }
+.auth-brand-link .brand-mark { width: 36px; height: 36px; }
 .auth-brand-dot { color: #99a6f9; margin-left: -8px; }
 .auth-brand-copy { margin-top: clamp(60px, 10vh, 120px); position: relative; }
 .auth-brand-copy > .experience-kicker { color: #a1a1a6; font-size: 17px; }
@@ -132,7 +138,7 @@
 .experience-theme-toggle:hover { color: var(--experience-accent); border-color: var(--experience-accent); }
 .auth-form-content { width: 100%; max-width: 448px; margin: auto; padding: 32px 28px 60px; }
 .auth-form-brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 40px; font-size: 24px; font-weight: 600; letter-spacing: -.04em; }
-.auth-form-brand img { width: 32px; height: 32px; }
+.auth-form-brand .brand-mark { width: 36px; height: 36px; }
 .auth-form-card { animation: experience-enter .24s ease-out both; }
 .auth-form-card h2 { font-size: 32px; line-height: 1.3; font-weight: 600; letter-spacing: var(--experience-heading-tracking); }
 .auth-form-card .input { min-height: 52px; font-size: 16px; border-radius: 12px; transition: border-color .25s, box-shadow .25s, background .25s; }
@@ -223,3 +229,31 @@
 .auth-experience .btn-primary:hover { background: color-mix(in srgb, var(--experience-accent) 88%, var(--experience-ink)); }
 .auth-experience .auth-brand-panel { background: #1b2033; }
 .auth-experience > .atmosphere-background { opacity: .65; }
+
+/* Auxiliary navigation text uses a real medium-weight upright face, including
+   Chinese glyphs, rather than a platform-dependent thin fallback. */
+.auth-back-link, .auth-brand-footer, .auth-form-copyright {
+  font-family: var(--experience-caption-font);
+  font-size: 13px;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: 0;
+}
+
+/* One wordmark treatment across public pages, authentication and console. */
+:root.dark, .auth-brand-panel {
+  --brand-start: #b4e1ff;
+  --brand-mid: #80b1df;
+  --brand-end: #497bae;
+}
+.brand-wordmark {
+  font-family: var(--brand-wordmark-font);
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -.025em;
+  color: var(--brand-mid);
+  background: linear-gradient(145deg, var(--brand-start), var(--brand-mid) 48%, var(--brand-end));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}

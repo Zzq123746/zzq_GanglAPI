@@ -34,21 +34,31 @@ export function useLandingScroll(root: Ref<HTMLElement | undefined>) {
     let heroProgress: string | undefined
     if (hero) {
       const rect = hero.getBoundingClientRect()
-      const distance = window.innerWidth > 850 && height > 680 ? rect.height - height + 112 : rect.height
-      heroProgress = clamp((112 - rect.top) / Math.max(1, distance)).toFixed(4)
+      const stickyTop = parseFloat(getComputedStyle(hero).getPropertyValue('--hero-sticky-top')) || 112
+      const distance = window.innerWidth > 850 && height > 680 ? rect.height - height + stickyTop : rect.height
+      heroProgress = clamp((stickyTop - rect.top) / Math.max(1, distance)).toFixed(4)
     }
     // Read all positions before writing styles to avoid repeated layout work.
+    const focused = document.activeElement
+    const keyboardFocus = focused?.matches(':focus-visible') ? focused : null
+    const remaining = Math.max(0, document.documentElement.scrollHeight - window.scrollY - height)
     const positions = sections.map(element => {
       const rect = layoutBounds(element)
-      const enter = clamp((height * .94 - rect.top) / Math.max(1, Math.min(rect.height * .65, height * .48)))
-      const progress = element.querySelector(':focus-visible') ? '1.0000' : enter.toFixed(4)
-      return { element, progress }
+      const distance = Math.max(1, Math.min(rect.height * .65, height * .48))
+      // Even the last scene must settle by the time the footer reaches the viewport.
+      const enter = clamp(Math.max(height * .94 - rect.top, distance - remaining) / distance)
+      const exit = clamp((height * .26 - rect.top - rect.height) / Math.max(1, height * .24))
+      const hold = keyboardFocus && element.contains(keyboardFocus)
+      return { element, enter: hold ? 1 : enter, exit: hold ? 0 : exit }
     })
     const stepPositions = steps.map(layoutBounds)
     // Write only changed values after every layout read has finished. Fully
     // revealed/offscreen scenes then stay untouched throughout normal scrolling.
     if (hero && heroProgress !== undefined) setProgress(hero, '--hero-progress', heroProgress)
-    positions.forEach(({ element, progress }) => setProgress(element, '--scroll-enter', progress))
+    positions.forEach(({ element, enter, exit }) => {
+      setProgress(element, '--scroll-enter', enter.toFixed(4))
+      setProgress(element, '--scroll-exit', exit.toFixed(4))
+    })
     let nextStep = 0
     stepPositions.forEach((rect, index) => { if (rect.top <= height * .56) nextStep = index })
     activeStep.value = nextStep
@@ -75,7 +85,10 @@ export function useLandingScroll(root: Ref<HTMLElement | undefined>) {
       frame = 0
       activeStep.value = 0
       hero?.style.removeProperty('--hero-progress')
-      sections.forEach(element => element.style.removeProperty('--scroll-enter'))
+      sections.forEach(element => {
+        element.style.removeProperty('--scroll-enter')
+        element.style.removeProperty('--scroll-exit')
+      })
     }
   }
 
@@ -89,7 +102,10 @@ export function useLandingScroll(root: Ref<HTMLElement | undefined>) {
     const target = event.target
     if (!(target instanceof Element) || !target.matches(':focus-visible')) return
     const section = target.closest<HTMLElement>('[data-scroll-scene]')
-    if (section) setProgress(section, '--scroll-enter', '1.0000')
+    if (section && enabled.value) {
+      setProgress(section, '--scroll-enter', '1.0000')
+      setProgress(section, '--scroll-exit', '0.0000')
+    }
   }
 
   onMounted(() => {

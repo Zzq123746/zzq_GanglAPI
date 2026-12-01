@@ -1,196 +1,98 @@
 <template>
-  <div
-    :class="[
-      'subscription-plan group relative flex flex-col overflow-hidden rounded-2xl border transition-colors',
-      borderClass,
-      'bg-white dark:bg-dark-800',
-    ]"
+  <button
+    type="button"
+    class="subscription-plan amount-option"
+    :class="{ 'is-selected': selected }"
+    :aria-pressed="selectionMode ? selected : undefined"
+    :aria-label="`${plan.name} — ${actionLabel}`"
+    :aria-describedby="detailsId"
+    :title="featureSummary || plan.name"
+    @click="emit('select', plan)"
   >
-    <!-- Colored top accent bar -->
-    <div :class="['h-1', accentClass]" />
+    <span class="plan-card-heading">
+      <span class="plan-title" :title="plan.name">{{ plan.name }}</span>
+      <span v-if="isRenewal" class="plan-renewal">{{ t('payment.renewNow') }}</span>
+    </span>
+    <span class="amount-conversion">
+      <span class="amount-payment">
+        <span class="amount-label">{{ t('payment.subscriptionDesign.planPrice') }}</span>
+        <span class="amount-value"><small>{{ planCurrencySymbol }}</small>{{ plan.price }}</span>
+      </span>
+      <svg class="amount-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      <span class="amount-credit">
+        <span class="amount-label">{{ t(credit ? 'payment.rechargeBenefits.totalCredit' : 'payment.subscriptionDesign.validity') }}</span>
+        <strong v-if="credit" data-testid="plan-total-credit">{{ formatPaymentAmount(credit.total, 'USD') }}</strong>
+        <strong v-else class="standard-offer">{{ validitySuffix }}</strong>
+      </span>
+    </span>
 
-    <div class="plan-body flex flex-1 flex-col p-6">
-      <!-- Header: name + badge + price -->
-      <div class="plan-heading mb-5 flex flex-col items-start gap-5">
-        <div class="min-w-0 flex-1 w-full">
-          <h3
-            :title="plan.name"
-            class="h-12 min-w-0 break-words [overflow-wrap:anywhere] text-base font-bold leading-6 text-gray-900 dark:text-white line-clamp-2"
-          >
-            {{ plan.name }}
-          </h3>
-          <p v-if="plan.description" class="mt-1 text-sm leading-relaxed text-gray-500 dark:text-dark-400 line-clamp-2">
-            {{ plan.description }}
-          </p>
-        </div>
-        <div class="plan-price-block shrink-0 w-full">
-          <div class="flex flex-wrap items-baseline gap-1">
-            <span class="text-xs text-gray-400 dark:text-dark-500">{{ planCurrencySymbol }}</span>
-            <span :class="['plan-price text-4xl font-semibold tracking-tight', textClass]">{{ plan.price }}</span>
-            <span v-if="plan.currency" class="text-xs font-medium text-gray-400 dark:text-dark-500">{{ plan.currency }}</span>
-          </div>
-          <div class="plan-period mt-2 flex items-center justify-end gap-2">
-            <span :class="['inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium', badgeLightClass]">
-              {{ pLabel }}
-            </span>
-            <span class="text-[11px] text-gray-400 dark:text-dark-500">/ {{ validitySuffix }}</span>
-          </div>
-          <div v-if="plan.original_price" class="mt-0.5 flex items-center justify-end gap-1.5">
-            <span class="text-xs text-gray-400 line-through dark:text-dark-500">{{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template></span>
-            <span :class="['rounded px-1 py-0.5 text-[10px] font-semibold', discountClass]">{{ discountText }}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Group quota info (compact) -->
-      <div class="plan-allowances mb-5 grid grid-cols-1 gap-3 rounded-xl bg-gray-50 p-4 text-xs dark:bg-dark-700/50">
-        <div class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.rate') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">{{ rateDisplay }}</span>
-        </div>
-        <div v-if="hasPeakRate" class="col-span-2 flex items-center justify-between gap-2">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.peakRate') }}</span>
-          <span class="text-right font-medium text-amber-700 dark:text-amber-300">{{ peakRateDisplay }}</span>
-        </div>
-        <div v-if="plan.daily_limit_usd != null" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.dailyLimit') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">${{ plan.daily_limit_usd }}</span>
-        </div>
-        <div v-if="plan.weekly_limit_usd != null" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.weeklyLimit') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">${{ plan.weekly_limit_usd }}</span>
-        </div>
-        <div v-if="plan.monthly_limit_usd != null" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.monthlyLimit') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">${{ plan.monthly_limit_usd }}</span>
-        </div>
-        <div v-if="plan.daily_limit_usd == null && plan.weekly_limit_usd == null && plan.monthly_limit_usd == null" class="flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.quota') }}</span>
-          <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.planCard.unlimited') }}</span>
-        </div>
-        <div v-if="modelScopeLabels.length > 0" class="col-span-2 flex items-center justify-between">
-          <span class="text-gray-400 dark:text-dark-500">{{ t('payment.planCard.models') }}</span>
-          <div class="flex flex-wrap justify-end gap-1">
-            <span v-for="scope in modelScopeLabels" :key="scope"
-              class="rounded bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-dark-600 dark:text-gray-300">
-              {{ scope }}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Features list (compact) -->
-      <div v-if="plan.features.length > 0" class="mb-6 space-y-3">
-        <div v-for="feature in plan.features" :key="feature" class="flex items-start gap-1.5">
-          <svg :class="['mt-0.5 h-3.5 w-3.5 flex-shrink-0', iconClass]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-          </svg>
-          <span class="text-sm text-gray-600 dark:text-gray-300">{{ feature }}</span>
-        </div>
-      </div>
-
-      <div class="flex-1" />
-
-      <!-- Subscribe Button -->
-      <button
-        type="button"
-        :class="['w-full rounded-xl py-2.5 text-sm font-semibold transition-all active:scale-[0.98]', btnClass]"
-        @click="emit('select', plan)"
-      >
-        {{ isRenewal ? t('payment.renewNow') : t('payment.subscribeNow') }}
-      </button>
-    </div>
-  </div>
+    <SubscriptionPlanDetails :id="detailsId" class="plan-card-details" :plan="plan" compact />
+    <span class="amount-option-footer">
+      <span v-if="credit && credit.bonus != null && credit.bonus > 0" class="amount-benefit" data-testid="plan-bonus">
+        <span v-if="credit.bonusPercent != null" class="amount-bonus-badge">{{ t('payment.rechargeBenefits.bonusBadge', { percent: formatRechargeBonusNumber(credit.bonusPercent) }) }}</span>
+        <span>{{ t('payment.rechargeBenefits.extraBonus') }} <strong>+{{ formatPaymentAmount(credit.bonus, 'USD') }}</strong></span>
+      </span>
+      <span v-else class="amount-no-bonus">{{ t('payment.subscriptionDesign.standard') }}</span>
+      <span class="amount-check" :class="{ 'is-checked': selected }" aria-hidden="true">
+        <svg v-if="selected" viewBox="0 0 16 16" fill="none"><path d="m4 8 2.5 2.5L12 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      </span>
+    </span>
+  </button>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SubscriptionPlan } from '@/types/payment'
 import type { UserSubscription } from '@/types'
-import { useAppStore } from '@/stores/app'
-import { hasPeakRate as groupHasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import { planValiditySuffix } from './validity'
-import { currencySymbol } from '@/components/payment/currency'
-import {
-  platformAccentBarClass,
-  platformBadgeLightClass,
-  platformBorderClass,
-  platformTextClass,
-  platformIconClass,
-  platformButtonClass,
-  platformDiscountClass,
-  platformLabel,
-} from '@/utils/platformColors'
+import { currencySymbol, formatPaymentAmount } from '@/components/payment/currency'
+import { formatRechargeBonusNumber } from '@/utils/rechargeBonus'
+import { subscriptionCredit } from './subscriptionCredit'
+import SubscriptionPlanDetails from './SubscriptionPlanDetails.vue'
 
-const props = defineProps<{ plan: SubscriptionPlan; activeSubscriptions?: UserSubscription[] }>()
+const props = defineProps<{
+  plan: SubscriptionPlan
+  activeSubscriptions?: UserSubscription[]
+  selectionMode?: boolean
+  selected?: boolean
+}>()
 const emit = defineEmits<{ select: [plan: SubscriptionPlan] }>()
 const { t } = useI18n()
+const detailsId = useId()
 
 const platform = computed(() => props.plan.group_platform || '')
 const isRenewal = computed(() =>
-  props.activeSubscriptions?.some(s => s.group_id === props.plan.group_id && s.status === 'active') ?? false
+  props.activeSubscriptions?.some(s => s.group_id === props.plan.group_id && s.status === 'active') ?? false,
 )
-
-// Derived color classes from central config
-const accentClass = computed(() => platformAccentBarClass(platform.value))
-const borderClass = computed(() => platformBorderClass(platform.value))
-const badgeLightClass = computed(() => platformBadgeLightClass(platform.value))
-const textClass = computed(() => platformTextClass(platform.value))
-const iconClass = computed(() => platformIconClass(platform.value))
-const btnClass = computed(() => platformButtonClass(platform.value))
-const discountClass = computed(() => platformDiscountClass(platform.value))
-const pLabel = computed(() => platformLabel(platform.value))
-
-const discountText = computed(() => {
-  if (!props.plan.original_price || props.plan.original_price <= 0) return ''
-  const pct = Math.round((1 - props.plan.price / props.plan.original_price) * 100)
-  return pct > 0 ? `-${pct}%` : ''
+const actionLabel = computed(() => {
+  if (props.selectionMode) return t(props.selected ? 'payment.subscriptionDesign.selected' : 'payment.selectPlan')
+  return t(isRenewal.value ? 'payment.renewNow' : 'payment.subscribeNow')
 })
-
-const rateDisplay = computed(() => {
-  const rate = props.plan.rate_multiplier ?? 1
-  return `×${Number(rate.toPrecision(10))}`
-})
-
-const appStore = useAppStore()
+const credit = computed(() => subscriptionCredit(props.plan))
 const planCurrencySymbol = computed(() => currencySymbol(props.plan.currency || 'USD'))
-
-const hasPeakRate = computed(() => groupHasPeakRate(props.plan))
-
-const peakRateDisplay = computed(() => {
-  return formatPeakRateWindow(props.plan, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
-})
-
+const validitySuffix = computed(() => planValiditySuffix(props.plan, t))
 const MODEL_SCOPE_LABELS: Record<string, string> = {
   claude: 'Claude',
   gemini_text: 'Gemini',
   gemini_image: 'Imagen',
 }
-
 const modelScopeLabels = computed(() => {
   if (platform.value !== 'antigravity') return []
-  const scopes = props.plan.supported_model_scopes
-  if (!scopes || scopes.length === 0) return []
-  return scopes.map(s => MODEL_SCOPE_LABELS[s] || s)
+  return (props.plan.supported_model_scopes || []).map(scope => MODEL_SCOPE_LABELS[scope] || scope)
 })
-
-const validitySuffix = computed(() => planValiditySuffix(props.plan, t))
+const featureSummary = computed(() => [...props.plan.features, ...modelScopeLabels.value].filter(Boolean).join(' · '))
 </script>
 
+<style scoped src="./checkoutOptions.css"></style>
+
 <style scoped>
-.subscription-plan { min-width: 0; background: var(--experience-surface); border-color: var(--experience-border); }
-.subscription-plan:hover { border-color: var(--experience-accent); }
-.plan-price { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.plan-period { justify-content: flex-start; flex-wrap: wrap; }
-.plan-allowances > div { grid-column: 1 / -1; gap: 12px; }
-.plan-allowances > div > span:first-child { color: var(--experience-muted); }
-.plan-allowances > div > span:last-child { text-align: right; }
-.subscription-plan button:focus-visible { outline: 2px solid var(--experience-accent); outline-offset: 3px; }
-@media (max-width: 380px) {
-  .plan-body { padding: 20px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .subscription-plan, .subscription-plan button { transition: none; }
-}
+.plan-card-heading { display: flex; align-items: flex-start; gap: 10px; padding: 18px 20px 0; }
+.plan-title { display: block; flex: 1; min-width: 0; color: var(--billing-ink, var(--experience-ink)); font-size: 16px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.plan-renewal { padding: 3px 7px; border-radius: 5px; background: var(--billing-tint); color: var(--billing-accent); font-size: 11px; flex-shrink: 0; }
+.subscription-plan .amount-conversion { padding-top: 20px; padding-bottom: 18px; }
+.subscription-plan .amount-option-footer { margin-top: auto; }
+.plan-card-details { flex: 1; padding: 16px 20px 20px; border-top: 1px solid var(--billing-border, #cad5e3); }
+.amount-credit .standard-offer { color: var(--billing-ink, var(--experience-ink)); }
+@container (max-width: 350px) { .plan-card-heading, .plan-card-details { padding-inline: 14px; } }
 </style>

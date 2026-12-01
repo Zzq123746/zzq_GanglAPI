@@ -16,7 +16,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// 充值优惠阶梯：余额充值订单按用户输入的支付金额命中阶梯（取不超过该金额的最大 MinAmount），
+// 充值优惠档位：余额充值订单仅在用户输入金额与配置的 MinAmount 完全一致时命中，
 // 整条阶梯只有一种模式（RECHARGE_BONUS_MODE）：
 //   - bonus（赠金）：实付不变，在到账基数（输入 × 充值倍率）之上额外赠送 BonusPercent% 的 USD 余额；
 //   - discount（折扣）：到账不变（输入 × 倍率），实付基数按 BonusPercent% 打折。
@@ -44,7 +44,8 @@ const (
 	rechargeBonusAmountEpsilon  = 1e-9
 )
 
-// RechargeBonusTier 一个优惠档位：支付金额 ≥ MinAmount 时按 BonusPercent% 赠送（bonus）或打折（discount）。
+// RechargeBonusTier 一个固定金额优惠档位。MinAmount 沿用旧字段名以兼容存储和 API，
+// 匹配语义是输入金额等于 MinAmount，不是达到最低门槛。
 type RechargeBonusTier struct {
 	MinAmount    float64 `json:"min_amount"`
 	BonusPercent float64 `json:"bonus_percent"`
@@ -212,21 +213,17 @@ func (s *PaymentConfigService) resolveRechargeBonusUpdate(ctx context.Context, r
 	return tiersValue, mode, nil
 }
 
-// matchRechargeBonusTier 返回不超过 paymentAmount 的最大档位；tiers 需已按 MinAmount 升序。
+// matchRechargeBonusTier 仅匹配相同金额，不把自定义金额扩展到相邻档位。
 func matchRechargeBonusTier(tiers []RechargeBonusTier, paymentAmount float64) (RechargeBonusTier, bool) {
 	if math.IsNaN(paymentAmount) || math.IsInf(paymentAmount, 0) || paymentAmount <= 0 {
 		return RechargeBonusTier{}, false
 	}
-	var matched RechargeBonusTier
-	found := false
 	for _, tier := range tiers {
-		if paymentAmount+rechargeBonusAmountEpsilon < tier.MinAmount {
-			break
+		if math.Abs(paymentAmount-tier.MinAmount) <= rechargeBonusAmountEpsilon {
+			return tier, true
 		}
-		matched = tier
-		found = true
 	}
-	return matched, found
+	return RechargeBonusTier{}, false
 }
 
 // calculateRechargeBonus 赠送金额 = 到账基数 × 百分比，保留两位小数（四舍五入）。

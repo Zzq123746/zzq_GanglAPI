@@ -1,30 +1,40 @@
 <template>
-  <AppLayout>
-    <div class="billing-page mx-auto max-w-6xl space-y-6" :class="{ 'billing-page-compact': selectedPlan || paymentPhase === 'paying' }">
+  <AppLayout class="billing-workspace">
+    <div class="billing-page mx-auto" :class="{ 'billing-page-compact': paymentPhase === 'paying' }">
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
       <template v-else>
-        <header v-if="paymentPhase === 'select' && !selectedPlan" class="billing-heading">
+        <header v-if="paymentPhase === 'select'" class="billing-heading">
           <div>
-            <h2>{{ t('payment.title') }}</h2>
-            <p>{{ t('payment.checkoutIntro') }}</p>
+            <h2>{{ tabs.length === 1 ? tabs[0].label : t('payment.title') }}</h2>
+            <p>{{ t(activeTab === 'subscription' ? 'payment.choosePlanHint' : 'payment.rechargeDesign.pageHint') }}</p>
           </div>
-          <RouterLink to="/orders" class="billing-orders-link">
-            <Icon name="clock" size="sm" />
-            {{ t('payment.viewOrders') }}
-          </RouterLink>
+          <div class="billing-heading-actions">
+            <div v-if="activeTab === 'recharge' && !checkout.balance_disabled" class="billing-balance">
+              <p class="billing-caption">{{ t('payment.currentBalance') }}</p>
+              <p><span>$</span>{{ user?.balance?.toFixed(2) || '0.00' }}<small>USD</small></p>
+            </div>
+            <RouterLink to="/orders" class="billing-orders-link">
+              <Icon name="clock" size="sm" />
+              {{ t('payment.viewOrders') }}
+            </RouterLink>
+          </div>
         </header>
-        <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="billing-tabs" :aria-label="t('payment.title')">
-          <button v-for="tab in tabs" :key="tab.key"
-            type="button"
-            :aria-pressed="activeTab === tab.key"
-            :class="{ 'is-active': activeTab === tab.key }"
-            @click="activeTab = tab.key">
-            <Icon :name="tab.key === 'recharge' ? 'creditCard' : 'gift'" size="sm" />
-            {{ tab.label }}
-          </button>
+        <div v-if="tabs.length > 0 && paymentPhase === 'select'" class="billing-toolbar">
+          <div v-if="tabs.length > 1" class="billing-tabs" :aria-label="t('payment.title')">
+            <button v-for="tab in tabs" :key="tab.key" type="button"
+              :aria-pressed="activeTab === tab.key" :class="{ 'is-active': activeTab === tab.key }"
+              @click="activeTab = tab.key">
+              <Icon :name="tab.key === 'recharge' ? 'creditCard' : 'gift'" size="sm" />
+              {{ tab.label }}
+            </button>
+          </div>
+          <div class="billing-account">
+            <Icon name="user" size="sm" aria-hidden="true" />
+            <span>{{ t('payment.rechargeAccount') }}</span>
+            <strong>{{ user?.email || user?.username || t('payment.tabTopUp') }}</strong>
+          </div>
         </div>
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
@@ -33,6 +43,7 @@
             :amount="paymentState.amount"
             :pay-amount="paymentState.payAmount"
             :qr-code="paymentState.qrCode"
+            :payment-mode="paymentState.paymentMode"
             :expires-at="paymentState.expiresAt"
             :payment-type="paymentState.paymentType"
             :pay-url="paymentState.payUrl"
@@ -53,29 +64,11 @@
           </div>
           <!-- Top-up Tab -->
           <template v-else-if="activeTab === 'recharge'">
-            <!-- Recharge Account Card -->
-            <div class="billing-account">
-              <div class="billing-account-owner">
-                <span class="billing-wallet-icon"><Icon name="creditCard" size="lg" /></span>
-                <div>
-                  <p class="billing-caption">{{ t('payment.rechargeAccount') }}</p>
-                  <p class="billing-account-name">{{ user?.username || user?.email || t('payment.tabTopUp') }}</p>
-                </div>
-              </div>
-              <div class="billing-balance">
-                <p class="billing-caption">{{ t('payment.currentBalance') }}</p>
-                <p><span>$</span>{{ user?.balance?.toFixed(2) || '0.00' }}<small>USD</small></p>
-              </div>
-            </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
             <div v-else class="billing-recharge-grid">
-              <section class="billing-panel billing-amount-panel">
-                <div class="billing-section-heading">
-                  <h3>{{ t('payment.amountLabel') }}</h3>
-                  <p>{{ t('payment.chooseAmountHint') }}</p>
-                </div>
+              <section class="billing-amount-panel">
                 <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
                 <div
                   v-if="renderedBonusNotice"
@@ -85,7 +78,7 @@
                 ></div>
                 <AmountInput
                   v-model="amount"
-                  :amounts="[10, 20, 50, 100, 200, 500, 1000, 2000, 5000]"
+                  :amounts="[50, 100, 200, 500]"
                   :min="globalMinAmount"
                   :max="globalMaxAmount"
                   :bonus-tiers="rechargeBonusTiers"
@@ -95,192 +88,199 @@
                 />
                 <p v-if="amountError" role="status" class="mt-3 text-xs text-amber-600 dark:text-amber-300">{{ amountError }}</p>
               </section>
-              <aside class="billing-panel billing-checkout" :aria-label="t('payment.orderSummary')">
-                <div class="billing-section-heading">
-                  <h3>{{ t('payment.orderSummary') }}</h3>
-                  <p>{{ t('payment.reviewPaymentHint') }}</p>
-                </div>
-                <div v-if="enabledMethods.length >= 1" class="billing-methods">
-                  <PaymentMethodSelector
-                    :methods="methodOptions"
-                    :selected="selectedMethod"
-                    @select="selectedMethod = $event"
-                  />
-                </div>
-                <div v-if="validAmount > 0" class="billing-breakdown">
-                  <div class="space-y-2 text-sm">
-                    <div class="flex justify-between">
-                      <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
-                      <span :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
-                    </div>
-                    <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
-                      <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                      <span class="font-medium text-red-600 dark:text-red-400">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
-                    </div>
-                    <div v-if="feeRate > 0" class="flex justify-between">
-                      <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
-                      <span class="text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(feeAmount) }}</span>
-                    </div>
-                    <div v-if="showBonusRow" class="flex justify-between" data-testid="recharge-bonus-row">
-                      <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                      <span class="font-medium text-red-600 dark:text-red-400">+${{ bonusQuote.bonus.toFixed(2) }}</span>
-                    </div>
-                    <div v-if="showCreditedBalance" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showBonusRow }" data-testid="recharge-credited-row">
-                      <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
-                      <span :class="bonusQuote.percent > 0 ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-900 dark:text-white'">${{ creditedAmount.toFixed(2) }}</span>
-                    </div>
-                    <p v-if="balanceRechargeMultiplier !== 1" class="border-t border-gray-200 pt-2 text-xs text-gray-500 dark:border-dark-600 dark:text-gray-400">
-                      {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
-                    </p>
+              <aside class="billing-checkout" :aria-label="t('payment.orderSummary')">
+                <div class="billing-receipt">
+                  <div class="billing-section-heading">
+                    <h3>{{ t('payment.rechargeDesign.receiptTitle') }}</h3>
+                    <Icon name="creditCard" size="md" aria-hidden="true" />
                   </div>
+                  <div class="billing-credit-summary" :class="{ 'is-empty': validAmount <= 0 }" data-testid="recharge-credited-row" aria-live="polite" aria-atomic="true">
+                    <span>{{ t('payment.rechargeBenefits.totalCredit') }}</span>
+                    <strong v-if="validAmount > 0">${{ creditedAmount.toFixed(2) }}<small>USD</small></strong>
+                    <strong v-else class="billing-credit-placeholder">—<small>USD</small></strong>
+                    <p v-if="validAmount <= 0">{{ t('payment.selectAmountHint') }}</p>
+                    <p v-else-if="showBonusRow">{{ t('payment.rechargeBenefits.creditComposition', { base: '$' + bonusQuote.base.toFixed(2), bonus: '$' + bonusQuote.bonus.toFixed(2) }) }}</p>
+                    <p v-else>{{ t('payment.rechargeBenefits.walletCredit') }}</p>
+                  </div>
+                  <div v-if="validAmount > 0" class="billing-breakdown">
+                    <div class="space-y-2 text-sm">
+                      <div class="flex justify-between">
+                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
+                        <span :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
+                      </div>
+                      <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
+                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
+                        <span class="billing-benefit-value">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
+                      </div>
+                      <div v-if="feeRate > 0" class="flex justify-between">
+                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
+                        <span class="text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(feeAmount) }}</span>
+                      </div>
+                      <div v-if="showBonusRow" class="flex justify-between" data-testid="recharge-bonus-row">
+                        <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
+                        <span class="billing-benefit-value">+${{ bonusQuote.bonus.toFixed(2) }}</span>
+                      </div>
+                      <p v-if="balanceRechargeMultiplier !== 1" class="border-t border-gray-200 pt-2 text-xs text-gray-500 dark:border-dark-600 dark:text-gray-400">
+                        {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
+                      </p>
+                    </div>
+                  </div>
+                  <div v-if="enabledMethods.length >= 1" class="billing-methods">
+                    <PaymentMethodSelector
+                      :methods="methodOptions"
+                      :selected="selectedMethod"
+                      @select="selectedMethod = $event"
+                    />
+                  </div>
+                  <div class="billing-total" aria-live="polite" aria-atomic="true">
+                    <span>{{ t('payment.actualPay') }}</span>
+                    <strong>{{ formatSelectedPaymentAmount(totalAmount) }}<small>{{ selectedCurrency }}</small></strong>
+                  </div>
+                  <button class="billing-pay-button" type="button" :disabled="!canSubmit || submitting" @click="handleSubmitRecharge">
+                    <span v-if="submitting" class="flex items-center justify-center gap-2">
+                      <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                      {{ t('common.processing') }}
+                    </span>
+                    <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}<Icon name="arrowRight" size="sm" aria-hidden="true" /></span>
+                  </button>
+                  <p class="billing-receipt-note"><Icon name="infoCircle" size="sm" aria-hidden="true" />{{ t('payment.rechargeDesign.receiptNote') }}</p>
                 </div>
-                <div v-else class="billing-summary-empty">
-                  <Icon name="creditCard" size="lg" />
-                  <p>{{ t('payment.selectAmountHint') }}</p>
-                </div>
-                <div class="billing-total" aria-live="polite" aria-atomic="true">
-                  <span>{{ t('payment.actualPay') }}</span>
-                  <strong>{{ formatSelectedPaymentAmount(totalAmount) }}<small>{{ selectedCurrency }}</small></strong>
-                </div>
-                <button :class="['btn billing-pay-button w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmit || submitting" @click="handleSubmitRecharge">
-                  <span v-if="submitting" class="flex items-center justify-center gap-2">
-                    <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
-                    {{ t('common.processing') }}
-                  </span>
-                  <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}</span>
-                </button>
               </aside>
             </div>
           </template>
           <!-- Subscribe Tab -->
           <template v-else-if="activeTab === 'subscription'">
-            <!-- Subscription confirm (inline, replaces plan list) -->
-            <template v-if="selectedPlan">
-              <div class="card p-5">
-                <!-- Header: platform badge + plan name -->
-                <div class="mb-3 flex flex-wrap items-center gap-2">
-                  <span :class="['rounded-md border px-2 py-0.5 text-xs font-medium', planBadgeClass]">
-                    {{ platformLabel(selectedPlan.group_platform || '') }}
-                  </span>
-                  <h3 class="text-lg font-bold text-gray-900 dark:text-white">{{ selectedPlan.name }}</h3>
+            <div v-if="checkout.plans.length === 0" class="card py-16 text-center">
+              <Icon name="gift" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-600" />
+              <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
+            </div>
+            <div v-else class="billing-recharge-grid billing-subscription-grid">
+              <section class="billing-amount-panel billing-plan-panel" :aria-label="t('payment.selectPlan')">
+                <div class="billing-plans-heading">
+                  <h3>{{ t('payment.selectPlan') }}</h3>
+                  <span>{{ t('payment.subscriptionDesign.selectionHint') }}</span>
                 </div>
-                <!-- Price -->
-                <div class="flex items-baseline gap-2">
-                  <span v-if="selectedPlan.original_price" class="text-sm text-gray-400 line-through dark:text-gray-500">
-                    {{ formatSelectedSubscriptionPaymentAmount(selectedPlan.original_price) }}
-                  </span>
-                  <span :class="['text-3xl font-bold', planTextClass]">{{ formatSelectedSubscriptionPaymentAmount(selectedPlan.price) }}</span>
-                  <span class="text-sm text-gray-500 dark:text-gray-400">/ {{ planValiditySuffix }}</span>
+                <div class="billing-plan-options">
+                  <SubscriptionPlanCard
+                    v-for="plan in checkout.plans" :key="plan.id" :plan="plan"
+                    :active-subscriptions="activeSubscriptions" selection-mode
+                    :selected="selectedPlan?.id === plan.id" @select="selectPlan"
+                  />
                 </div>
-                <!-- Description -->
-                <p v-if="selectedPlan.description" class="mt-2 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-                  {{ selectedPlan.description }}
-                </p>
-                <!-- Rate + Limits grid -->
-                <div class="mt-3 grid grid-cols-2 gap-3">
-                  <div>
-                    <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.rate') }}</span>
-                    <div class="flex items-baseline">
-                      <span :class="['text-lg font-bold', planTextClass]">×{{ selectedPlan.rate_multiplier ?? 1 }}</span>
-                    </div>
+              </section>
+              <aside class="billing-checkout" :aria-label="t('payment.orderSummary')" data-testid="subscription-checkout">
+                <div class="billing-receipt">
+                  <div class="billing-section-heading">
+                    <h3>{{ t('payment.subscriptionDesign.receiptTitle') }}</h3>
+                    <Icon name="gift" size="md" aria-hidden="true" />
                   </div>
-                  <div v-if="planHasPeakRate(selectedPlan)">
-                    <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.peakRate') }}</span>
-                    <div class="text-sm font-semibold text-amber-700 dark:text-amber-300">
-                      {{ planPeakRateLabel(selectedPlan) }}
-                    </div>
+                  <div class="billing-credit-summary billing-plan-summary" :class="{ 'is-empty': !selectedPlan }" aria-live="polite" aria-atomic="true">
+                    <template v-if="selectedPlan">
+                      <span>{{ selectedPlanCredit ? t('payment.rechargeBenefits.totalCredit') : selectedPlan.name }}</span>
+                      <strong v-if="selectedPlanCredit" data-testid="subscription-credited-total">{{ formatPaymentAmount(selectedPlanCredit.total, 'USD') }}<small>USD</small></strong>
+                      <strong v-else>{{ formatSelectedPaymentAmount(subPaymentAmount) }}<small>{{ selectedCurrency }}</small></strong>
+                      <p v-if="selectedPlanCredit && selectedPlanCredit.base != null && selectedPlanCredit.bonus != null && selectedPlanCredit.bonus > 0">
+                        {{ t('payment.rechargeBenefits.creditComposition', { base: formatPaymentAmount(selectedPlanCredit.base, 'USD'), bonus: formatPaymentAmount(selectedPlanCredit.bonus, 'USD') }) }}
+                      </p>
+                      <p v-if="selectedPlanCredit">{{ selectedPlan.name }}</p>
+                    </template>
+                    <template v-else>
+                      <span>{{ t('payment.subscriptionDesign.planPrice') }}</span>
+                      <strong>—<small>{{ selectedCurrency }}</small></strong>
+                      <p>{{ t('payment.subscriptionDesign.emptyHint') }}</p>
+                    </template>
                   </div>
-                  <div v-if="selectedPlan.daily_limit_usd != null">
-                    <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.dailyLimit') }}</span>
-                    <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">${{ selectedPlan.daily_limit_usd }}</div>
-                  </div>
-                  <div v-if="selectedPlan.weekly_limit_usd != null">
-                    <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.weeklyLimit') }}</span>
-                    <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">${{ selectedPlan.weekly_limit_usd }}</div>
-                  </div>
-                  <div v-if="selectedPlan.monthly_limit_usd != null">
-                    <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.monthlyLimit') }}</span>
-                    <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">${{ selectedPlan.monthly_limit_usd }}</div>
-                  </div>
-                  <div v-if="selectedPlan.daily_limit_usd == null && selectedPlan.weekly_limit_usd == null && selectedPlan.monthly_limit_usd == null">
-                    <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.quota') }}</span>
-                    <div class="text-lg font-semibold text-gray-800 dark:text-gray-200">{{ t('payment.planCard.unlimited') }}</div>
-                  </div>
-                </div>
-              </div>
-              <div v-if="enabledMethods.length >= 1" class="card p-6">
-                <PaymentMethodSelector
-                  :methods="subMethodOptions"
-                  :selected="selectedMethod"
-                  @select="selectedMethod = $event"
-                />
-              </div>
-              <div v-if="feeRate > 0 && selectedPlan.price > 0" class="card p-6">
-                <div class="space-y-2 text-sm">
-                  <div class="flex justify-between">
-                    <span class="text-gray-500 dark:text-gray-400">{{ t('payment.amountLabel') }}</span>
-                    <span class="text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(subPaymentAmount) }}</span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
-                    <span class="text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(subFeeAmount) }}</span>
-                  </div>
-                  <div class="flex justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
-                    <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                    <span class="text-lg font-bold text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
-                  </div>
-                </div>
-              </div>
-              <button :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
-                <span v-if="submitting" class="flex items-center justify-center gap-2">
-                  <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
-                  {{ t('common.processing') }}
-                </span>
-                <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
-              </button>
-              <button class="btn btn-secondary w-full" @click="selectedPlan = null">{{ t('common.cancel') }}</button>
-            </template>
-            <!-- Plan list -->
-            <template v-else>
-              <div class="billing-section-heading billing-plans-heading">
-                <h3>{{ t('payment.selectPlan') }}</h3>
-                <p>{{ t('payment.choosePlanHint') }}</p>
-              </div>
-              <div v-if="checkout.plans.length === 0" class="card py-16 text-center">
-                <Icon name="gift" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-600" />
-                <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
-              </div>
-              <div v-else :class="planGridClass">
-                <SubscriptionPlanCard v-for="plan in checkout.plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
-              </div>
-              <!-- Active subscriptions (compact, below plan list) -->
-              <div v-if="activeSubscriptions.length > 0">
-                <p class="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.activeSubscription') }}</p>
-                <div class="space-y-2">
-                  <div v-for="sub in activeSubscriptions" :key="sub.id"
-                    class="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3 py-2 dark:border-dark-700 dark:bg-dark-800">
-                    <div :class="['h-6 w-1 shrink-0 rounded-full', platformAccentBarClass(sub.group?.platform || '')]" />
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center gap-1.5">
-                        <span class="truncate text-xs font-semibold text-gray-900 dark:text-white">{{ sub.group?.name || t('payment.groupFallback', { id: sub.group_id }) }}</span>
-                        <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
+                  <section v-if="selectedPlan" class="billing-selected-plan-details" data-testid="subscription-entitlements">
+                    <h4>{{ t('payment.subscriptionDesign.entitlements') }}</h4>
+                    <SubscriptionPlanDetails :plan="selectedPlan" />
+                  </section>
+                  <div v-if="selectedPlan && (selectedPlanCredit || subSavingsAmount > 0 || feeRate > 0)" class="billing-breakdown">
+                    <div class="space-y-2 text-sm">
+                      <div v-if="selectedPlanCredit" class="flex justify-between">
+                        <span>{{ t('payment.paymentAmount') }}</span>
+                        <span>{{ formatSelectedPaymentAmount(subPaymentAmount) }}</span>
                       </div>
-                      <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-400 dark:text-gray-500">
-                        <span>{{ t('payment.planCard.rate') }}: ×{{ sub.group?.rate_multiplier ?? 1 }}</span>
-                        <span v-if="subscriptionHasPeakRate(sub)">{{ t('payment.planCard.peakRate') }}: {{ subscriptionPeakRateLabel(sub) }}</span>
-                        <span v-if="sub.group?.daily_limit_usd == null && sub.group?.weekly_limit_usd == null && sub.group?.monthly_limit_usd == null">{{ t('payment.planCard.quota') }}: {{ t('payment.planCard.unlimited') }}</span>
-                        <span v-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
-                        <span v-else>{{ t('userSubscriptions.noExpiration') }}</span>
+                      <div v-if="selectedPlanCredit && selectedPlanCredit.bonus != null && selectedPlanCredit.bonus > 0" class="flex justify-between" data-testid="subscription-bonus">
+                        <span>{{ selectedPlanCredit.bonusPercent != null ? t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(selectedPlanCredit.bonusPercent) }) : t('payment.rechargeBonus.amountLabel') }}</span>
+                        <span class="billing-benefit-value">+{{ formatPaymentAmount(selectedPlanCredit.bonus, 'USD') }}</span>
+                      </div>
+                      <div v-if="subSavingsAmount > 0" class="flex justify-between">
+                        <span>{{ t('payment.admin.originalPrice') }}</span>
+                        <span class="line-through">{{ formatSelectedSubscriptionPaymentAmount(selectedPlan.original_price ?? selectedPlan.price) }}</span>
+                      </div>
+                      <div v-if="subSavingsAmount > 0" class="flex justify-between" data-testid="subscription-savings">
+                        <span>{{ t('payment.subscriptionDesign.orderSavings') }}</span>
+                        <span class="billing-benefit-value">-{{ formatSelectedPaymentAmount(subSavingsAmount) }}</span>
+                      </div>
+                      <div v-if="feeRate > 0" class="flex justify-between">
+                        <span>{{ t('payment.fee') }} ({{ feeRate }}%)</span>
+                        <span>{{ formatSelectedPaymentAmount(subFeeAmount) }}</span>
                       </div>
                     </div>
-                    <span class="badge badge-success shrink-0 text-[10px]">{{ t('userSubscriptions.status.active') }}</span>
                   </div>
+                  <div v-if="enabledMethods.length >= 1" class="billing-methods">
+                    <PaymentMethodSelector :methods="subMethodOptions" :selected="selectedMethod" @select="selectedMethod = $event" />
+                  </div>
+                  <p v-else class="billing-receipt-note" role="status">{{ t('payment.notAvailable') }}</p>
+                  <div class="billing-total" aria-live="polite" aria-atomic="true">
+                    <span>{{ t('payment.actualPay') }}</span>
+                    <strong>{{ selectedPlan ? formatSelectedPaymentAmount(subTotalAmount) : '—' }}<small>{{ selectedCurrency }}</small></strong>
+                  </div>
+                  <button class="billing-pay-button" type="button" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
+                    <span v-if="submitting" class="flex items-center justify-center gap-2">
+                      <span class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+                      {{ t('common.processing') }}
+                    </span>
+                    <span v-else-if="selectedPlan">{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(subTotalAmount) }}<Icon name="arrowRight" size="sm" aria-hidden="true" /></span>
+                    <span v-else>{{ t('payment.selectPlan') }}</span>
+                  </button>
+                  <p class="billing-receipt-note"><Icon name="infoCircle" size="sm" aria-hidden="true" />{{ t('payment.subscriptionDesign.receiptNote') }}</p>
+                </div>
+              </aside>
+            </div>
+            <!-- Active subscriptions (compact, below plan list) -->
+            <div v-if="activeSubscriptions.length > 0" class="billing-active-subscriptions">
+              <p class="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.activeSubscription') }}</p>
+              <div class="space-y-2">
+                <div v-for="sub in activeSubscriptions" :key="sub.id"
+                  class="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3 py-2 dark:border-dark-700 dark:bg-dark-800">
+                  <div :class="['h-6 w-1 shrink-0 rounded-full', platformAccentBarClass(sub.group?.platform || '')]" />
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="truncate text-xs font-semibold text-gray-900 dark:text-white">{{ sub.group?.name || t('payment.groupFallback', { id: sub.group_id }) }}</span>
+                      <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
+                    </div>
+                    <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-400 dark:text-gray-500">
+                      <span v-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
+                      <span v-else>{{ t('userSubscriptions.noExpiration') }}</span>
+                    </div>
+                  </div>
+                  <span class="badge badge-success shrink-0 text-[10px]">{{ t('userSubscriptions.status.active') }}</span>
                 </div>
               </div>
-            </template>
+            </div>
           </template>
         </template>
-        <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan" class="card p-4">
+        <section class="billing-purchase-notes" :aria-label="t('payment.purchaseNotes.title')">
+          <div class="billing-invoice" data-testid="payment-invoice-notice">
+            <Icon name="document" size="md" aria-hidden="true" />
+            <div>
+              <h3>{{ t('payment.purchaseNotes.invoiceTitle') }}</h3>
+              <p>{{ t('payment.purchaseNotes.invoiceHint') }}</p>
+            </div>
+          </div>
+          <details v-if="paymentPhase === 'select' && (activeTab === 'subscription' || !checkout.balance_disabled)" :key="activeTab" open data-testid="purchase-usage-notes">
+            <summary>{{ t('payment.purchaseNotes.title') }}<Icon name="chevronDown" size="sm" aria-hidden="true" /></summary>
+            <ul>
+              <li>{{ t('payment.purchaseNotes.validity') }}</li>
+              <li>{{ t('payment.purchaseNotes.balance') }}</li>
+              <li>{{ t('payment.purchaseNotes.usage') }}</li>
+              <li>{{ t('payment.purchaseNotes.manualPayment') }}</li>
+              <li>{{ t('payment.purchaseNotes.order') }}</li>
+            </ul>
+          </details>
+        </section>
+        <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select'" class="card p-4">
           <div class="flex flex-col items-center gap-3">
             <img v-if="checkout.help_image_url" :src="checkout.help_image_url" alt=""
               class="h-40 max-w-full cursor-pointer rounded-lg object-contain transition-opacity hover:opacity-80"
@@ -333,13 +333,12 @@ import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { paymentAPI } from '@/api/payment'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
-import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel, type PeakRateFields } from '@/utils/peak-rate'
 import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderType } from '@/types/payment'
 import { formatBalanceRechargeMultiplier, formatRechargeBonusNumber, normalizeRechargeBonusMode, normalizeRechargeBonusTiers, quoteRechargeBonus } from '@/utils/rechargeBonus'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
-import { METHOD_ORDER, getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
+import { METHOD_ORDER, getPaymentPopupFeatures } from '@/components/payment/providerConfig'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   buildCreateOrderPayload,
@@ -351,12 +350,13 @@ import {
   type PaymentRecoverySnapshot,
   writePaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
-import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, platformTextClass, platformLabel } from '@/utils/platformColors'
+import { platformAccentBarClass, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
+import SubscriptionPlanDetails from '@/components/payment/SubscriptionPlanDetails.vue'
+import { subscriptionCredit } from '@/components/payment/subscriptionCredit'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
-import { planValiditySuffix as validitySuffixOf } from '@/components/payment/validity'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from './paymentWechatResume'
@@ -376,14 +376,6 @@ const activeSubscriptions = computed(() => subscriptionStore.activeSubscriptions
 function getDaysRemaining(expiresAt: string): number {
   const diff = new Date(expiresAt).getTime() - Date.now()
   return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)))
-}
-
-function subscriptionHasPeakRate(sub: { group?: PeakRateFields | null }): boolean {
-  return hasPeakRate(sub.group)
-}
-
-function subscriptionPeakRateLabel(sub: { group?: PeakRateFields | null }): string {
-  return formatPeakRateWindow(sub.group, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
 }
 
 const loading = ref(true)
@@ -476,7 +468,9 @@ const paymentState = ref<PaymentRecoverySnapshot>(emptyPaymentState())
 
 function persistRecoverySnapshot(snapshot: PaymentRecoverySnapshot) {
   if (typeof window === 'undefined' || !snapshot.orderId) return
-  writePaymentRecoverySnapshot(window.localStorage, snapshot, PAYMENT_RECOVERY_STORAGE_KEY)
+  // Receipt images stay on the order so large originals do not fill browser storage.
+  const recovery = snapshot.paymentMode === 'manual' ? { ...snapshot, qrCode: '' } : snapshot
+  writePaymentRecoverySnapshot(window.localStorage, recovery, PAYMENT_RECOVERY_STORAGE_KEY)
 }
 
 function removeRecoverySnapshot() {
@@ -620,13 +614,6 @@ const subscriptionUsdToCnyRate = computed(() => {
 const rechargeBonusTiers = computed(() => normalizeRechargeBonusTiers(checkout.value.recharge_bonus_tiers))
 const rechargeBonusMode = computed(() => normalizeRechargeBonusMode(checkout.value.recharge_bonus_mode))
 
-// Adaptive grid: center single card, 2-col for 2 plans, 3-col for 3+
-const planGridClass = computed(() => {
-  const n = checkout.value.plans.length
-  if (n <= 2) return 'grid grid-cols-1 gap-5 sm:grid-cols-2'
-  return 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
-})
-
 // Check if an amount fits a method's [min, max]. 0 = no limit.
 function amountFitsMethod(amt: number, methodType: string): boolean {
   if (amt <= 0) return true
@@ -700,7 +687,7 @@ function formatSelectedSubscriptionPaymentAmount(value: number): string {
   return formatSelectedPaymentAmount(subscriptionPaymentAmountForCurrency(value, selectedCurrency.value))
 }
 
-// 充值优惠：阈值按输入金额命中；赠金模式按到账基数（输入 × 倍率）加赠送，折扣模式按百分比减实付。
+// 充值优惠：输入金额精确匹配档位；赠金模式按到账基数（输入 × 倍率）加赠送，折扣模式按百分比减实付。
 // 与后端 quoteRechargeBonus 一致；渠道限额、手续费、实付都按折后基数（payBaseAmount）计算，提交仍发送输入金额。
 const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, validAmount.value, {
   multiplier: balanceRechargeMultiplier.value,
@@ -711,7 +698,6 @@ const payBaseAmount = computed(() => bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
 const creditedAmount = computed(() => bonusQuote.value.credited)
 const showBonusRow = computed(() => bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
-const showCreditedBalance = computed(() => balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
 
 const methodOptions = computed<PaymentMethodOption[]>(() =>
   enabledMethods.value.map((type) => {
@@ -763,6 +749,17 @@ const subPaymentAmount = computed(() => {
   return subscriptionPaymentAmountForCurrency(price, selectedCurrency.value)
 })
 
+const selectedPlanCredit = computed(() => selectedPlan.value ? subscriptionCredit(selectedPlan.value) : null)
+
+const subSavingsAmount = computed(() => {
+  const plan = selectedPlan.value
+  if (selectedPlanCredit.value || !plan?.original_price || plan.original_price <= plan.price) return 0
+  return roundPaymentAmount(
+    subscriptionPaymentAmountForCurrency(plan.original_price, selectedCurrency.value) - subPaymentAmount.value,
+    selectedCurrency.value,
+  )
+})
+
 const subFeeAmount = computed(() => {
   if (feeRate.value <= 0 || subPaymentAmount.value <= 0) return 0
   return ceilPaymentAmount((subPaymentAmount.value * feeRate.value) / 100, selectedCurrency.value)
@@ -808,21 +805,6 @@ watch(() => [payBaseAmount.value, selectedMethod.value] as const, ([amt, method]
   if (available) selectedMethod.value = available
 })
 
-// Payment button class: follows selected payment method color
-const paymentButtonClass = computed(() => {
-  const m = selectedMethod.value
-  if (!m) return 'btn-primary'
-  if (isBuiltInAlipayMethod(m)) return 'btn-alipay'
-  if (isBuiltInWxpayMethod(m)) return 'btn-wxpay'
-  if (m === 'stripe') return 'btn-stripe'
-  if (m === 'airwallex') return 'btn-airwallex'
-  return 'btn-primary'
-})
-
-// Subscription confirm: platform accent colors (clean card, no gradient)
-const planBadgeClass = computed(() => platformBadgeClass(selectedPlan.value?.group_platform || ''))
-const planTextClass = computed(() => platformTextClass(selectedPlan.value?.group_platform || ''))
-
 // Renewal modal state
 const showRenewalModal = ref(false)
 const renewGroupId = ref<number | null>(null)
@@ -830,19 +812,6 @@ const renewalPlans = computed(() => {
   if (renewGroupId.value == null) return []
   return checkout.value.plans.filter(p => p.group_id === renewGroupId.value)
 })
-
-const planValiditySuffix = computed(() => {
-  if (!selectedPlan.value) return ''
-  return validitySuffixOf(selectedPlan.value, t)
-})
-
-function planHasPeakRate(plan: SubscriptionPlan): boolean {
-  return hasPeakRate(plan)
-}
-
-function planPeakRateLabel(plan: SubscriptionPlan): string {
-  return formatPeakRateWindow(plan, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
-}
 
 function selectPlan(plan: SubscriptionPlan) {
   selectedPlan.value = plan
@@ -1228,6 +1197,10 @@ onMounted(async () => {
         { resumeToken: routeResumeToken },
       )
       if (restored) {
+        if (restored.paymentMode === 'manual') {
+          const { data } = await paymentAPI.getCollectionQR(restored.orderId)
+          restored.qrCode = data.qr_code
+        }
         paymentState.value = restored
         paymentPhase.value = 'paying'
         const restoredMethod = normalizeVisibleMethod(restored.paymentType)
@@ -1265,71 +1238,185 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.billing-workspace { background: #f0f4fa; }
+.dark .billing-workspace { background: #09111f; }
+.billing-workspace :deep(.workspace-backdrop) { opacity: .22; }
 .billing-page {
-  --billing-accent: #376cbd;
-  --billing-tint: #eff5ff;
-  color: var(--experience-ink);
+  --billing-ink: #1b2d48;
+  --billing-muted: #60728a;
+  --billing-accent: #315f9f;
+  --billing-on-accent: #fff;
+  --billing-credit: #315f9f;
+  --billing-border: #d3ddea;
+  --billing-surface: #fff;
+  --billing-card: #f8fafd;
+  --billing-card-foot: #f0f4fa;
+  --billing-custom: #f8fafd;
+  --billing-selected: #eaf2ff;
+  --billing-hover: #f0f5fe;
+  --billing-benefit: #855c21;
+  --billing-receipt: #edf3fb;
+  --billing-tint: #eaf2ff;
+  max-width: 1280px;
+  color: var(--billing-ink);
+  padding: 8px 0 24px;
 }
-.dark .billing-page { --billing-accent: #a6c7ff; --billing-tint: #202c42; }
+.dark .billing-page {
+  --billing-ink: #eef3fc;
+  --billing-muted: #9bacc3;
+  --billing-accent: #a9c8f6;
+  --billing-on-accent: #12233b;
+  --billing-credit: #c3d9fa;
+  --billing-border: #2b3c53;
+  --billing-surface: #0e192b;
+  --billing-card: #132139;
+  --billing-card-foot: #101c30;
+  --billing-custom: #0e192b;
+  --billing-selected: #203956;
+  --billing-hover: #192c46;
+  --billing-benefit: #dfc39a;
+  --billing-receipt: #111f34;
+  --billing-tint: #203956;
+}
 .billing-page-compact { max-width: 56rem; }
-.billing-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: 4px; }
-.billing-heading h2 { font-size: 28px; font-weight: 600; line-height: 1.4; letter-spacing: var(--experience-heading-tracking); }
-.billing-heading p, .billing-section-heading p { margin-top: 8px; color: var(--experience-muted); font-size: 13px; line-height: 1.7; }
-.billing-orders-link { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 9px 12px; border: 1px solid var(--experience-border); border-radius: 9px; background: var(--experience-surface); color: var(--experience-muted); font-size: 12px; }
-.billing-orders-link:hover { border-color: var(--billing-accent); color: var(--billing-accent); }
-.billing-tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--experience-border); }
-.billing-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-width: 104px; padding: 14px 8px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--experience-muted); font-size: 14px; font-weight: 500; }
-.billing-tabs button:hover { color: var(--experience-ink); }
-.billing-tabs button.is-active { border-bottom-color: var(--billing-accent); color: var(--billing-accent); }
-.billing-account { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 24px 28px; border: 1px solid var(--experience-border); border-radius: 16px; background: var(--experience-surface); }
-.billing-account-owner { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.billing-account-owner > div { min-width: 0; }
-.billing-wallet-icon { display: grid; place-items: center; flex-shrink: 0; width: 48px; height: 48px; border-radius: 14px; background: var(--billing-tint); color: var(--billing-accent); }
-.billing-caption { color: var(--experience-muted); font-size: 12px; }
-.billing-account-name { margin-top: 5px; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
-.billing-balance { text-align: right; flex-shrink: 0; }
-.billing-balance > p:last-child { display: flex; justify-content: flex-end; align-items: baseline; gap: 6px; margin-top: 3px; font-size: 30px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
-.billing-balance span { color: var(--experience-muted); font-size: 19px; font-weight: 400; }
-.billing-balance small { color: var(--experience-muted); font-size: 11px; font-weight: 400; margin-left: 3px; }
-.billing-recharge-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); align-items: start; gap: 24px; }
-.billing-panel { min-width: 0; padding: 28px; border: 1px solid var(--experience-border); border-radius: 16px; background: var(--experience-surface); }
-.billing-section-heading { margin-bottom: 26px; }
-.billing-section-heading h3 { font-size: 17px; font-weight: 600; }
-.billing-section-heading p { margin-top: 5px; }
-.billing-checkout { position: sticky; top: 88px; }
-.billing-methods :deep([data-testid='payment-method-grid']) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
-.billing-methods :deep([data-testid='payment-method-label']) { font-size: 14px; }
-.billing-methods :deep(.payment-method-option > span:last-child) { justify-content: flex-start; }
-.billing-breakdown { padding-top: 24px; margin-top: 24px; border-top: 1px solid var(--experience-border); font-variant-numeric: tabular-nums; }
-.billing-breakdown :deep(.flex.justify-between) { gap: 16px; }
-.billing-breakdown :deep(.flex.justify-between > span:last-child) { text-align: right; }
-.billing-summary-empty { display: flex; align-items: flex-start; gap: 10px; padding: 22px 0; margin-top: 18px; color: var(--experience-muted); }
-.billing-summary-empty svg { flex-shrink: 0; width: 18px; height: 18px; margin-top: 2px; }
-.billing-summary-empty p { font-size: 12px; line-height: 1.8; }
-.billing-total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--experience-border); }
-.billing-total > span { color: var(--experience-muted); font-size: 13px; }
-.billing-total strong { font-size: 28px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.billing-total small { margin-left: 7px; color: var(--experience-muted); font-size: 10px; font-weight: 400; }
-.billing-page .billing-pay-button { margin-top: 20px; min-height: 48px; border-radius: 10px; font-size: 14px; box-shadow: none; }
-.billing-page .billing-pay-button:disabled { opacity: 1; background: var(--billing-tint); color: var(--experience-muted); cursor: not-allowed; }
-.billing-plans-heading { margin-bottom: 20px; }
-.billing-page :is(button, a):focus-visible { outline: 2px solid var(--billing-accent); outline-offset: 4px; }
-@media (max-width: 1199px) {
-  .billing-recharge-grid { gap: 20px; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); }
-  .billing-panel { padding: 22px; }
+.billing-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 30px; }
+.billing-heading h2 { font-size: 32px; font-weight: 600; line-height: 1.3; letter-spacing: -.035em; }
+.billing-heading p { margin-top: 10px; color: var(--billing-muted); font-size: 14px; line-height: 1.7; }
+.billing-heading-actions { display: flex; align-items: center; gap: 28px; flex-shrink: 0; }
+.billing-orders-link { display: inline-flex; align-items: center; gap: 7px; padding: 11px 14px; border: 1px solid var(--billing-border); border-radius: 10px; color: var(--billing-muted); font-size: 12px; transition: border-color .2s, color .2s; }
+.billing-orders-link:hover { border-color: var(--billing-accent); color: var(--billing-ink); }
+.billing-balance { text-align: right; }
+.billing-balance .billing-caption { margin: 0 0 2px; font-size: 11px; }
+.billing-balance > p:last-child { display: flex; align-items: baseline; justify-content: flex-end; gap: 3px; margin: 0; color: var(--billing-ink); font-size: 25px; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.billing-balance span { font-size: 16px; }
+.billing-balance small { margin-left: 4px; color: var(--billing-muted); font-size: 10px; font-weight: 400; }
+.billing-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-bottom: 18px; }
+.billing-tabs { display: inline-flex; padding: 4px; gap: 4px; border: 1px solid var(--billing-border); border-radius: 12px; background: var(--billing-surface); }
+.billing-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 20px; border-radius: 8px; color: var(--billing-muted); font-size: 13px; transition: color .2s, background .2s; }
+.billing-tabs button:hover { color: var(--billing-ink); }
+.billing-tabs button.is-active { background: var(--billing-selected); color: var(--billing-ink); }
+.billing-account { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; margin-left: auto; color: var(--billing-muted); font-size: 12px; }
+.billing-account > svg { flex-shrink: 0; }
+.billing-account strong { color: var(--billing-ink); font-weight: 500; overflow-wrap: anywhere; }
+.billing-recharge-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; border: 1px solid var(--billing-border); border-radius: 22px; background: var(--billing-surface); box-shadow: 0 16px 60px -40px #02081770; }
+.billing-amount-panel { min-width: 0; padding: 30px; }
+.billing-checkout { min-width: 0; padding: 28px; border-left: 1px solid var(--billing-border); border-radius: 0 21px 21px 0; background: var(--billing-receipt); }
+.billing-receipt { position: sticky; top: 88px; }
+.billing-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--billing-muted); }
+.billing-section-heading h3 { font-size: 13px; font-weight: 500; }
+.billing-section-heading > svg { opacity: .7; }
+.billing-credit-summary { margin-top: 32px; padding-bottom: 26px; border-bottom: 1px dashed var(--billing-border); font-variant-numeric: tabular-nums; }
+.billing-credit-summary > span { color: var(--billing-muted); font-size: 12px; }
+.billing-credit-summary strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; margin: 7px 0 8px; color: var(--billing-ink); font-size: clamp(32px, 3vw, 42px); font-weight: 500; line-height: 1.25; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.billing-credit-summary small { color: var(--billing-muted); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+.billing-credit-summary p { color: var(--billing-muted); font-size: 11px; line-height: 1.9; }
+.billing-credit-summary.is-empty strong { color: var(--billing-muted); }
+.billing-breakdown { padding: 23px 0 0; font-variant-numeric: tabular-nums; }
+.billing-breakdown .flex.justify-between { gap: 12px; font-size: 12px; line-height: 1.8; }
+.billing-breakdown .flex.justify-between > span:first-child { color: var(--billing-muted); }
+.billing-breakdown .flex.justify-between > span:last-child { color: var(--billing-ink); text-align: right; }
+.billing-breakdown .flex.justify-between > span.billing-benefit-value { color: var(--billing-benefit); font-weight: 500; }
+.billing-methods { margin-top: 28px; }
+.billing-methods :deep(.payment-method-selector > p) { color: var(--billing-muted); font-size: 12px; margin-bottom: 12px; font-weight: 400; }
+.billing-methods :deep([data-testid='payment-method-grid']) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.billing-methods :deep(.payment-method-option) { min-height: 54px; padding: 12px 10px; border-radius: 10px; background: var(--billing-card); border-color: var(--billing-border); color: var(--billing-ink); box-shadow: none; }
+.billing-methods :deep(.payment-method-option[aria-pressed='true']) { border-color: var(--billing-accent); background: var(--billing-selected); }
+.billing-methods :deep(.payment-method-option:not(:disabled):hover) { border-color: var(--billing-accent); }
+.billing-methods :deep([data-testid='payment-method-label']) { font-size: 12px; font-weight: 500; }
+.billing-methods :deep(.payment-method-option img) { width: 21px; height: 21px; }
+.billing-methods :deep(.payment-method-option > span:last-child) { justify-content: flex-start; gap: 7px; }
+.billing-total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 28px; padding-top: 20px; border-top: 1px dashed var(--billing-border); }
+.billing-total > span { color: var(--billing-muted); font-size: 12px; }
+.billing-total strong { font-size: 24px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.billing-total small { margin-left: 6px; color: var(--billing-muted); font-size: 10px; font-weight: 400; }
+.billing-pay-button { display: block; width: 100%; margin-top: 20px; padding: 15px 14px; border: 1px solid transparent; border-radius: 11px; background: var(--billing-accent); color: var(--billing-on-accent); font-size: 14px; font-weight: 600; transition: filter .2s, box-shadow .2s; }
+.billing-pay-button > span { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.billing-pay-button svg { transition: transform .2s; }
+.billing-pay-button:not(:disabled):hover { filter: brightness(1.06); box-shadow: 0 4px 20px -8px var(--billing-accent); }
+.billing-pay-button:not(:disabled):hover svg { transform: translateX(4px); }
+.billing-pay-button:disabled { background: var(--billing-card); border-color: var(--billing-border); color: var(--billing-muted); cursor: not-allowed; }
+.billing-receipt-note { display: flex; align-items: flex-start; gap: 7px; margin-top: 14px; color: var(--billing-muted); font-size: 11px; line-height: 1.8; }
+.billing-receipt-note svg { flex-shrink: 0; margin-top: 2px; width: 13px; height: 13px; }
+.billing-plan-panel { container-type: inline-size; }
+.billing-plans-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 22px; }
+.billing-plans-heading h3 { font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.billing-plans-heading > span { color: var(--billing-muted); font-size: 12px; }
+.billing-plan-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.billing-plan-summary p + p { margin-top: 10px; }
+.billing-selected-plan-details { margin-top: 22px; }
+.billing-selected-plan-details h4 { margin-bottom: 12px; font-size: 13px; font-weight: 500; }
+.billing-subscription-grid { align-items: start; gap: 20px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.billing-subscription-grid > .billing-plan-panel { border: 1px solid var(--billing-border); border-radius: 18px; background: var(--billing-surface); padding: 26px; }
+.billing-subscription-grid > .billing-checkout { position: sticky; top: 88px; border: 1px solid var(--billing-border); border-radius: 18px; padding: 24px; }
+.billing-subscription-grid .billing-receipt { position: static; }
+.billing-subscription-grid .billing-credit-summary { margin-top: 18px; padding-bottom: 16px; }
+.billing-subscription-grid .billing-credit-summary strong { font-size: 36px; }
+.billing-subscription-grid .billing-plan-summary p + p { margin-top: 5px; }
+.billing-subscription-grid .billing-selected-plan-details { margin-top: 16px; }
+.billing-subscription-grid .billing-selected-plan-details h4 { margin-bottom: 10px; }
+.billing-subscription-grid .billing-selected-plan-details :deep(.plan-entitlements) { gap: 10px; }
+.billing-subscription-grid .billing-selected-plan-details :deep(.plan-facts) { gap: 8px 16px; }
+.billing-subscription-grid .billing-selected-plan-details :deep(.plan-feature-list) { gap: 5px; }
+.billing-subscription-grid .billing-breakdown { padding-top: 16px; }
+.billing-subscription-grid .billing-methods { margin-top: 18px; }
+.billing-subscription-grid .billing-total { margin-top: 18px; padding-top: 16px; }
+.billing-subscription-grid .billing-pay-button { margin-top: 14px; }
+.billing-subscription-grid .billing-receipt-note { margin-top: 10px; }
+.billing-active-subscriptions { margin-top: 26px; }
+@container (max-width: 580px) {
+  .billing-plan-options { grid-template-columns: minmax(0, 1fr); }
+}
+.billing-purchase-notes { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(0, 1.5fr); margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--billing-border); }
+.billing-invoice { display: flex; align-items: flex-start; gap: 12px; padding: 0 26px 20px 0; }
+.billing-invoice > svg { flex-shrink: 0; margin-top: 3px; color: var(--billing-accent); }
+.billing-invoice h3 { color: var(--billing-ink); font-size: 13px; line-height: 1.7; font-weight: 500; }
+.billing-invoice p { margin-top: 5px; color: var(--billing-muted); font-size: 12px; line-height: 1.9; }
+.billing-purchase-notes details { padding-left: 26px; border-left: 1px solid var(--billing-border); }
+.billing-purchase-notes summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; color: var(--billing-ink); font-size: 13px; font-weight: 500; }
+.billing-purchase-notes summary::-webkit-details-marker { display: none; }
+.billing-purchase-notes summary > svg { flex-shrink: 0; color: var(--billing-muted); transition: transform .2s; }
+.billing-purchase-notes details[open] summary > svg { transform: rotate(180deg); }
+.billing-purchase-notes ul { display: grid; gap: 8px; padding: 12px 0 0 15px; list-style: disc; color: var(--billing-muted); font-size: 12px; line-height: 1.8; }
+.billing-page > .card { margin-top: 24px; }
+.billing-page :is(button, a, summary):focus-visible { outline: 2px solid var(--billing-accent); outline-offset: 4px; }
+@media (max-width: 1339px) {
+  .billing-recharge-grid { grid-template-columns: minmax(0, 1fr); }
+  .billing-checkout { border-left: none; border-top: 1px solid var(--billing-border); border-radius: 0 0 21px 21px; }
+  .billing-receipt { position: static; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
+  .billing-section-heading, .billing-credit-summary, .billing-breakdown { grid-column: 1; }
+  .billing-section-heading { align-self: start; }
+  .billing-credit-summary { margin-top: 16px; border-bottom: none; padding-bottom: 0; }
+  .billing-breakdown { padding-top: 14px; }
+  .billing-methods { grid-column: 2; grid-row: 1 / 3; margin-top: 0; }
+  .billing-total { grid-column: 2; grid-row: 3; margin-top: 12px; }
+  .billing-pay-button { grid-column: 2; grid-row: 4; }
+  .billing-receipt-note { grid-column: 2; grid-row: 5; }
+  .billing-subscription-grid .billing-receipt { display: flex; flex-direction: column; }
+  .billing-subscription-grid > .billing-checkout { position: static; }
 }
 @media (max-width: 767px) {
-  .billing-recharge-grid { grid-template-columns: minmax(0, 1fr); }
-  .billing-checkout { position: static; }
-  .billing-heading { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-  .billing-heading h2 { font-size: 24px; }
-  .billing-account { padding: 20px; }
-}
-@media (max-width: 420px) {
-  .billing-panel { padding: 20px 16px; }
-  .billing-account { padding: 18px 16px; gap: 18px; align-items: flex-start; flex-direction: column; }
-  .billing-wallet-icon { width: 40px; height: 40px; border-radius: 11px; }
-  .billing-balance { text-align: left; padding-left: 56px; }
+  .billing-page { padding-top: 12px; }
+  .billing-heading { align-items: flex-start; flex-direction: column; gap: 20px; margin-bottom: 22px; }
+  .billing-heading h2 { font-size: 28px; }
+  .billing-heading p { font-size: 13px; margin-top: 8px; }
+  .billing-heading-actions { width: 100%; justify-content: space-between; }
+  .billing-balance { text-align: left; }
   .billing-balance > p:last-child { justify-content: flex-start; }
+  .billing-account { font-size: 11px; }
+  .billing-recharge-grid { border-radius: 18px; }
+  .billing-amount-panel { padding: 22px 18px; }
+  .billing-checkout { padding: 24px 20px; border-radius: 0 0 17px 17px; }
+  .billing-receipt { display: block; }
+  .billing-credit-summary { margin-top: 24px; padding-bottom: 24px; border-bottom: 1px dashed var(--billing-border); }
+  .billing-breakdown { padding-top: 20px; }
+  .billing-methods { margin-top: 24px; }
+  .billing-total { margin-top: 24px; }
+  .billing-purchase-notes { grid-template-columns: minmax(0, 1fr); margin-top: 24px; }
+  .billing-purchase-notes details { border-left: 0; border-top: 1px solid var(--billing-border); padding: 18px 0 0; }
+  .billing-subscription-grid { gap: 16px; }
+  .billing-subscription-grid > .billing-plan-panel, .billing-subscription-grid > .billing-checkout { padding: 20px 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .billing-page *, .billing-page :deep(.amount-option), .billing-page :deep(.amount-arrow) { transition: none; }
 }
 </style>

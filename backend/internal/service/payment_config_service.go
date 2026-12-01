@@ -569,6 +569,10 @@ func buildVisibleMethodSourceAvailability(instances []*dbent.PaymentProviderInst
 	available := make(map[string]bool, 4)
 	for _, inst := range instances {
 		switch inst.ProviderKey {
+		case payment.TypeManual:
+			for _, method := range splitTypes(inst.SupportedTypes) {
+				available[NormalizeVisibleMethodSource(method, payment.TypeManual)] = true
+			}
 		case payment.TypeAlipay:
 			if inst.SupportedTypes == "" || payment.InstanceSupportsType(inst.SupportedTypes, payment.TypeAlipay) || payment.InstanceSupportsType(inst.SupportedTypes, payment.TypeAlipayDirect) {
 				available[VisibleMethodSourceOfficialAlipay] = true

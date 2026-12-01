@@ -234,6 +234,10 @@ export default {
       "label": "Retry payment order fulfillment",
       "category": "Finance"
     },
+    "payment_dconfirm": {
+      "label": "Confirm receipt of a manual QR payment",
+      "category": "Finance"
+    },
     "payment_drefund": {
       "label": "Issue refunds and confirm refund results",
       "category": "Finance"

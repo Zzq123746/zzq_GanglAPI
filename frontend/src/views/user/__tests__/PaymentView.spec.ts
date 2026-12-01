@@ -5,6 +5,7 @@ import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
+import SubscriptionPlanDetails from '@/components/payment/SubscriptionPlanDetails.vue'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
@@ -24,6 +25,7 @@ const showError = vi.hoisted(() => vi.fn())
 const showInfo = vi.hoisted(() => vi.fn())
 const showWarning = vi.hoisted(() => vi.fn())
 const getCheckoutInfo = vi.hoisted(() => vi.fn())
+const getCollectionQR = vi.hoisted(() => vi.fn())
 const bridgeInvoke = vi.hoisted(() => vi.fn())
 const translate = vi.hoisted(() => vi.fn((key: string) => key))
 // Public settings live in a reactive holder so tests can flip feature flags after mount
@@ -59,6 +61,7 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     user: {
       username: 'demo-user',
+      email: 'demo@example.test',
       balance: 0,
     },
     refreshUser,
@@ -99,6 +102,7 @@ vi.mock('@/stores', async () => {
 vi.mock('@/api/payment', () => ({
   paymentAPI: {
     getCheckoutInfo,
+    getCollectionQR,
   },
 }))
 
@@ -359,18 +363,42 @@ describe('PaymentView help text', () => {
   })
 })
 
-describe('PaymentView subscription plan grid', () => {
-  it.each([3, 4, 6])('keeps %i plans on the existing mobile/tablet/desktop grid', async (planCount) => {
+describe('PaymentView subscription selection', () => {
+  it.each([3, 4, 6])('keeps all %i plans available when switching the selected plan', async (planCount) => {
     const wrapper = await mountSubscriptionPlanList(planCount)
     const cards = wrapper.findAllComponents(SubscriptionPlanCard)
+    const receipt = wrapper.get('[data-testid="subscription-checkout"]')
 
     expect(cards).toHaveLength(planCount)
-    expect([...(cards[0].element.parentElement?.classList ?? [])]).toEqual(expect.arrayContaining([
-      'grid',
-      'grid-cols-1',
-      'sm:grid-cols-2',
-      'lg:grid-cols-3',
-    ]))
+    expect(receipt.get('button').attributes('disabled')).toBeDefined()
+    cards[0].vm.$emit('select', cards[0].props('plan'))
+    await flushPromises()
+    expect(receipt.text()).toContain('Plan 1')
+    expect(cards[0].props('selected')).toBe(true)
+    expect(receipt.get('button').attributes('disabled')).toBeUndefined()
+
+    cards[1].vm.$emit('select', cards[1].props('plan'))
+    await flushPromises()
+    expect(receipt.text()).toContain('Plan 2')
+    expect(cards[0].props('selected')).toBe(false)
+    expect(cards[1].props('selected')).toBe(true)
+    expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(planCount)
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('passes the selected plan’s benefits and limits to the payment summary', async () => {
+    const wrapper = await mountSubscriptionConfirm({
+      plan: { rate_multiplier: 2.5, daily_limit_usd: 10, weekly_limit_usd: 50, monthly_limit_usd: 100 },
+    })
+    expect(wrapper.get('[data-testid="subscription-entitlements"]').getComponent(SubscriptionPlanDetails).props('plan')).toMatchObject({ rate_multiplier: 2.5, daily_limit_usd: 10, weekly_limit_usd: 50, monthly_limit_usd: 100 })
+    expect(wrapper.find('.billing-plan-guide').exists()).toBe(false)
+    const notes = wrapper.get('[data-testid="purchase-usage-notes"]')
+    expect(notes.attributes('open')).toBeDefined()
+    expect(notes.text()).toContain('payment.purchaseNotes.validity')
+    expect(notes.text()).toContain('payment.purchaseNotes.balance')
+    expect(notes.text()).not.toContain('payment.purchaseNotes.noExpiration')
+    wrapper.unmount()
   })
 })
 
@@ -409,9 +437,61 @@ describe('PaymentView recharge rate preview', () => {
     expect(en.payment.rechargeRatePreview).toBe('Current rate: 1 {currency} = {usd} USD')
     expect(zh.payment.rechargeRatePreview).toBe('当前倍率：1 {currency} = {usd} USD')
   })
+
+  it.each([
+    { mode: 'bonus' as const, credit: '$18.20', pay: 102, benefit: '+$4.20' },
+    { mode: 'discount' as const, credit: '$14.00', pay: 71.4, benefit: '-¥30.00' },
+  ])('keeps $mode benefits, credited balance, and payment fees distinct for a custom amount', async ({ mode, credit, pay, benefit }) => {
+    routeState.path = '/purchase'
+    routeState.query = {}
+    window.localStorage.clear()
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+      balance_recharge_multiplier: 0.14,
+      recharge_bonus_tiers: [{ min_amount: 100, bonus_percent: 30 }],
+      recharge_bonus_mode: mode,
+      recharge_fee_rate: 2,
+    }))
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false } },
+    })
+    await flushPromises()
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 100)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="recharge-credited-row"] strong').text()).toBe(`${credit}USD`)
+    expect(wrapper.get(mode === 'bonus' ? '[data-testid="recharge-bonus-row"]' : '[data-testid="recharge-discount-row"]').text()).toContain(benefit)
+    expect(wrapper.get('.billing-total strong').text()).toBe(`${formatPaymentAmount(pay, 'CNY')}CNY`)
+    expect(wrapper.get('[data-testid="payment-invoice-notice"]').text()).toContain('payment.purchaseNotes.invoiceTitle')
+    const notes = wrapper.get('[data-testid="purchase-usage-notes"]')
+    expect(notes.text()).toContain('payment.purchaseNotes.validity')
+    expect(notes.text()).not.toContain('payment.subscriptionNotes.validity')
+    // Any nonmatching amount removes the benefit, including amounts above the tier.
+    for (const amount of [50, 99.99, 100.01, 150, 250, 600]) {
+      wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', amount)
+      await flushPromises()
+      expect(wrapper.get('[data-testid="recharge-credited-row"] strong').text()).toBe(`$${(amount * .14).toFixed(2)}USD`)
+      expect(wrapper.find('[data-testid="recharge-bonus-row"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="recharge-discount-row"]').exists()).toBe(false)
+    }
+    wrapper.unmount()
+  })
 })
 
 describe('PaymentView subscription confirmation amounts', () => {
+  it('shows declared USD credit and bonus separately from the amount charged', async () => {
+    const wrapper = await mountSubscriptionConfirm({
+      plan: { price: 100, original_price: 999, features: ['到账额度 110（含赠送 10）'] },
+      method: { currency: 'CNY' },
+      checkout: { recharge_fee_rate: 2 },
+    })
+    expect(wrapper.get('[data-testid="subscription-credited-total"]').text()).toBe('$110.00USD')
+    expect(wrapper.get('[data-testid="subscription-bonus"]').text()).toContain('+$10.00')
+    expect(wrapper.get('.billing-total').text()).toContain(formatPaymentAmount(102, 'CNY'))
+    expect(wrapper.find('[data-testid="subscription-savings"]').exists()).toBe(false)
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('shows converted CNY pay amount using the subscription rate, not the balance multiplier', async () => {
     const wrapper = await mountSubscriptionConfirm({
       checkout: {
@@ -433,6 +513,7 @@ describe('PaymentView subscription confirmation amounts', () => {
 
     expect(text).toContain(convertedPrice)
     expect(text).toContain(convertedOriginalPrice)
+    expect(wrapper.get('.billing-benefit-value').text()).toContain(formatPaymentAmount(21.45, 'CNY'))
     expect(text).not.toContain(formatPaymentAmount(9.99, 'CNY'))
     // 换算必须使用订阅汇率（×7.15），而不是余额倍率（÷0.14 = 71.36）
     expect(text).not.toContain(formatPaymentAmount(71.36, 'CNY'))
@@ -518,6 +599,26 @@ describe('PaymentView payment recovery', () => {
     bridgeInvoke.mockReset()
     window.localStorage.clear()
     ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
+  })
+
+  it('restores the manual collection image from the authenticated order endpoint', async () => {
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    getCollectionQR.mockResolvedValue({ data: { qr_code: '/payment-qr/wechat-collection.jpg' } })
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({
+      orderId: 999, amount: 50, qrCode: '', expiresAt: '2099-01-01T00:10:00.000Z',
+      paymentType: 'wxpay', payUrl: '', outTradeNo: 'sub2_manual_999', clientSecret: '',
+      currency: 'CNY', payAmount: 50, orderType: 'balance', paymentMode: 'manual',
+      resumeToken: '', createdAt: Date.now(),
+    }))
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' },
+        PaymentStatusPanel: { props: ['qrCode', 'paymentMode'], template: '<div data-test="manual-resume">{{ paymentMode }} {{ qrCode }}</div>' },
+      } },
+    })
+    await flushPromises()
+    expect(getCollectionQR).toHaveBeenCalledWith(999)
+    expect(wrapper.get('[data-test="manual-resume"]').text()).toContain('manual /payment-qr/wechat-collection.jpg')
+    wrapper.unmount()
   })
 
   it('restores a custom EasyPay method as the selected payment method', async () => {
@@ -837,6 +938,8 @@ describe('PaymentView subscription feature flag', () => {
 
     expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabSubscribe'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(2)
+    expect(wrapper.get('.billing-account').text()).toContain('payment.rechargeAccount')
+    expect(wrapper.get('.billing-account strong').text()).toBe('demo@example.test')
   })
 
   it('drops the subscribe tab, hides the switcher and ignores ?tab=subscription when subscriptions are disabled', async () => {
@@ -882,7 +985,7 @@ describe('PaymentView subscription feature flag', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('payment.billingUnavailable')
-    expect(wrapper.text()).not.toContain('payment.rechargeAccount')
+    expect(wrapper.get('.billing-account strong').text()).toBe('demo@example.test')
     expect(wrapper.findAllComponents(SubscriptionPlanCard).length).toBeGreaterThan(0)
     wrapper.unmount()
   })

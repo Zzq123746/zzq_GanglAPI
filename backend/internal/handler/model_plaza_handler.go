@@ -109,6 +109,8 @@ type modelPlazaResponse struct {
 // Get 返回模型广场数据。
 // GET /api/v1/model-plaza
 func (h *ModelPlazaHandler) Get(c *gin.Context) {
+	// Visibility and prices depend on the signed-in account and current settings.
+	c.Header("Cache-Control", "private, no-store")
 	if h.settingService == nil {
 		response.NotFound(c, "Model plaza is not enabled")
 		return
@@ -119,16 +121,33 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		return
 	}
 
-	subject, authed := middleware.GetAuthSubjectFromContext(c)
+	_, authed := middleware.GetAuthSubjectFromContext(c)
+	if rt.AdminOnly {
+		role, hasRole := middleware.GetUserRoleFromContext(c)
+		if !authed || !hasRole || role != service.RoleAdmin {
+			response.Forbidden(c, "Model plaza is restricted to administrators")
+			return
+		}
+	}
 	if rt.RequireAuth && !authed {
 		response.Unauthorized(c, "Authentication required")
 		return
 	}
-
-	groups, err := h.plazaService.ListGroups(c.Request.Context())
+	out, err := h.visibleGroups(c)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
+	}
+	response.Success(c, modelPlazaResponse{Description: rt.Description, Groups: out})
+}
+
+// visibleGroups is shared by the plaza and home pricing so both apply the same
+// group visibility, billing tiers, localization and user-specific multipliers.
+func (h *ModelPlazaHandler) visibleGroups(c *gin.Context) ([]modelPlazaGroup, error) {
+	subject, authed := middleware.GetAuthSubjectFromContext(c)
+	groups, err := h.plazaService.ListGroups(c.Request.Context())
+	if err != nil {
+		return nil, err
 	}
 
 	// allowedGroups == nil 表示匿名；登录用户恒为非 nil（可能为空集合）。
@@ -139,8 +158,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		allowedGroups, restrictPublicGroups, err = h.apiKeyService.GetUserGroupVisibility(c.Request.Context(), subject.UserID)
 		if err != nil {
 			// 可见性数据拿不到时不能静默降级成匿名视图（会错漏专属分组），直接报错。
-			response.ErrorFrom(c, err)
-			return
+			return nil, err
 		}
 		userRates, err = h.apiKeyService.GetUserGroupRates(c.Request.Context(), subject.UserID)
 		if err != nil {
@@ -155,11 +173,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 广场可匿名访问，分组文案随请求语言变化，提示中间缓存按语言区分。
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
-	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
-	response.Success(c, modelPlazaResponse{
-		Description: rt.Description,
-		Groups:      out,
-	})
+	return toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language")), nil
 }
 
 // filterPlazaVisibleGroups 按登录态裁剪分组可见性。

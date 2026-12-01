@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import GanglLanding from '../GanglLanding.vue'
@@ -7,7 +8,7 @@ const wrappers: ReturnType<typeof mount>[] = []
 function render() {
   const wrapper = mount(GanglLanding, {
     props: { siteName: 'GanglAPI', siteLogo: '', siteSubtitle: 'Gateway', docUrl: '', isAuthenticated: false, dashboardPath: '/dashboard', isDark: false, showModelPlazaEntry: false },
-    global: { stubs: { RouterLink: RouterLinkStub, LocaleSwitcher: true } },
+    global: { plugins: [createPinia()], stubs: { RouterLink: RouterLinkStub, LocaleSwitcher: true } },
   })
   wrappers.push(wrapper)
   return wrapper
@@ -15,6 +16,86 @@ function render() {
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('GanglLanding protocol examples', () => {
+  it('always scrolls the hero model action to homepage cards', async () => {
+    const wrapper = render()
+    const scroll = vi.fn()
+    const target = wrapper.get('#models').element
+    Object.defineProperty(target, 'scrollIntoView', { configurable: true, value: scroll })
+    const button = wrapper.get('.landing-hero-actions .landing-secondary')
+    expect(button.attributes('href')).toBe('#models')
+    expect(button.text()).toContain('experience.exploreModels')
+    await button.trigger('click', { button: 0 })
+    expect(scroll).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' })
+    await wrapper.setProps({ showModelPlazaEntry: true })
+    expect(wrapper.get('.landing-secondary').attributes('href')).toBe('#models')
+  })
+
+  it('previews three saved questions and links More to the full FAQ', async () => {
+    const wrapper = render()
+    await wrapper.setProps({ faqContent: Array.from({ length: 5 }, (_, i) => `## Question ${i + 1}\n\nAnswer ${i + 1}`).join('\n\n') })
+    expect(wrapper.findAll('#faq summary').map(item => item.text())).toEqual(['Question 1', 'Question 2', 'Question 3'])
+    expect(wrapper.getComponent('.landing-faq-more').props('to')).toBe('/faq')
+  })
+  it('uses imported FAQ content and keeps API documentation on-site despite a legacy URL', async () => {
+    const wrapper = render()
+    await wrapper.setProps({ docUrl: 'https://external.example/docs', faqContent: '## 我自己的问题\n\n**我自己的回答**\n\n<script>bad()</script>' })
+    expect(wrapper.get('#faq summary').text()).toContain('我自己的问题')
+    expect(wrapper.get('#faq .landing-faq-answer strong').text()).toBe('我自己的回答')
+    expect(wrapper.find('#faq script').exists()).toBe(false)
+    expect(wrapper.find('a[href="https://external.example/docs"]').exists()).toBe(false)
+    expect(wrapper.findAllComponents(RouterLinkStub).some(link => link.props('to') === '/docs/quickstart')).toBe(true)
+    await wrapper.setProps({ faqContent: '' })
+    expect(wrapper.findAll('#faq details')).toHaveLength(3)
+    expect(wrapper.get('#faq summary').text()).toContain('experience.faqOne')
+  })
+
+  it('returns to the top on repeated homepage logo clicks', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const logo = render().getComponent('.landing-brand')
+    expect(logo.props('to')).toBe('/home')
+    await logo.trigger('click', { button: 0 })
+    await logo.trigger('click', { button: 0 })
+    expect(scroll).toHaveBeenCalledTimes(2)
+    expect(scroll).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' })
+  })
+
+  it('cycles the hero preview, keeps a manual selection and respects pause and resume', async () => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ ...media, media: query, matches: false }))
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private notify: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+      observe(target: Element) { this.notify([{ target, isIntersecting: true, intersectionRatio: 1, time: 0 }]) }
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    })
+
+    const preview = render().get('.model-connection')
+    await flushPromises()
+    const playback = preview.get('.connection-playback')
+    const signal = () => preview.get('.signal-head')
+    const expectRoute = (name: string, path: string) => {
+      expect(preview.get('.connection-models [aria-pressed="true"]').text()).toContain(name)
+      expect(preview.get('.connection-caption code').text()).toBe(path)
+    }
+
+    expectRoute('OpenAI', '/v1/responses')
+    await signal().trigger('animationend')
+    expectRoute('Anthropic', '/v1/messages')
+
+    await preview.findAll('.connection-models button')[2].trigger('click')
+    await signal().trigger('animationend')
+    expectRoute('Gemini', '/v1beta/models/{model}:generateContent')
+
+    await playback.trigger('click')
+    await signal().trigger('animationend')
+    expectRoute('OpenAI', '/v1/responses')
+
+    const pendingSignal = signal()
+    await playback.trigger('click')
+    await pendingSignal.trigger('animationend')
+    expectRoute('OpenAI', '/v1/responses')
+  })
+
   it('shows a copyable request in the integration section and switches all three protocols', async () => {
     const wrapper = render()
     expect(wrapper.find('.landing-connection .landing-code-panel').exists()).toBe(true)

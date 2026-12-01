@@ -234,6 +234,10 @@ export default {
       "label": "重新履约支付订单",
       "category": "财务"
     },
+    "payment_dconfirm": {
+      "label": "确认个人收款码到账",
+      "category": "财务"
+    },
     "payment_drefund": {
       "label": "发起退款及确认退款结果",
       "category": "财务"

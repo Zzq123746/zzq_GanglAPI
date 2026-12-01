@@ -14,6 +14,7 @@ const mountView = () => shallowMount(ChannelStatusV1View, {
     AppLayout: { template: '<div><slot /></div>' },
     MonitorHero: { props: ['autoRefresh'], emits: ['refresh'], template: `<div>
       <button class="interval" @click="autoRefresh.setInterval(120)">120 seconds</button>
+      <button v-for="seconds in autoRefresh.intervals" :key="seconds" :class="'interval-' + seconds" @click="autoRefresh.setInterval(seconds)">{{ seconds }}</button>
       <button class="refresh" @click="$emit('refresh')">Refresh</button>
       <button class="disable" @click="autoRefresh.setEnabled(false)">Disable</button>
     </div>` },
@@ -24,6 +25,23 @@ beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); list.mockReset().mo
 afterEach(() => { wrapper?.unmount(); vi.useRealTimers(); localStorage.clear() })
 
 describe('channel monitor refresh interval', () => {
+  it.each([300, 600])('waits %i seconds, persists the choice and restores it when reopening', async seconds => {
+    wrapper = mountView(); await flushPromises()
+    await wrapper.get(`.interval-${seconds}`).trigger('click')
+    expect(JSON.parse(localStorage.getItem('channel-status-auto-refresh')!).interval_seconds).toBe(seconds)
+    await vi.advanceTimersByTimeAsync((seconds - 1) * 1000)
+    expect(list).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(list).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    wrapper = mountView(); await flushPromises()
+    const afterMount = list.mock.calls.length
+    await vi.advanceTimersByTimeAsync((seconds - 1) * 1000)
+    expect(list).toHaveBeenCalledTimes(afterMount)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(list).toHaveBeenCalledTimes(afterMount + 1)
+  })
+
   it('keeps automatic refresh disabled after reopening the page', async () => {
     wrapper = mountView(); await flushPromises()
     await wrapper.get('.disable').trigger('click')

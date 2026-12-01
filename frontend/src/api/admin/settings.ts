@@ -133,7 +133,9 @@ export type PaymentVisibleMethodSource =
   | "official_alipay"
   | "easypay_alipay"
   | "official_wxpay"
-  | "easypay_wxpay";
+  | "easypay_wxpay"
+  | "manual_alipay"
+  | "manual_wxpay";
 export type WeChatConnectMode = "open" | "mp" | "mobile";
 
 export interface PaymentVisibleMethodSourceOption {
@@ -175,6 +177,7 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_OPTIONS: Record<
       labelZh: "易支付支付宝",
       labelEn: "EasyPay Alipay",
     },
+    { value: "manual_alipay", labelZh: "个人收款码（人工确认）", labelEn: "Personal QR (manual confirmation)" },
   ],
   wxpay: [
     { value: "", labelZh: "未配置", labelEn: "Not configured" },
@@ -188,6 +191,7 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_OPTIONS: Record<
       labelZh: "易支付微信",
       labelEn: "EasyPay WeChat Pay",
     },
+    { value: "manual_wxpay", labelZh: "个人收款码（人工确认）", labelEn: "Personal QR (manual confirmation)" },
   ],
 };
 const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
@@ -201,6 +205,8 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     official: "official_alipay",
     easypay_alipay: "easypay_alipay",
     easypay: "easypay_alipay",
+    manual: "manual_alipay",
+    manual_alipay: "manual_alipay",
   },
   wxpay: {
     official_wxpay: "official_wxpay",
@@ -210,6 +216,8 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     official: "official_wxpay",
     easypay_wxpay: "easypay_wxpay",
     easypay: "easypay_wxpay",
+    manual: "manual_wxpay",
+    manual_wxpay: "manual_wxpay",
   },
 };
 const WECHAT_CONNECT_MODE_OPTIONS: WeChatConnectModeOption[] = [
@@ -487,6 +495,8 @@ export interface SystemSettings {
   api_base_url: string;
   contact_info: string;
   doc_url: string;
+  api_docs_content?: string;
+  faq_content?: string;
   home_content: string;
   compact_home_enabled: boolean;
   hide_ccs_import_button: boolean;
@@ -748,6 +758,7 @@ export interface SystemSettings {
   // Model Plaza feature switches + description
   model_plaza_enabled: boolean;
   model_plaza_require_auth: boolean;
+  model_plaza_admin_only: boolean;
   model_plaza_description: string;
   plugin_management_enabled: boolean;
 
@@ -839,6 +850,8 @@ export interface UpdateSettingsRequest {
   api_base_url?: string;
   contact_info?: string;
   doc_url?: string;
+  api_docs_content?: string;
+  faq_content?: string;
   home_content?: string;
   compact_home_enabled?: boolean;
   hide_ccs_import_button?: boolean;
@@ -1060,6 +1073,7 @@ export interface UpdateSettingsRequest {
   // Model Plaza feature switches + description
   model_plaza_enabled?: boolean;
   model_plaza_require_auth?: boolean;
+  model_plaza_admin_only?: boolean;
   model_plaza_description?: string;
   plugin_management_enabled?: boolean;
 

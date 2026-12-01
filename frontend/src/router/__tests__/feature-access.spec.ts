@@ -26,6 +26,9 @@ const appStore = vi.hoisted(() => ({
     payment_enabled?: boolean
     risk_control_enabled?: boolean
     subscription_enabled?: boolean
+    model_plaza_enabled?: boolean
+    model_plaza_admin_only?: boolean
+    model_plaza_require_auth?: boolean
     custom_menu_items?: []
   },
   fetchPublicSettings: vi.fn(),
@@ -105,6 +108,44 @@ function runGuard(meta: Record<string, unknown>, path: string) {
   )
   return { navigation, next }
 }
+
+describe('administrator-only Model Plaza route', () => {
+  beforeAll(async () => { await import('@/router') })
+  beforeEach(() => {
+    authStore.isAuthenticated = true
+    authStore.isAdmin = false
+    appStore.backendModeEnabled = false
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { model_plaza_enabled: true, model_plaza_admin_only: true }
+  })
+
+  it('redirects regular users to the dashboard for direct links', async () => {
+    const { navigation, next } = runGuard({ requiresAuth: false }, '/model-plaza')
+    await navigation
+    expect(next).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('requires sign-in even when the separate require-auth switch is off', async () => {
+    authStore.isAuthenticated = false
+    const { navigation, next } = runGuard({ requiresAuth: false }, '/model-plaza')
+    await navigation
+    expect(next).toHaveBeenCalledWith({ path: '/login', query: { redirect: '/model-plaza' } })
+  })
+
+  it('allows administrators through', async () => {
+    authStore.isAdmin = true
+    const { navigation, next } = runGuard({ requiresAuth: false }, '/model-plaza')
+    await navigation
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it('allows regular users again when administrators-only is turned off', async () => {
+    appStore.cachedPublicSettings!.model_plaza_admin_only = false
+    const { navigation, next } = runGuard({ requiresAuth: false }, '/model-plaza')
+    await navigation
+    expect(next).toHaveBeenCalledWith()
+  })
+})
 
 describe('feature route guard', () => {
   beforeAll(async () => {

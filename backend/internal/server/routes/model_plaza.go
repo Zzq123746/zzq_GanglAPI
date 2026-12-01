@@ -27,4 +27,7 @@ func RegisterModelPlazaRoutes(
 	{
 		plaza.GET("", h.ModelPlaza.Get)
 	}
+	homePricing := v1.Group("/home/model-pricing")
+	homePricing.Use(panelRateLimiter.PublicIP(), gin.HandlerFunc(optionalJWT), middleware.BackendModeUserGuard(settingService))
+	homePricing.GET("", h.ModelPlaza.GetHomePricing)
 }

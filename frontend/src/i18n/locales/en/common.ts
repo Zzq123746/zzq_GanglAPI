@@ -83,6 +83,7 @@ export default {
       enable: 'Enable auto refresh',
       countdown: 'Auto refresh: {seconds}s',
       seconds: '{n} seconds',
+      minutes: '{n} minutes',
     },
     view: 'View',
     settings: 'Settings',

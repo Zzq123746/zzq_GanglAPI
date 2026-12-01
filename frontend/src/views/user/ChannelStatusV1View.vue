@@ -64,7 +64,7 @@ let abortController: AbortController | null = null
 
 const autoRefresh = useAutoRefresh({
   storageKey: 'channel-status-auto-refresh',
-  intervals: [30, 60, 120] as const,
+  intervals: [30, 60, 120, 300, 600] as const,
   defaultInterval: DEFAULT_INTERVAL_SECONDS,
   defaultEnabled: true,
   onRefresh: () => refresh(true),

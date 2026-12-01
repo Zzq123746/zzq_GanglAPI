@@ -40,6 +40,7 @@ describe('admin settings payment visible method helpers', () => {
         labelZh: '易支付支付宝',
         labelEn: 'EasyPay Alipay',
       },
+      { value: 'manual_alipay', labelZh: '个人收款码（人工确认）', labelEn: 'Personal QR (manual confirmation)' },
     ])
 
     expect(getPaymentVisibleMethodSourceOptions('wxpay')).toEqual([
@@ -58,6 +59,7 @@ describe('admin settings payment visible method helpers', () => {
         labelZh: '易支付微信',
         labelEn: 'EasyPay WeChat Pay',
       },
+      { value: 'manual_wxpay', labelZh: '个人收款码（人工确认）', labelEn: 'Personal QR (manual confirmation)' },
     ])
   })
 })

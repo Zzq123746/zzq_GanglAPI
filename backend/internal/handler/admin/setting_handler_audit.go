@@ -335,6 +335,12 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.DocURL != after.DocURL {
 		changed = append(changed, "doc_url")
 	}
+	if before.APIDocsContent != after.APIDocsContent {
+		changed = append(changed, "api_docs_content")
+	}
+	if before.FAQContent != after.FAQContent {
+		changed = append(changed, "faq_content")
+	}
 	if before.HomeContent != after.HomeContent {
 		changed = append(changed, "home_content")
 	}
@@ -593,6 +599,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.ModelPlazaRequireAuth != after.ModelPlazaRequireAuth {
 		changed = append(changed, "model_plaza_require_auth")
+	}
+	if before.ModelPlazaAdminOnly != after.ModelPlazaAdminOnly {
+		changed = append(changed, "model_plaza_admin_only")
 	}
 	if before.ModelPlazaDescription != after.ModelPlazaDescription {
 		changed = append(changed, "model_plaza_description")

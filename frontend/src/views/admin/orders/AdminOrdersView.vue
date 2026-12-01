@@ -26,11 +26,12 @@
               <Icon name="eye" size="sm" />
               {{ t('common.view') }}
             </button>
+            <button v-if="row.manual_payment && !row.paid_at && ['PENDING', 'EXPIRED', 'CANCELLED'].includes(row.status)" class="btn btn-primary btn-sm" @click="openManualReceipt(row)">{{ t('manualPayment.confirmReceipt') }}</button>
             <button v-if="row.status === 'PENDING'" @click="handleCancelOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
               <Icon name="x" size="sm" />
               {{ t('payment.orders.cancel') }}
             </button>
-            <button v-if="row.status === 'FAILED'" @click="handleRetryOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20">
+            <button v-if="row.status === 'FAILED' || (row.manual_payment && ['PAID', 'RECHARGING'].includes(row.status))" @click="handleRetryOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20">
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retry') }}
             </button>
@@ -49,7 +50,7 @@
               <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
               {{ t('payment.admin.queryRefundStatus') }}
             </button>
-            <button v-else-if="row.status === 'COMPLETED' || row.status === 'PARTIALLY_REFUNDED'" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
+            <button v-else-if="!row.manual_payment && (row.status === 'COMPLETED' || row.status === 'PARTIALLY_REFUNDED')" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
               <Icon name="dollar" size="sm" />
               {{ t('payment.admin.refund') }}
             </button>
@@ -111,6 +112,15 @@
       </div>
     </BaseDialog>
 
+    <BaseDialog :show="!!manualOrder" :title="t('manualPayment.confirmTitle')" @close="manualOrder = null">
+      <form v-if="manualOrder" class="space-y-4" @submit.prevent="confirmManualReceipt">
+        <p class="text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.confirmHelp') }}</p>
+        <p class="font-mono text-sm">{{ manualOrder.out_trade_no }} · {{ paymentAmountSymbol(manualOrder) }}{{ manualOrder.pay_amount.toFixed(2) }}</p>
+        <label class="block"><span class="input-label">{{ t('manualPayment.tradeNo') }}</span><input v-model="manualTradeNo" class="input" required minlength="6" maxlength="128" autocomplete="off" /></label>
+        <label class="block"><span class="input-label">{{ t('manualPayment.receivedAmount') }}</span><input v-model.number="manualAmount" class="input" type="number" min="0.01" step="0.01" required /></label>
+        <button class="btn btn-primary w-full" type="submit" :disabled="manualConfirming">{{ t('manualPayment.confirmAction') }}</button>
+      </form>
+    </BaseDialog>
     <AdminRefundDialog :show="showRefundDialog" :order="selectedOrder" :submitting="refundSubmitting" :require-force="refundRequireForce" :warning="refundWarning" @confirm="handleRefund" @cancel="closeRefundDialog" />
   </AppLayout>
 </template>
@@ -214,6 +224,28 @@ const orderTypeFilterOptions = computed(() => [
   { value: 'balance', label: t('payment.admin.balanceOrder') },
   { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
 ])
+
+const manualOrder = ref<PaymentOrder | null>(null)
+const manualTradeNo = ref('')
+const manualAmount = ref<number | ''>('')
+const manualConfirming = ref(false)
+function openManualReceipt(order: PaymentOrder) {
+  manualOrder.value = order
+  manualTradeNo.value = ''
+  manualAmount.value = ''
+}
+async function confirmManualReceipt() {
+  if (!manualOrder.value || !manualAmount.value || manualConfirming.value) return
+  manualConfirming.value = true
+  try {
+    await adminPaymentAPI.confirmManualPayment(manualOrder.value.id, { trade_no: manualTradeNo.value.trim(), amount: manualAmount.value })
+    appStore.showSuccess(t('manualPayment.confirmed'))
+    manualOrder.value = null
+    await loadOrders()
+  } catch (error) {
+    appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+  } finally { manualConfirming.value = false }
+}
 
 async function showOrderDetail(order: PaymentOrder) {
   selectedOrder.value = order

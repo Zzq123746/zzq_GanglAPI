@@ -1,3 +1,5 @@
+import siteContent from './siteContent'
+import manualPayment from './manualPayment'
 import homeModels from './homeModels'
 import experience from './experience'
 import adminAccessKeys from './adminAccessKeys'
@@ -11,6 +13,8 @@ import admin from './admin'
 import misc from './misc'
 
 export default {
+  siteContent,
+  manualPayment,
   homeModels,
   ...experience,
   adminAccessKeys,

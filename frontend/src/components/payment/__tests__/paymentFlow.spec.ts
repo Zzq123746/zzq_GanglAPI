@@ -491,3 +491,16 @@ describe('readPaymentRecoverySnapshot', () => {
     expect(restored?.paymentEnv).toBe('')
   })
 })
+
+describe('personal collection QR launch', () => {
+  it.each(['alipay', 'wxpay'])('keeps %s inside the site on mobile and desktop', (method) => {
+    for (const isMobile of [true, false]) {
+      const result = createOrderResult({ qr_code: 'data:image/png;base64,AAAA', payment_mode: 'manual', pay_url: '' })
+      const decision = decidePaymentLaunch(result, { visibleMethod: method, orderType: 'balance', isMobile, isWechatBrowser: true })
+      expect(decision.kind).toBe('qr_waiting')
+      expect(decision.paymentState.paymentMode).toBe('manual')
+      expect(decision.paymentState.payUrl).toBe('')
+      expect(decision.recovery.qrCode).toBe(result.qr_code)
+    }
+  })
+})

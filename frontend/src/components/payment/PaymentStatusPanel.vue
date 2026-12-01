@@ -66,13 +66,28 @@
             </svg>
           </div>
           <p class="text-lg font-bold text-gray-900 dark:text-white">{{ t('payment.qr.expired') }}</p>
-          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.expiredDesc') }}</p>
+          <p class="text-sm text-gray-500 dark:text-gray-400">{{ paymentMode === 'manual' ? t('manualPayment.expiredHint') : t('payment.qr.expiredDesc') }}</p>
           <button class="btn btn-primary" @click="handleDone">{{ t('common.confirm') }}</button>
         </div>
       </div>
     </template>
 
     <!-- ═══ Active States: QR or Popup waiting ═══ -->
+
+    <template v-else-if="paymentMode === 'manual'">
+      <div class="card p-6 text-center">
+        <h3 class="text-lg font-semibold">{{ t('manualPayment.scanTitle') }}</h3>
+        <p class="mt-3 text-3xl font-bold">{{ displayPaymentAmount }}</p>
+        <p class="mt-3 text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.instructions') }}</p>
+        <img v-if="manualQRImage" :src="manualQRImage" :alt="scanTitle" class="mx-auto my-5 max-h-[520px] w-full max-w-sm rounded-xl object-contain" />
+        <p v-else class="my-5 text-red-500">{{ t('manualPayment.imageUnavailable') }}</p>
+        <p class="text-sm">{{ t('payment.orders.orderNo') }}</p>
+        <p class="mt-1 break-all font-mono text-sm select-all">{{ displayOrderNumber }}</p>
+        <p class="mt-4 text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.waiting') }}</p>
+        <p class="mt-3 font-mono text-xl">{{ countdownDisplay }}</p>
+      </div>
+      <button class="btn btn-secondary w-full" :disabled="cancelling" @click="handleCancel">{{ t('payment.qr.cancelOrder') }}</button>
+    </template>
 
     <!-- Mobile Alipay app handoff. The QR fallback stays hidden until launch timeout. -->
     <template v-else-if="isMobileAlipayDeepLink">
@@ -142,7 +157,7 @@
               </div>
             </div>
             <p class="text-center text-sm leading-6 text-gray-600 dark:text-gray-300">
-              {{ t('payment.qr.alipaySaveAndScanHint') }}
+              {{ t('payment.qr.alipayScanFallbackHint') }}
             </p>
             <div class="grid w-full gap-2 sm:grid-cols-2">
               <button
@@ -152,14 +167,6 @@
               >
                 <Icon name="externalLink" size="sm" />
                 {{ t('payment.qr.reopenAlipay') }}
-              </button>
-              <button
-                data-test="save-alipay-qr"
-                class="btn btn-secondary inline-flex items-center justify-center gap-2"
-                @click="saveQRCode"
-              >
-                <Icon name="download" size="sm" />
-                {{ t('payment.qr.saveQRCode') }}
               </button>
             </div>
             <button class="btn btn-secondary w-full" @click="handleDone">
@@ -255,6 +262,7 @@ const props = defineProps<{
   currency?: string
   outTradeNo?: string
   mobileAlipayDeepLink?: boolean
+  paymentMode?: string
 }>()
 
 type PaymentOutcome = 'success' | 'cancelled' | 'expired'
@@ -268,6 +276,11 @@ const appStore = useAppStore()
 
 const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const qrUrl = ref('')
+const manualQRImage = computed(() => {
+  const isBundled = ['/payment-qr/alipay-collection.jpg', '/payment-qr/wechat-collection.jpg'].includes(props.qrCode)
+  const isUploaded = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(props.qrCode)
+  return isBundled || isUploaded ? props.qrCode : ''
+})
 const remainingSeconds = ref(0)
 const cancelling = ref(false)
 const paidOrder = ref<PaymentOrder | null>(null)
@@ -386,19 +399,8 @@ function reopenAlipay() {
   alipayLauncher?.launch()
 }
 
-function saveQRCode() {
-  const canvas = qrCanvas.value
-  if (!canvas) return
-  const link = document.createElement('a')
-  link.href = canvas.toDataURL('image/png')
-  link.download = `alipay-${props.outTradeNo || props.orderId}.png`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-}
-
 async function tryRecoverPendingOrder(order: PaymentOrder): Promise<PaymentOrder> {
-  if (!isWxpay.value && !isAlipay.value) return order
+  if (props.paymentMode === 'manual' || (!isWxpay.value && !isAlipay.value)) return order
   const outTradeNo = String(order.out_trade_no || '').trim()
   if (!outTradeNo) return order
   const normalizedStatus = String(order.status || '').trim().toUpperCase()

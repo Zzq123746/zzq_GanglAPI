@@ -8,6 +8,7 @@ export interface ConfigFieldDef {
   key: string
   label: string
   sensitive: boolean
+  image?: boolean
   optional?: boolean
   clearable?: boolean
   defaultValue?: string
@@ -37,6 +38,7 @@ export interface CallbackPaths {
 
 /** Maps provider key → available payment types. */
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
+  manual: ['alipay', 'wxpay'],
   easypay: ['alipay', 'wxpay'],
   alipay: ['alipay'],
   wxpay: ['wxpay'],
@@ -125,6 +127,10 @@ export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
 
 /** Per-provider config fields (excludes notifyUrl/returnUrl which are handled separately). */
 export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
+  manual: [
+    { key: 'alipayQRCode', label: '', sensitive: false, optional: true, clearable: true, image: true, defaultValue: '/payment-qr/alipay-collection.jpg' },
+    { key: 'wxpayQRCode', label: '', sensitive: false, optional: true, clearable: true, image: true, defaultValue: '/payment-qr/wechat-collection.jpg' },
+  ],
   easypay: [
     { key: 'pid', label: 'PID', sensitive: false },
     { key: 'pkey', label: 'PKey', sensitive: true },
