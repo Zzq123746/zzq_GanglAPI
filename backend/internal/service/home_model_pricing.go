@@ -39,10 +39,12 @@ func (s *ModelPlazaService) homeOfficialPricingAt(modelName string, at time.Time
 		}
 	case "gemini-4-carbon":
 		// https://aistudio.google.com/docs/models/gemini-4-carbon#pricing
-		if !at.Before(time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)) {
-			price.InputPricePerToken = 4e-6
-			price.OutputPricePerToken = 20e-6
-			price.CacheReadPricePerToken = 0.2e-6
+		// The catalog now contains the regular rates; preserve the historical
+		// promotion explicitly instead of depending on the old catalog defaults.
+		if at.Before(time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)) {
+			price.InputPricePerToken = 2e-6
+			price.OutputPricePerToken = 10e-6
+			price.CacheReadPricePerToken = 0.1e-6
 		}
 	default:
 		return nil
