@@ -1009,6 +1009,8 @@ func TestAPIContracts(t *testing.T) {
 					"model_plaza_require_auth": false,
 					"model_plaza_admin_only": false,
 					"model_plaza_description": "",
+					"api_docs_content": "",
+					"faq_content": "",
 					"plugin_management_enabled": false,
 					"risk_control_enabled": false,
 					"cyber_policy_user_allowlist": "",
@@ -1332,6 +1334,8 @@ func TestAPIContracts(t *testing.T) {
 					"model_plaza_require_auth": false,
 					"model_plaza_admin_only": false,
 					"model_plaza_description": "",
+					"api_docs_content": "",
+					"faq_content": "",
 					"plugin_management_enabled": false,
 					"risk_control_enabled": false,
 					"cyber_policy_user_allowlist": "",
@@ -1499,10 +1503,10 @@ func newContractDeps(t *testing.T) *contractDeps {
 	settingRepo := newStubSettingRepo()
 	settingService := service.NewSettingService(settingRepo, cfg)
 
-	adminService := service.NewAdminService(nil, userRepo, groupRepo, &accountRepo, proxyRepo, apiKeyRepo, redeemRepo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	adminService := service.NewAdminService(nil, userRepo, groupRepo, &accountRepo, proxyRepo, apiKeyRepo, redeemRepo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	authHandler := handler.NewAuthHandler(cfg, nil, userService, settingService, nil, redeemService, nil, nil)
 	apiKeyHandler := handler.NewAPIKeyHandler(apiKeyService)
-	usageHandler := handler.NewUsageHandler(usageService, apiKeyService, nil, nil)
+	usageHandler := handler.NewUsageHandler(usageService, apiKeyService, nil, nil, nil)
 	adminSettingHandler := adminhandler.NewSettingHandler(settingService, nil, nil, nil, nil, nil, nil)
 	adminAccountHandler := adminhandler.NewAccountHandler(adminService, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
@@ -1910,9 +1914,7 @@ func (s *stubAccountRepo) Update(ctx context.Context, account *service.Account) 
 func (s *stubAccountRepo) UpdateWithAccountBillingSettings(
 	ctx context.Context,
 	account *service.Account,
-	probeEnabled *bool,
-	rateSyncEnabled *bool,
-	rateMultiplier *float64,
+	settings service.AccountBillingSettingsUpdate,
 ) error {
 	return errors.New("not implemented")
 }
