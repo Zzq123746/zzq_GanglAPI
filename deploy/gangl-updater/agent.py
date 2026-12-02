@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 
 
@@ -90,16 +91,32 @@ class GitHub:
             return json.loads(body)
 
     def latest(self, image_repository):
-        releases = self.get(f"https://api.github.com/repos/{self.repository}/releases?per_page=30")
-        for release in releases:
+        def resolve(release):
             if release.get("draft") or release.get("prerelease") or not release.get("tag_name", "").startswith("gangl-v"):
-                continue
+                return None
             assets = [asset for asset in release.get("assets", []) if asset["name"] == "gangl-update.json"]
             if len(assets) != 1:
-                continue
+                return None
             data = validate_manifest(self.get(assets[0]["url"], asset=True), self.repository, image_repository)
             data["release_url"] = release["html_url"]
             return data
+
+        # GitHub's designated latest release can be visible before the paginated
+        # listing catches up. Prefer that endpoint so new releases are detected.
+        try:
+            release = self.get(f"https://api.github.com/repos/{self.repository}/releases/latest")
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+        else:
+            result = resolve(release)
+            if result:
+                return result
+        releases = self.get(f"https://api.github.com/repos/{self.repository}/releases?per_page=30")
+        for release in releases:
+            result = resolve(release)
+            if result:
+                return result
         return None
 
 

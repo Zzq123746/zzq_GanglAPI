@@ -5,9 +5,10 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+import urllib.error
 from unittest.mock import patch
 
-from agent import Updater, atomic_json, validate_manifest
+from agent import GitHub, Updater, atomic_json, validate_manifest
 from install import enable_service
 
 
@@ -39,6 +40,34 @@ class AgentTests(unittest.TestCase):
             data[field] = value
             with self.assertRaises(ValueError):
                 validate_manifest(data, self.config["repository"], self.config["image_repository"])
+
+    def test_designated_latest_release_wins_over_an_outdated_listing(self):
+        github = GitHub(self.config["repository"])
+        latest = {"tag_name": "gangl-v0.2.27-r2", "html_url": "https://github.com/release",
+                  "assets": [{"name": "gangl-update.json", "url": "https://api.github.com/asset"}]}
+        with patch.object(github, "get", side_effect=[latest, manifest()]) as get:
+            result = github.latest(self.config["image_repository"])
+        self.assertEqual(result["version"], "0.2.27")
+        self.assertTrue(get.call_args_list[0].args[0].endswith("/releases/latest"))
+        self.assertEqual(get.call_count, 2)
+
+    def test_other_release_types_fall_back_to_the_custom_release_listing(self):
+        github = GitHub(self.config["repository"])
+        release = {"tag_name": "gangl-v0.2.27-r2", "html_url": "https://github.com/release",
+                   "assets": [{"name": "gangl-update.json", "url": "https://api.github.com/asset"}]}
+        with patch.object(github, "get", side_effect=[{"tag_name": "v0.2.28"}, [release], manifest()]):
+            self.assertEqual(github.latest(self.config["image_repository"])["sequence"], 2)
+
+    def test_missing_latest_release_and_api_errors_are_distinguished(self):
+        github = GitHub(self.config["repository"])
+        for code in [404, 403]:
+            error = urllib.error.HTTPError("https://api.github.com/", code, "unavailable", {}, None)
+            with patch.object(github, "get", side_effect=[error, []]):
+                if code == 404:
+                    self.assertIsNone(github.latest(self.config["image_repository"]))
+                else:
+                    with self.assertRaises(urllib.error.HTTPError):
+                        github.latest(self.config["image_repository"])
 
     def test_only_command_is_a_request_id(self):
         atomic_json(self.bridge / "request.json", {"id": "abc-123"})
