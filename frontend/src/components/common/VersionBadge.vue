@@ -115,7 +115,9 @@
               </div>
 
               <!-- Priority 1: Update error (must check before hasUpdate) -->
-              <div v-if="updateError" class="space-y-2">
+              <ManagedUpdatePanel v-if="appStore.updateMode === 'managed'" :initial="appStore.managedUpdate" />
+              <p v-else-if="appStore.updateMode === 'container'" class="text-sm leading-6 text-gray-600 dark:text-dark-300">{{ t('version.managedSetup') }}</p>
+              <div v-else-if="updateError" class="space-y-2">
                 <div
                   class="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800/50 dark:bg-red-900/20"
                 >
@@ -650,6 +652,7 @@ import {
 } from '@/api/admin/system'
 import { useClipboard } from '@/composables/useClipboard'
 import Icon from '@/components/icons/Icon.vue'
+import ManagedUpdatePanel from './ManagedUpdatePanel.vue'
 
 const GITHUB_REPO = 'Wei-Shaw/sub2api'
 // Docker Hub image published by CI (tags carry no "v" prefix, e.g. weishaw/sub2api:0.1.146)

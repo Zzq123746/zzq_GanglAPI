@@ -1,0 +1,147 @@
+import copy
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from agent import Updater, atomic_json, validate_manifest
+from install import enable_service
+
+
+def manifest():
+    return {"schema": 1, "application": "ganglapi", "repository": "Zzq123746/zzq_GanglAPI",
+            "image_repository": "ghcr.io/zzq123746/ganglapi", "image_digest": "sha256:" + "a" * 64,
+            "commit": "b" * 40, "version": "0.2.27", "sequence": 2}
+
+
+class AgentTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        root = Path(self.temporary.name)
+        self.bridge = root / "bridge"
+        self.bridge.mkdir()
+        self.config = {"repository": "Zzq123746/zzq_GanglAPI", "image_repository": "ghcr.io/zzq123746/ganglapi",
+                       "bridge": str(self.bridge), "state_dir": str(root), "working_dir": str(root),
+                       "project": "sub2api", "service": "sub2api", "compose_files": [str(root / "compose.yaml")],
+                       "postgres_container": "sub2api-postgres"}
+        self.agent = Updater(self.config)
+        atomic_json(self.agent.override, {"services": {"sub2api": {"image": "old", "environment": {"GANGL_UPDATER_DIR": "/run/gangl-updater"}}}})
+
+    def test_release_validation_rejects_wrong_repository_and_unpinned_images(self):
+        validate_manifest(manifest(), self.config["repository"], self.config["image_repository"])
+        for field, value in [("image_repository", "attacker/image"), ("repository", "someone/else"), ("image_digest", "latest"),
+                             ("commit", "main"), ("version", "latest"), ("sequence", "2")]:
+            data = manifest()
+            data[field] = value
+            with self.assertRaises(ValueError):
+                validate_manifest(data, self.config["repository"], self.config["image_repository"])
+
+    def test_only_command_is_a_request_id(self):
+        atomic_json(self.bridge / "request.json", {"id": "abc-123"})
+        self.assertEqual(self.agent.take_request(), "abc-123")
+        for body in [{"id": "../escape"}, {"id": "ok", "image": "attacker/image"}, {"id": 42}, []]:
+            atomic_json(self.bridge / "request.json", body)
+            self.assertIsNone(self.agent.take_request())
+        (self.bridge / "request.json").symlink_to(self.agent.override)
+        self.assertIsNone(self.agent.take_request())
+        self.assertTrue(self.agent.override.exists())
+
+    def test_release_check_recovers_after_a_temporary_network_error(self):
+        self.agent.status.update(state="failed", phase="checking", message="offline")
+        with patch.object(self.agent.github, "latest", return_value=manifest()), \
+             patch.object(self.agent, "container", return_value={"Config": {"Labels": {}}}):
+            self.agent.check()
+        self.assertEqual(self.agent.status["state"], "idle")
+        self.assertTrue(self.agent.status["has_update"])
+
+    def test_status_is_readable_by_the_application_with_restrictive_host_umask(self):
+        previous = os.umask(0o077)
+        try:
+            self.agent.publish(message="ready")
+        finally:
+            os.umask(previous)
+        self.assertEqual((self.bridge / "status.json").stat().st_mode & 0o777, 0o644)
+
+    def run_update(self, failure=None):
+        current = {"Image": "old-id", "Config": {"Labels": {}}, "State": {"Health": {"Status": "healthy"}}}
+        image = {"Id": "new-id", "Config": {"Labels": {
+            "org.opencontainers.image.revision": "b" * 40,
+            "org.opencontainers.image.source": "https://github.com/Zzq123746/zzq_GanglAPI",
+        }}}
+        events = []
+        def check():
+            self.agent.release = manifest()
+            self.agent.status["has_update"] = True
+        def command(args, **kwargs):
+            events.append(args)
+            if args[:3] == ["docker", "image", "inspect"]:
+                return json.dumps([image]).encode()
+            return b""
+        backup = Path(self.temporary.name) / "backup"
+        backup.mkdir()
+        def backups(operation):
+            if failure == "backup":
+                raise RuntimeError("backup failed")
+            events.append(["backup", operation])
+            return backup
+        def health(image_id):
+            if failure == "health" and image_id == "new-id":
+                raise RuntimeError("unhealthy")
+            events.append(["healthy", image_id])
+        with patch.object(self.agent, "check", check), patch.object(self.agent, "container", return_value=current), \
+             patch.object(self.agent, "command", command), patch.object(self.agent, "backup", backups), \
+             patch.object(self.agent, "wait_healthy", health):
+            self.agent.update("test-operation")
+        return events
+
+    def test_update_backs_up_before_replacing_and_only_recreates_application(self):
+        events = self.run_update()
+        self.assertEqual(self.agent.status["state"], "succeeded")
+        backup_at = next(i for i, event in enumerate(events) if event[0] == "backup")
+        up_at = next(i for i, event in enumerate(events) if "--no-deps" in event)
+        self.assertLess(backup_at, up_at)
+        self.assertEqual(events[up_at][-1], "sub2api")
+        self.assertEqual(self.agent.state["sequence"], 2)
+        self.assertFalse((self.agent.state_dir / "pending.json").exists())
+
+    def test_failed_health_restores_original_image_and_retains_backup(self):
+        events = self.run_update("health")
+        self.assertEqual(self.agent.status["state"], "failed")
+        self.assertEqual(json.loads(self.agent.override.read_text())["services"]["sub2api"]["image"], "old-id")
+        self.assertIn(["healthy", "old-id"], events)
+        self.assertFalse(self.agent.state_path.exists())
+        self.assertTrue((Path(self.temporary.name) / "backup").exists())
+
+    def test_failed_backup_restarts_the_original_application(self):
+        self.run_update("backup")
+        self.assertEqual(self.agent.status["state"], "failed")
+        self.assertEqual(json.loads(self.agent.override.read_text())["services"]["sub2api"]["image"], "old-id")
+        self.assertFalse(self.agent.state_path.exists())
+
+    def test_restart_recovers_interrupted_switch(self):
+        atomic_json(self.agent.state_dir / "pending.json", {"target": manifest(), "old_image": "old-id",
+            "old_override": {"services": {"sub2api": {"image": "old"}}}})
+        with patch.object(self.agent, "container", return_value={"Config": {"Labels": {}}, "State": {}}), \
+             patch.object(self.agent, "recreate") as recreate, patch.object(self.agent, "wait_healthy") as healthy:
+            self.agent.recover_interrupted()
+        recreate.assert_called_once()
+        healthy.assert_called_once_with("old-id")
+        self.assertFalse((self.agent.state_dir / "pending.json").exists())
+
+    def test_failed_first_install_still_starts_service_for_retry(self):
+        config_path = self.agent.state_dir / "config.json"
+        atomic_json(config_path, self.config)
+        with patch("install.Updater") as constructor, patch("install.subprocess.run") as command:
+            constructor.return_value.state_dir = self.agent.state_dir
+            constructor.return_value.status = {"state": "failed", "message": "Registry unavailable"}
+            with self.assertRaisesRegex(SystemExit, "Registry unavailable"):
+                enable_service(config_path, True)
+        self.assertEqual(command.call_args_list[-1].args[0], ["systemctl", "enable", "--now", "gangl-updater"])
+
+
+if __name__ == "__main__":
+    unittest.main()

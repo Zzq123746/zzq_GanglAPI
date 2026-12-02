@@ -1,0 +1,139 @@
+name: GanglAPI Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        type: boolean
+        default: false
+        description: Validate an upgrade branch without publishing
+permissions:
+  contents: read
+concurrency:
+  group: gangl-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'Zzq123746/zzq_GanglAPI'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: go test -p 2 -tags unit ./...
+        working-directory: backend
+      - run: go test -p 2 -tags integration ./...
+        working-directory: backend
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: pnpm run build
+        working-directory: frontend
+      - run: make test-frontend
+      - run: pnpm exec vitest run src/components/common/__tests__/ManagedUpdatePanel.spec.ts --maxWorkers=1 --minWorkers=1
+        working-directory: frontend
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s deploy/gangl-updater -p 'test_*.py'
+      - run: python -m unittest discover -s .github/gangl -p 'test_*.py'
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.verify_only != true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: metadata
+        shell: bash
+        run: |
+          version=$(tr -d '\r\n' < backend/cmd/server/VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=gangl-v$version-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        id: image
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ghcr.io/zzq123746/ganglapi:${{ steps.metadata.outputs.tag }}
+          build-args: |
+            VERSION=${{ steps.metadata.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_TYPE=container
+            GOPROXY=https://proxy.golang.org,direct
+            GOSUMDB=sum.golang.org
+          labels: |
+            org.opencontainers.image.version=${{ steps.metadata.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=ganglapi
+          cache-to: type=gha,mode=max,scope=ganglapi
+      - name: Publish update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          RELEASE_VERSION: ${{ steps.metadata.outputs.version }}
+          RELEASE_TAG: ${{ steps.metadata.outputs.tag }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          Path("gangl-update.json").write_text(json.dumps({
+              "schema": 1, "application": "ganglapi",
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "version": os.environ["RELEASE_VERSION"],
+              "sequence": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "commit": os.environ["GITHUB_SHA"],
+              "image_repository": "ghcr.io/zzq123746/ganglapi",
+              "image_digest": os.environ["IMAGE_DIGEST"],
+          }, indent=2) + "\n")
+          PY
+          tar -czf gangl-updater.tar.gz -C deploy/gangl-updater agent.py install.py README.md
+          sha256sum gangl-updater.tar.gz > gangl-updater.sha256
+          gh release create "$RELEASE_TAG" gangl-update.json gangl-updater.tar.gz gangl-updater.sha256 --target "$GITHUB_SHA" --title "GanglAPI $RELEASE_VERSION" --generate-notes
+  merge-upstream:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_only == true && startsWith(github.ref, 'refs/heads/upstream/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Merge the tested upgrade and start publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ github.sha }}
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor origin/main "$VERIFIED_SHA"
+          pr=$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number --jq '.[0].number')
+          test -n "$pr"
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$pr/merge" -f sha="$VERIFIED_SHA" -f merge_method=merge --jq '.merged' | grep -qx true
+          gh workflow run gangl-release.yml --ref main -f verify_only=false

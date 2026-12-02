@@ -36,6 +36,29 @@ type systemHandlerUpdateServiceStub struct {
 	rollbackVersionsCall  int
 }
 
+type managedSystemServiceStub struct {
+	systemHandlerUpdateServiceStub
+}
+
+func (s *managedSystemServiceStub) ManagedUpdatesEnabled() bool { return true }
+func (s *managedSystemServiceStub) RequestManagedUpdate(context.Context) (*service.ManagedUpdateStatus, error) {
+	return &service.ManagedUpdateStatus{State: "queued", Message: "queued", OperationID: "operation-1"}, nil
+}
+
+func TestSystemManagedUpdateQueuesWithoutReplacingTheBinary(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := &managedSystemServiceStub{}
+	handler := NewSystemHandler(svc, nil)
+	router := gin.New()
+	router.POST("/update", handler.PerformUpdate)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/update", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `"need_restart":false`)
+	require.Contains(t, w.Body.String(), `"state":"queued"`)
+	require.Zero(t, svc.performCall)
+}
+
 func (s *systemHandlerUpdateServiceStub) CheckUpdate(_ context.Context, force bool) (*service.UpdateInfo, error) {
 	s.checkForces = append(s.checkForces, force)
 	return s.updateInfo, s.checkErr

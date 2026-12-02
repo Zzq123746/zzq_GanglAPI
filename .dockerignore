@@ -4,6 +4,13 @@
 
 # Git
 .git
+.cache/
+.dev/
+.codex/
+backend/data/
+**/__pycache__/
+*.dump
+*.vhdx
 .gitignore
 .gitattributes
 

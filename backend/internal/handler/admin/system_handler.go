@@ -62,7 +62,11 @@ func NewSystemHandler(updateSvc systemUpdateService, lockSvc *service.SystemOper
 // GetVersion returns the current version
 // GET /api/v1/admin/system/version
 func (h *SystemHandler) GetVersion(c *gin.Context) {
-	info, _ := h.updateSvc.CheckUpdate(c.Request.Context(), false)
+	info, err := h.updateSvc.CheckUpdate(c.Request.Context(), false)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	response.Success(c, gin.H{
 		"version": info.CurrentVersion,
 	})
@@ -83,6 +87,22 @@ func (h *SystemHandler) CheckUpdates(c *gin.Context) {
 // PerformUpdate downloads and applies the update
 // POST /api/v1/admin/system/update
 func (h *SystemHandler) PerformUpdate(c *gin.Context) {
+	if managed, ok := h.updateSvc.(interface {
+		ManagedUpdatesEnabled() bool
+		RequestManagedUpdate(context.Context) (*service.ManagedUpdateStatus, error)
+	}); ok && managed.ManagedUpdatesEnabled() {
+		status, err := managed.RequestManagedUpdate(c.Request.Context())
+		if errors.Is(err, service.ErrNoUpdateAvailable) {
+			response.Success(c, gin.H{"already_up_to_date": true, "need_restart": false})
+			return
+		}
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, gin.H{"message": status.Message, "need_restart": false, "managed_update": status})
+		return
+	}
 	operationID := buildSystemOperationID(c, "update")
 	payload := gin.H{"operation_id": operationID}
 	executeAdminIdempotentJSON(c, "admin.system.update", payload, service.DefaultSystemOperationIdempotencyTTL(), func(ctx context.Context) (any, error) {
@@ -201,6 +221,10 @@ func (h *SystemHandler) Rollback(c *gin.Context) {
 // RestartService restarts the systemd service
 // POST /api/v1/admin/system/restart
 func (h *SystemHandler) RestartService(c *gin.Context) {
+	if managed, ok := h.updateSvc.(interface{ ManagedUpdatesEnabled() bool }); ok && managed.ManagedUpdatesEnabled() {
+		response.Error(c, http.StatusConflict, "GanglAPI 更新服务负责应用切换，请在更新面板查看状态")
+		return
+	}
 	operationID := buildSystemOperationID(c, "restart")
 	payload := gin.H{"operation_id": operationID}
 	executeAdminIdempotentJSON(c, "admin.system.restart", payload, service.DefaultSystemOperationIdempotencyTTL(), func(ctx context.Context) (any, error) {

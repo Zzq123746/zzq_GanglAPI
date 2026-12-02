@@ -19,6 +19,20 @@ export interface VersionInfo {
   cached: boolean
   warning?: string
   build_type: string // "source" for manual builds, "release" for CI builds
+  update_mode?: 'managed' | 'container'
+  managed_update?: ManagedUpdateStatus
+}
+
+export interface ManagedUpdateStatus {
+  state: 'idle' | 'queued' | 'running' | 'succeeded' | 'failed'
+  phase: string
+  message: string
+  current_version?: string
+  latest_version?: string
+  has_update?: boolean
+  release_url?: string
+  updated_at?: string
+  operation_id?: string
 }
 
 /**
@@ -43,6 +57,7 @@ export async function checkUpdates(force = false): Promise<VersionInfo> {
 export interface UpdateResult {
   message: string
   need_restart: boolean
+  managed_update?: ManagedUpdateStatus
 }
 
 export interface RollbackVersionInfo {
