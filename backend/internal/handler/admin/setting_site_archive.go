@@ -22,13 +22,13 @@ func (h *SettingHandler) ImportSiteArchive(c *gin.Context) {
 		response.BadRequest(c, "请选择不超过 20 MB 的 ZIP 文件")
 		return
 	}
-	defer c.Request.MultipartForm.RemoveAll()
+	defer func() { _ = c.Request.MultipartForm.RemoveAll() }()
 	f, header, err := c.Request.FormFile("archive")
 	if err != nil {
 		response.BadRequest(c, "请选择 Notion 导出的 ZIP 文件")
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if !strings.HasSuffix(strings.ToLower(header.Filename), ".zip") {
 		response.BadRequest(c, "请选择 ZIP 文件")
 		return

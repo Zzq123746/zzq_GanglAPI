@@ -35,7 +35,7 @@ func (s *PaymentService) ConfirmManualPayment(ctx context.Context, orderID int64
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	order, err := tx.PaymentOrder.Get(ctx, orderID)
 	if err != nil {
 		return infraerrors.NotFound("NOT_FOUND", "order not found")

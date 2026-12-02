@@ -9,7 +9,9 @@ permissions:
 
 jobs:
   shell:
-    runs-on: macos-15
+    # These tests use a mocked container CLI and need BSD tools, not ARM hardware.
+    # Keep macOS coverage while avoiding the capacity-constrained ARM runner pool.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts

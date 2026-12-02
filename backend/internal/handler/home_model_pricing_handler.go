@@ -76,11 +76,7 @@ func (h *ModelPlazaHandler) GetHomePricing(c *gin.Context) {
 	for _, group := range groups {
 		models := make([]homePricingModel, 0, len(group.Models))
 		for _, model := range group.Models {
-			models = append(models, homePricingModel{
-				Name: model.Name, Platform: model.Platform, Pricing: model.Pricing,
-				OfficialPricing:  model.OfficialPricing,
-				LongContextBasis: model.LongContextBasis, TimePricing: model.TimePricing,
-			})
+			models = append(models, homePricingModel(model))
 		}
 		result = append(result, homePricingGroup{
 			ID: group.ID, Name: group.Name, Platform: group.Platform,

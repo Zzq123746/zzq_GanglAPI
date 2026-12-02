@@ -99,7 +99,8 @@ def main():
     for name in ("agent.py", "install.py"):
         shutil.copy2(Path(__file__).with_name(name), install_dir / name)
     atomic_json(override, {"services": {service: {
-        "image": app["Config"]["Image"],
+        # Keep the exact running image while adding the bridge, even if its tag moved.
+        "image": app["Image"],
         "environment": {"GANGL_UPDATER_DIR": "/run/gangl-updater"},
         "volumes": [{"type": "bind", "source": str(bridge), "target": "/run/gangl-updater"}],
     }}})

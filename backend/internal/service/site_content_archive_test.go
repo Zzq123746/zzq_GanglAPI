@@ -59,7 +59,7 @@ func TestSiteArchiveImportKeepsImagesAndDocuments(t *testing.T) {
 	id := strings.TrimPrefix(result.Images["API%20Guide/picture%201.png"], "/api/v1/settings/site-content/images/")
 	f, mime, err := OpenSiteContentImage(id)
 	require.NoError(t, err)
-	defer f.Close()
+	t.Cleanup(func() { require.NoError(t, f.Close()) })
 	require.Equal(t, "image/png", mime)
 	saved, err := io.ReadAll(f)
 	require.NoError(t, err)

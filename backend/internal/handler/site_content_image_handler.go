@@ -15,7 +15,7 @@ func (h *SettingHandler) GetSiteContentImage(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		c.Status(http.StatusNotFound)

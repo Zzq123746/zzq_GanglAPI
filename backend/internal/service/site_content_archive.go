@@ -204,7 +204,7 @@ func readSiteArchiveFile(file *zip.File, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, siteArchiveError("无法读取压缩文件")
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil || int64(len(data)) > limit {
 		return nil, siteArchiveError("文件损坏或解压后超过大小限制")
@@ -253,7 +253,7 @@ func writeSiteImage(dir, id string, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("create site content image: %w", err)
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, writeErr := tmp.Write(data)
 	closeErr := tmp.Close()
 	if writeErr != nil {
@@ -275,7 +275,7 @@ func OpenSiteContentImage(id string) (*os.File, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	f, err := root.Open(id)
 	if err != nil {
 		return nil, "", err
