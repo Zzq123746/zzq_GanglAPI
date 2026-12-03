@@ -588,6 +588,13 @@ func TestParseLegacyPaymentOrderID(t *testing.T) {
 
 	_, ok = parseLegacyPaymentOrderID("sub2_42", errors.New("db down"))
 	assert.False(t, ok)
+
+	// Current branded IDs must match stored out_trade_no values; never treat
+	// their suffix as a database ID when the external order lookup misses.
+	for _, orderNo := range []string{"ganglapi_42", "ganglapi_20261203aB3kX9mQ"} {
+		_, ok = parseLegacyPaymentOrderID(orderNo, &dbent.NotFoundError{})
+		assert.False(t, ok, orderNo)
+	}
 }
 
 func TestIsValidProviderAmount(t *testing.T) {

@@ -29,7 +29,11 @@ import (
 // misconfigured to point at us, or when our orders table has been wiped).
 var ErrOrderNotFound = errors.New("payment order not found")
 
-const paymentFulfillmentLeaseDuration = 5 * time.Minute
+const (
+	paymentFulfillmentLeaseDuration = 5 * time.Minute
+	// Historical DB-ID callbacks keep their original prefix after rebranding.
+	legacyPaymentOrderIDPrefix = "sub2_"
+)
 
 type paymentFulfillmentLease struct {
 	version time.Time
@@ -89,10 +93,10 @@ func parseLegacyPaymentOrderID(orderID string, lookupErr error) (int64, bool) {
 		return 0, false
 	}
 	orderID = strings.TrimSpace(orderID)
-	if !strings.HasPrefix(orderID, orderIDPrefix) {
+	if !strings.HasPrefix(orderID, legacyPaymentOrderIDPrefix) {
 		return 0, false
 	}
-	trimmed := strings.TrimPrefix(orderID, orderIDPrefix)
+	trimmed := strings.TrimPrefix(orderID, legacyPaymentOrderIDPrefix)
 	if trimmed == "" || trimmed == orderID {
 		return 0, false
 	}
