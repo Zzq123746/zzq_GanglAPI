@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"context"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -14,8 +18,18 @@ import (
 
 // ChannelMonitorUserHandler 渠道监控用户只读 handler。
 type ChannelMonitorUserHandler struct {
-	monitorService *service.ChannelMonitorService
-	settingService *service.SettingService
+	monitorService  channelMonitorUserReader
+	settingService  *service.SettingService
+	groupAuthorizer channelMonitorSubscriptionAuthorizer
+}
+
+type channelMonitorUserReader interface {
+	ListUserView(context.Context) ([]*service.UserMonitorView, error)
+	GetUserDetail(context.Context, int64) (*service.UserMonitorDetail, error)
+}
+
+type channelMonitorSubscriptionAuthorizer interface {
+	GetSubscribedMonitorGroups(context.Context, int64) ([]service.Group, error)
 }
 
 // NewChannelMonitorUserHandler 创建 handler。
@@ -23,10 +37,12 @@ type ChannelMonitorUserHandler struct {
 func NewChannelMonitorUserHandler(
 	monitorService *service.ChannelMonitorService,
 	settingService *service.SettingService,
+	apiKeyService *service.APIKeyService,
 ) *ChannelMonitorUserHandler {
 	return &ChannelMonitorUserHandler{
-		monitorService: monitorService,
-		settingService: settingService,
+		monitorService:  monitorService,
+		settingService:  settingService,
+		groupAuthorizer: apiKeyService,
 	}
 }
 
@@ -158,7 +174,16 @@ func userMonitorDetailToResponse(d *service.UserMonitorDetail) *channelMonitorUs
 
 // List GET /api/v1/channel-monitors
 func (h *ChannelMonitorUserHandler) List(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	if !h.featureEnabled(c) {
+		response.Success(c, gin.H{"items": []channelMonitorUserListItem{}})
+		return
+	}
+	groups, unrestricted, ok := h.viewerGroups(c)
+	if !ok {
+		return
+	}
+	if !unrestricted && len(groups) == 0 {
 		response.Success(c, gin.H{"items": []channelMonitorUserListItem{}})
 		return
 	}
@@ -170,13 +195,16 @@ func (h *ChannelMonitorUserHandler) List(c *gin.Context) {
 	includeQuota := h.quotaVisible(c)
 	items := make([]channelMonitorUserListItem, 0, len(views))
 	for _, v := range views {
-		items = append(items, userMonitorViewToItem(v, includeQuota))
+		if v != nil && (unrestricted || monitorGroupAllowed(groups, v.GroupName, v.Provider)) {
+			items = append(items, userMonitorViewToItem(v, includeQuota))
+		}
 	}
 	response.Success(c, gin.H{"items": items})
 }
 
 // GetStatus GET /api/v1/channel-monitors/:id/status
 func (h *ChannelMonitorUserHandler) GetStatus(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	if !h.featureEnabled(c) {
 		response.ErrorFrom(c, service.ErrChannelMonitorNotFound)
 		return
@@ -186,10 +214,58 @@ func (h *ChannelMonitorUserHandler) GetStatus(c *gin.Context) {
 	if !ok {
 		return
 	}
+	groups, unrestricted, ok := h.viewerGroups(c)
+	if !ok {
+		return
+	}
+	if !unrestricted && len(groups) == 0 {
+		response.ErrorFrom(c, service.ErrChannelMonitorNotFound)
+		return
+	}
 	detail, err := h.monitorService.GetUserDetail(c.Request.Context(), id)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if detail == nil || (!unrestricted && !monitorGroupAllowed(groups, detail.GroupName, detail.Provider)) {
+		response.ErrorFrom(c, service.ErrChannelMonitorNotFound)
+		return
+	}
 	response.Success(c, userMonitorDetailToResponse(detail))
+}
+
+func (h *ChannelMonitorUserHandler) viewerGroups(c *gin.Context) ([]service.Group, bool, bool) {
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "user not found in context")
+		return nil, false, false
+	}
+	if channelMonitorV2IsAdmin(c) {
+		return nil, true, true
+	}
+	if h.groupAuthorizer == nil {
+		response.Error(c, http.StatusInternalServerError, "channel monitor subscription authorization unavailable")
+		return nil, false, false
+	}
+	groups, err := h.groupAuthorizer.GetSubscribedMonitorGroups(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return nil, false, false
+	}
+	return groups, false, true
+}
+
+// V1 monitors store the canonical group name (unique among live groups).
+// Blank/unmatched labels never grant access; model names alone are not enough.
+func monitorGroupAllowed(groups []service.Group, name, provider string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, group := range groups {
+		if group.Name == name && (group.Platform == provider || group.Platform == service.PlatformComposite) {
+			return true
+		}
+	}
+	return false
 }

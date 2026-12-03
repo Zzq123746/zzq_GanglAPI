@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,7 +19,7 @@ type channelMonitorV2GroupAuthorizerStub struct {
 	calls  []int64
 }
 
-func (s *channelMonitorV2GroupAuthorizerStub) GetAvailableGroups(_ context.Context, userID int64) ([]service.Group, error) {
+func (s *channelMonitorV2GroupAuthorizerStub) GetSubscribedMonitorGroups(_ context.Context, userID int64) ([]service.Group, error) {
 	s.calls = append(s.calls, userID)
 	return s.groups, s.err
 }
@@ -47,7 +48,7 @@ func TestChannelMonitorV2MatrixHandlerRejectsInvalidGroupBy(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
-func TestChannelMonitorV2ScopeFilterUsesAvailableGroupsForOrdinaryUser(t *testing.T) {
+func TestChannelMonitorV2ScopeFilterUsesSubscribedGroupsForOrdinaryUser(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodGet, "/channel-monitor-v2/snapshot", nil)
@@ -80,8 +81,26 @@ func TestChannelMonitorV2ScopeFilterLeavesAdminUnrestricted(t *testing.T) {
 	h := &ChannelMonitorV2Handler{apiKeyService: authorizer}
 	filter := service.ChannelMonitorV2Filter{GroupIDs: []int64{9}}
 
-	require.True(t, h.scopeFilter(nil, &filter, true))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	require.True(t, h.scopeFilter(c, &filter, true))
 	require.False(t, filter.RestrictGroups)
 	require.Nil(t, filter.AllowedGroupIDs)
 	require.Empty(t, authorizer.calls)
+}
+
+func TestChannelMonitorV2UserEndpointKeepsAdminScopeAndFailsClosedForUsers(t *testing.T) {
+	permissions := &channelMonitorV2GroupAuthorizerStub{err: errors.New("unavailable")}
+	h := &ChannelMonitorV2Handler{apiKeyService: permissions}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/channel-monitor-v2/matrix", nil)
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+	c.Set(string(middleware.ContextKeyUserRole), service.RoleAdmin)
+	filter := service.ChannelMonitorV2Filter{}
+	require.True(t, h.scopeFilter(c, &filter, false))
+	require.False(t, filter.RestrictGroups)
+	require.Empty(t, permissions.calls)
+	c.Set(string(middleware.ContextKeyUserRole), service.RoleUser)
+	require.False(t, h.scopeFilter(c, &filter, false))
+	require.Equal(t, http.StatusInternalServerError, w.Code)
 }

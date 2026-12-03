@@ -56,6 +56,11 @@ function mountCard(item: UserMonitorView) {
 }
 
 describe('MonitorCard quota snapshot visibility', () => {
+  it('does not display the internal group badge', () => {
+    const wrapper = mountCard(makeItem({ group_name: 'free_trial', primary_model: 'gpt-6-astra' }))
+    expect(wrapper.text()).not.toContain('free_trial')
+    expect(wrapper.text()).toContain('gpt-6-astra')
+  })
   it('hides the quota block when the system switch is off even if data exists', () => {
     isQuotaVisible.mockReturnValue(false)
     const wrapper = mountCard(

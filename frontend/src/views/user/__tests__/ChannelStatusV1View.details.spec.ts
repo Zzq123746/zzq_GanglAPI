@@ -40,6 +40,35 @@ function mountView() {
 }
 
 describe('channel monitor automatic detail refresh', () => {
+  it('removes cached details and closes the dialog when a subscription no longer grants access', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('.fifteen').trigger('click')
+    await flushPromises()
+    wrapper.findComponent({ name: 'MonitorCardGrid' }).vm.$emit('cardClick', { id: 1, name: 'Monitor' })
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'MonitorDetailDialog' }).props('show')).toBe(true)
+    mocks.list.mockResolvedValue({ items: [] })
+    await wrapper.get('.refresh').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'MonitorCardGrid' }).props('detailCache')).toEqual({})
+    expect(wrapper.findComponent({ name: 'MonitorDetailDialog' }).props('show')).toBe(false)
+    expect(wrapper.find('output').exists()).toBe(false)
+  })
+
+  it('discards a slow detail response after its monitor has been removed', async () => {
+    let finish!: (value: ReturnType<typeof detail>) => void
+    mocks.status.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('.fifteen').trigger('click')
+    mocks.list.mockResolvedValue({ items: [] })
+    await wrapper.get('.refresh').trigger('click')
+    await flushPromises()
+    finish(detail(99))
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'MonitorCardGrid' }).props('detailCache')).toEqual({})
+  })
   it.each(['fifteen', 'thirty'])('refreshes the cached %s-day availability on timer ticks', async (tab) => {
     const wrapper = mountView()
     await flushPromises()

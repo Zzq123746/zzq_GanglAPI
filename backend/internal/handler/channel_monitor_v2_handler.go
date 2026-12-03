@@ -19,7 +19,7 @@ type ChannelMonitorV2Handler struct {
 }
 
 type channelMonitorV2GroupAuthorizer interface {
-	GetAvailableGroups(ctx context.Context, userID int64) ([]service.Group, error)
+	GetSubscribedMonitorGroups(ctx context.Context, userID int64) ([]service.Group, error)
 }
 
 func NewChannelMonitorV2Handler(svc *service.ChannelMonitorV2Service, apiKeyService *service.APIKeyService) *ChannelMonitorV2Handler {
@@ -191,7 +191,8 @@ func (h *ChannelMonitorV2Handler) users(c *gin.Context, admin bool) {
 }
 
 func (h *ChannelMonitorV2Handler) scopeFilter(c *gin.Context, filter *service.ChannelMonitorV2Filter, admin bool) bool {
-	if admin {
+	c.Header("Cache-Control", "private, no-store")
+	if admin || channelMonitorV2IsAdmin(c) {
 		return true
 	}
 	if h.apiKeyService == nil {
@@ -203,7 +204,7 @@ func (h *ChannelMonitorV2Handler) scopeFilter(c *gin.Context, filter *service.Ch
 		response.Unauthorized(c, "user not found in context")
 		return false
 	}
-	groups, err := h.apiKeyService.GetAvailableGroups(c.Request.Context(), subject.UserID)
+	groups, err := h.apiKeyService.GetSubscribedMonitorGroups(c.Request.Context(), subject.UserID)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return false

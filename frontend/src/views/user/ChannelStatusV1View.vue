@@ -96,6 +96,11 @@ async function reload(silent = false) {
     const res = await listChannelMonitorViews({ signal: ctrl.signal })
     if (ctrl.signal.aborted || abortController !== ctrl) return
     items.value = res.items || []
+    const visibleIDs = new Set(items.value.map(item => item.id))
+    for (const id of Object.keys(detailCache)) {
+      if (!visibleIDs.has(Number(id))) delete detailCache[Number(id)]
+    }
+    if (detailTarget.value && !visibleIDs.has(detailTarget.value.id)) closeDetail()
   } catch (err: unknown) {
     const e = err as { name?: string; code?: string }
     if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
@@ -121,7 +126,8 @@ async function refresh(silent = false) {
 async function loadDetail(id: number, force = false) {
   if (!force && detailCache[id]) return
   try {
-    detailCache[id] = await fetchChannelMonitorDetail(id)
+    const detail = await fetchChannelMonitorDetail(id)
+    if (items.value.some(item => item.id === id)) detailCache[id] = detail
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t('channelStatus.detailLoadError')))
   }
