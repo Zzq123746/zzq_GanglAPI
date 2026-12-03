@@ -263,7 +263,8 @@ func monitorGroupAllowed(groups []service.Group, name, provider string) bool {
 		return false
 	}
 	for _, group := range groups {
-		if group.Name == name && (group.Platform == provider || group.Platform == service.PlatformComposite) {
+		if strings.EqualFold(strings.TrimSpace(group.Name), name) &&
+			(strings.EqualFold(strings.TrimSpace(group.Platform), strings.TrimSpace(provider)) || strings.EqualFold(strings.TrimSpace(group.Platform), service.PlatformComposite)) {
 			return true
 		}
 	}

@@ -54,7 +54,7 @@ func TestChannelMonitorUserListScopesToSubscriptionsAndAdminSeesAll(t *testing.T
 		{ID: 5, Name: "mixed monitor", GroupName: "mixed", Provider: "gemini"},
 	}}
 	permissions := &channelMonitorV2GroupAuthorizerStub{groups: []service.Group{
-		{ID: 10, Name: "paid", Platform: service.PlatformOpenAI},
+		{ID: 10, Name: " paid ", Platform: "OpenAI"},
 		{ID: 11, Name: "mixed", Platform: service.PlatformComposite},
 	}}
 	h := &ChannelMonitorUserHandler{monitorService: reader, groupAuthorizer: permissions}
@@ -77,6 +77,11 @@ func TestChannelMonitorUserListScopesToSubscriptionsAndAdminSeesAll(t *testing.T
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	require.Len(t, body.Data.Items, 5)
 	require.Equal(t, []int64{42}, permissions.calls)
+}
+
+func TestMonitorGroupAllowedNormalizesNameAndPlatform(t *testing.T) {
+	require.True(t, monitorGroupAllowed([]service.Group{{Name: " openai_subscribe_50 ", Platform: "OpenAI"}}, "openai_subscribe_50", "openai"))
+	require.False(t, monitorGroupAllowed([]service.Group{{Name: "openai_subscribe_50", Platform: "anthropic"}}, "openai_subscribe_50", "openai"))
 }
 
 func TestChannelMonitorUserDetailRejectsOtherGroupsAndRevokedSubscriptions(t *testing.T) {
