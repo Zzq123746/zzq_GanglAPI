@@ -118,7 +118,7 @@ import { homeModelContextRange } from '@/utils/homeModelPricing'
 import { buildHomeModelCards, type HomeCardFamily } from '@/utils/homeModelCards'
 import { useLiveModelCatalog } from '@/composables/useLiveModelCatalog'
 import { useAppStore } from '@/stores/app'
-import { list as getMonitorProbes, type UserMonitorView } from '@/api/channelMonitor'
+import { list as getMonitorProbes, listPublicHomepage, type UserMonitorView } from '@/api/channelMonitor'
 import { getMatrix, type MonitorMatrixResponse } from '@/api/channelMonitorV2'
 import { homeModelMonitoring, homeModelMonitoringEmptyKey } from '@/utils/homeModelMonitoring'
 import ModelHealthStrip from './ModelHealthStrip.vue'
@@ -175,7 +175,27 @@ const { data: homePricing, loading: catalogLoading, failed: catalogFailed } = us
   () => props.enabled,
   () => catalogInView.value,
 )
-const pricedCatalog = computed(() => buildHomeModelCards(homePricing.value ?? { groups: [] }))
+const monitorSettings = computed(() => appStore.cachedPublicSettings)
+const { data: publicMonitoring, loading: publicMonitorLoading } = useLiveModelCatalog(
+  signal => listPublicHomepage({ signal }),
+  () => [monitorSettings.value?.channel_monitor_mode],
+  () => (props.enabled || props.loginRequired === true) && monitorSettings.value?.channel_monitor_enabled === true
+    && monitorSettings.value.channel_monitor_mode !== 'v2',
+  () => catalogInView.value,
+  30_000,
+)
+const pricedCatalog = computed(() => {
+  const priced = buildHomeModelCards(homePricing.value ?? { groups: [] })
+  // Public health remains visible when prices require login. These cards expose
+  // only models the administrator explicitly published, with no price payload.
+  const groups: HomePricingGroup[] = (props.enabled || props.loginRequired) ? (publicMonitoring.value?.items || []).map(item => ({
+    id: 0, name: '', platform: item.provider, rate_multiplier: 1, peak_rate_enabled: false,
+    image_rate_independent: false, image_rate_multiplier: 1, video_rate_independent: false, video_rate_multiplier: 1,
+    models: [{ name: item.primary_model, platform: item.provider, pricing: null }],
+  })) : []
+  const keys = new Set(priced.map(card => card.key))
+  return [...priced, ...buildHomeModelCards({ groups }).filter(card => !keys.has(card.key))]
+})
 const catalogIds = computed(() => [...new Set(pricedCatalog.value.map(card => card.id))].sort())
 const families = computed<HomeCardFamily[]>(() => pricedCatalog.value.some(card => card.family === 'other')
   ? [...homeModelFamilies, 'other'] : [...homeModelFamilies])
@@ -195,7 +215,6 @@ watch(pricedCatalog, (next, previous) => {
   if (openTier.value && !next.some(card => card.key === openTier.value?.model)) openTier.value = null
 })
 
-const monitorSettings = computed(() => appStore.cachedPublicSettings)
 const { data: monitoring, loading: monitorLoading, failed: monitorFailed } = useLiveModelCatalog<{
   matrix: MonitorMatrixResponse | null; probes: UserMonitorView[]
 }>(
@@ -213,9 +232,12 @@ const { data: monitoring, loading: monitorLoading, failed: monitorFailed } = use
   30_000,
 )
 function monitoringFor(model: string, group: HomePricingGroup | null, platform: string) {
-  return homeModelMonitoring(model, group, monitoring.value?.matrix || null, monitoring.value?.probes || [], monitorSettings.value?.channel_monitor_hide_throughput !== false, platform)
+  return homeModelMonitoring(model, group, null, publicMonitoring.value?.items || [], true, platform)
+    || homeModelMonitoring(model, group, monitoring.value?.matrix || null, monitoring.value?.probes || [], monitorSettings.value?.channel_monitor_hide_throughput !== false, platform)
 }
 function monitorEmptyKeyFor(model: string, group: HomePricingGroup | null, platform: string) {
+  if (publicMonitorLoading.value && !props.viewerId) return 'homeModels.loadingMonitor'
+  if (publicMonitoring.value?.items.some(item => item.primary_model === model && item.provider === platform)) return 'homeModels.monitorAwaitingCheck'
   if (!props.viewerId) return 'homeModels.monitorLogin'
   if (!monitorSettings.value?.channel_monitor_enabled) return 'homeModels.monitorDisabled'
   if (monitorLoading.value) return 'homeModels.loadingMonitor'

@@ -195,6 +195,34 @@ func (_u *ChannelMonitorUpdate) ClearGroupName() *ChannelMonitorUpdate {
 	return _u
 }
 
+// SetShareWithSubscriptionGroups sets the "share_with_subscription_groups" field.
+func (_u *ChannelMonitorUpdate) SetShareWithSubscriptionGroups(v bool) *ChannelMonitorUpdate {
+	_u.mutation.SetShareWithSubscriptionGroups(v)
+	return _u
+}
+
+// SetNillableShareWithSubscriptionGroups sets the "share_with_subscription_groups" field if the given value is not nil.
+func (_u *ChannelMonitorUpdate) SetNillableShareWithSubscriptionGroups(v *bool) *ChannelMonitorUpdate {
+	if v != nil {
+		_u.SetShareWithSubscriptionGroups(*v)
+	}
+	return _u
+}
+
+// SetPublicOnHomepage sets the "public_on_homepage" field.
+func (_u *ChannelMonitorUpdate) SetPublicOnHomepage(v bool) *ChannelMonitorUpdate {
+	_u.mutation.SetPublicOnHomepage(v)
+	return _u
+}
+
+// SetNillablePublicOnHomepage sets the "public_on_homepage" field if the given value is not nil.
+func (_u *ChannelMonitorUpdate) SetNillablePublicOnHomepage(v *bool) *ChannelMonitorUpdate {
+	if v != nil {
+		_u.SetPublicOnHomepage(*v)
+	}
+	return _u
+}
+
 // SetEnabled sets the "enabled" field.
 func (_u *ChannelMonitorUpdate) SetEnabled(v bool) *ChannelMonitorUpdate {
 	_u.mutation.SetEnabled(v)
@@ -601,6 +629,12 @@ func (_u *ChannelMonitorUpdate) sqlSave(ctx context.Context) (_node int, err err
 	if _u.mutation.GroupNameCleared() {
 		_spec.ClearField(channelmonitor.FieldGroupName, field.TypeString)
 	}
+	if value, ok := _u.mutation.ShareWithSubscriptionGroups(); ok {
+		_spec.SetField(channelmonitor.FieldShareWithSubscriptionGroups, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.PublicOnHomepage(); ok {
+		_spec.SetField(channelmonitor.FieldPublicOnHomepage, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(channelmonitor.FieldEnabled, field.TypeBool, value)
 	}
@@ -939,6 +973,34 @@ func (_u *ChannelMonitorUpdateOne) SetNillableGroupName(v *string) *ChannelMonit
 // ClearGroupName clears the value of the "group_name" field.
 func (_u *ChannelMonitorUpdateOne) ClearGroupName() *ChannelMonitorUpdateOne {
 	_u.mutation.ClearGroupName()
+	return _u
+}
+
+// SetShareWithSubscriptionGroups sets the "share_with_subscription_groups" field.
+func (_u *ChannelMonitorUpdateOne) SetShareWithSubscriptionGroups(v bool) *ChannelMonitorUpdateOne {
+	_u.mutation.SetShareWithSubscriptionGroups(v)
+	return _u
+}
+
+// SetNillableShareWithSubscriptionGroups sets the "share_with_subscription_groups" field if the given value is not nil.
+func (_u *ChannelMonitorUpdateOne) SetNillableShareWithSubscriptionGroups(v *bool) *ChannelMonitorUpdateOne {
+	if v != nil {
+		_u.SetShareWithSubscriptionGroups(*v)
+	}
+	return _u
+}
+
+// SetPublicOnHomepage sets the "public_on_homepage" field.
+func (_u *ChannelMonitorUpdateOne) SetPublicOnHomepage(v bool) *ChannelMonitorUpdateOne {
+	_u.mutation.SetPublicOnHomepage(v)
+	return _u
+}
+
+// SetNillablePublicOnHomepage sets the "public_on_homepage" field if the given value is not nil.
+func (_u *ChannelMonitorUpdateOne) SetNillablePublicOnHomepage(v *bool) *ChannelMonitorUpdateOne {
+	if v != nil {
+		_u.SetPublicOnHomepage(*v)
+	}
 	return _u
 }
 
@@ -1377,6 +1439,12 @@ func (_u *ChannelMonitorUpdateOne) sqlSave(ctx context.Context) (_node *ChannelM
 	}
 	if _u.mutation.GroupNameCleared() {
 		_spec.ClearField(channelmonitor.FieldGroupName, field.TypeString)
+	}
+	if value, ok := _u.mutation.ShareWithSubscriptionGroups(); ok {
+		_spec.SetField(channelmonitor.FieldShareWithSubscriptionGroups, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.PublicOnHomepage(); ok {
+		_spec.SetField(channelmonitor.FieldPublicOnHomepage, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(channelmonitor.FieldEnabled, field.TypeBool, value)

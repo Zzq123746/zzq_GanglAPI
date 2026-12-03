@@ -164,24 +164,26 @@ func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCrea
 		return nil, fmt.Errorf("encrypt api key: %w", err)
 	}
 	m := &ChannelMonitor{
-		Name:             strings.TrimSpace(p.Name),
-		Provider:         p.Provider,
-		APIMode:          defaultAPIMode(p.APIMode),
-		Endpoint:         normalizeEndpoint(p.Endpoint),
-		APIKey:           encrypted, // 注意：传入 repository 时该字段为密文
-		PrimaryModel:     normalizeMonitorPrimaryModel(p.Provider, checkMode, p.PrimaryModel),
-		ExtraModels:      normalizeModels(p.ExtraModels),
-		GroupName:        strings.TrimSpace(p.GroupName),
-		Enabled:          p.Enabled,
-		IntervalSeconds:  p.IntervalSeconds,
-		JitterSeconds:    p.JitterSeconds,
-		CreatedBy:        p.CreatedBy,
-		TemplateID:       p.TemplateID,
-		ExtraHeaders:     emptyHeadersIfNil(p.ExtraHeaders),
-		BodyOverrideMode: defaultBodyMode(p.BodyOverrideMode),
-		BodyOverride:     p.BodyOverride,
-		CheckMode:        checkMode,
-		AccountID:        cloneInt64Pointer(p.AccountID),
+		Name:                        strings.TrimSpace(p.Name),
+		Provider:                    p.Provider,
+		APIMode:                     defaultAPIMode(p.APIMode),
+		Endpoint:                    normalizeEndpoint(p.Endpoint),
+		APIKey:                      encrypted, // 注意：传入 repository 时该字段为密文
+		PrimaryModel:                normalizeMonitorPrimaryModel(p.Provider, checkMode, p.PrimaryModel),
+		ExtraModels:                 normalizeModels(p.ExtraModels),
+		GroupName:                   strings.TrimSpace(p.GroupName),
+		PublicOnHomepage:            p.PublicOnHomepage,
+		ShareWithSubscriptionGroups: p.ShareWithSubscriptionGroups,
+		Enabled:                     p.Enabled,
+		IntervalSeconds:             p.IntervalSeconds,
+		JitterSeconds:               p.JitterSeconds,
+		CreatedBy:                   p.CreatedBy,
+		TemplateID:                  p.TemplateID,
+		ExtraHeaders:                emptyHeadersIfNil(p.ExtraHeaders),
+		BodyOverrideMode:            defaultBodyMode(p.BodyOverrideMode),
+		BodyOverride:                p.BodyOverride,
+		CheckMode:                   checkMode,
+		AccountID:                   cloneInt64Pointer(p.AccountID),
 	}
 	if err := s.repo.Create(ctx, m); err != nil {
 		return nil, fmt.Errorf("create channel monitor: %w", err)
@@ -231,25 +233,27 @@ func (s *ChannelMonitorService) Duplicate(
 	}
 
 	duplicate := &ChannelMonitor{
-		Name:                 duplicateChannelMonitorName(source.Name),
-		Provider:             source.Provider,
-		APIMode:              source.APIMode,
-		Endpoint:             source.Endpoint,
-		APIKey:               encryptedAPIKey,
-		PrimaryModel:         source.PrimaryModel,
-		ExtraModels:          append([]string{}, source.ExtraModels...),
-		GroupName:            source.GroupName,
-		Enabled:              false,
-		IntervalSeconds:      source.IntervalSeconds,
-		JitterSeconds:        source.JitterSeconds,
-		CreatedBy:            createdBy,
-		TemplateID:           cloneInt64Pointer(source.TemplateID),
-		ExtraHeaders:         cloneChannelMonitorHeaders(source.ExtraHeaders),
-		BodyOverrideMode:     source.BodyOverrideMode,
-		BodyOverride:         bodyOverride,
-		CheckMode:            defaultCheckMode(source.CheckMode),
-		AccountID:            cloneInt64Pointer(source.AccountID),
-		DuplicateOperationID: operationID,
+		Name:                        duplicateChannelMonitorName(source.Name),
+		Provider:                    source.Provider,
+		APIMode:                     source.APIMode,
+		Endpoint:                    source.Endpoint,
+		APIKey:                      encryptedAPIKey,
+		PrimaryModel:                source.PrimaryModel,
+		ExtraModels:                 append([]string{}, source.ExtraModels...),
+		GroupName:                   source.GroupName,
+		PublicOnHomepage:            source.PublicOnHomepage,
+		ShareWithSubscriptionGroups: source.ShareWithSubscriptionGroups,
+		Enabled:                     false,
+		IntervalSeconds:             source.IntervalSeconds,
+		JitterSeconds:               source.JitterSeconds,
+		CreatedBy:                   createdBy,
+		TemplateID:                  cloneInt64Pointer(source.TemplateID),
+		ExtraHeaders:                cloneChannelMonitorHeaders(source.ExtraHeaders),
+		BodyOverrideMode:            source.BodyOverrideMode,
+		BodyOverride:                bodyOverride,
+		CheckMode:                   defaultCheckMode(source.CheckMode),
+		AccountID:                   cloneInt64Pointer(source.AccountID),
+		DuplicateOperationID:        operationID,
 	}
 	if err := s.repo.Create(ctx, duplicate); err != nil {
 		return nil, fmt.Errorf("duplicate channel monitor: %w", err)
@@ -942,6 +946,12 @@ func applyMonitorUpdate(existing *ChannelMonitor, p ChannelMonitorUpdateParams) 
 	}
 	if p.GroupName != nil {
 		existing.GroupName = strings.TrimSpace(*p.GroupName)
+	}
+	if p.PublicOnHomepage != nil {
+		existing.PublicOnHomepage = *p.PublicOnHomepage
+	}
+	if p.ShareWithSubscriptionGroups != nil {
+		existing.ShareWithSubscriptionGroups = *p.ShareWithSubscriptionGroups
 	}
 	if p.Enabled != nil {
 		existing.Enabled = *p.Enabled

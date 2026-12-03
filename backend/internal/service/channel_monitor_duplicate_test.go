@@ -112,25 +112,27 @@ func TestDuplicateChannelMonitorCopiesConfigurationAndResetsRuntimeState(t *test
 	lastCheckedAt := time.Date(2026, time.July, 15, 7, 0, 0, 0, time.UTC)
 	templateID := int64(9)
 	source := &ChannelMonitor{
-		ID:               42,
-		Name:             "primary",
-		Provider:         MonitorProviderOpenAI,
-		APIMode:          MonitorAPIModeResponses,
-		Endpoint:         "https://api.example.com",
-		APIKey:           "OLD:top-secret",
-		PrimaryModel:     "gpt-5.4-mini",
-		ExtraModels:      []string{"gpt-5.4", "gpt-5.3"},
-		GroupName:        "production",
-		Enabled:          true,
-		IntervalSeconds:  90,
-		JitterSeconds:    15,
-		LastCheckedAt:    &lastCheckedAt,
-		CreatedBy:        4,
-		CreatedAt:        lastCheckedAt.Add(-time.Hour),
-		UpdatedAt:        lastCheckedAt,
-		TemplateID:       &templateID,
-		ExtraHeaders:     map[string]string{"User-Agent": "Codex"},
-		BodyOverrideMode: MonitorBodyOverrideModeMerge,
+		ID:                          42,
+		Name:                        "primary",
+		Provider:                    MonitorProviderOpenAI,
+		APIMode:                     MonitorAPIModeResponses,
+		Endpoint:                    "https://api.example.com",
+		APIKey:                      "OLD:top-secret",
+		PrimaryModel:                "gpt-5.4-mini",
+		ExtraModels:                 []string{"gpt-5.4", "gpt-5.3"},
+		GroupName:                   "production",
+		ShareWithSubscriptionGroups: true,
+		PublicOnHomepage:            true,
+		Enabled:                     true,
+		IntervalSeconds:             90,
+		JitterSeconds:               15,
+		LastCheckedAt:               &lastCheckedAt,
+		CreatedBy:                   4,
+		CreatedAt:                   lastCheckedAt.Add(-time.Hour),
+		UpdatedAt:                   lastCheckedAt,
+		TemplateID:                  &templateID,
+		ExtraHeaders:                map[string]string{"User-Agent": "Codex"},
+		BodyOverrideMode:            MonitorBodyOverrideModeMerge,
 		BodyOverride: map[string]any{
 			"metadata": map[string]any{"source": "original"},
 		},
@@ -153,6 +155,8 @@ func TestDuplicateChannelMonitorCopiesConfigurationAndResetsRuntimeState(t *test
 	require.Equal(t, source.PrimaryModel, duplicate.PrimaryModel)
 	require.Equal(t, source.ExtraModels, duplicate.ExtraModels)
 	require.Equal(t, source.GroupName, duplicate.GroupName)
+	require.True(t, duplicate.ShareWithSubscriptionGroups)
+	require.True(t, duplicate.PublicOnHomepage)
 	require.Equal(t, source.IntervalSeconds, duplicate.IntervalSeconds)
 	require.Equal(t, source.JitterSeconds, duplicate.JitterSeconds)
 	require.Equal(t, source.TemplateID, duplicate.TemplateID)

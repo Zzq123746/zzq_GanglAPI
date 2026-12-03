@@ -39,6 +39,10 @@ const (
 	FieldExtraModels = "extra_models"
 	// FieldGroupName holds the string denoting the group_name field in the database.
 	FieldGroupName = "group_name"
+	// FieldShareWithSubscriptionGroups holds the string denoting the share_with_subscription_groups field in the database.
+	FieldShareWithSubscriptionGroups = "share_with_subscription_groups"
+	// FieldPublicOnHomepage holds the string denoting the public_on_homepage field in the database.
+	FieldPublicOnHomepage = "public_on_homepage"
 	// FieldEnabled holds the string denoting the enabled field in the database.
 	FieldEnabled = "enabled"
 	// FieldIntervalSeconds holds the string denoting the interval_seconds field in the database.
@@ -103,6 +107,8 @@ var Columns = []string{
 	FieldPrimaryModel,
 	FieldExtraModels,
 	FieldGroupName,
+	FieldShareWithSubscriptionGroups,
+	FieldPublicOnHomepage,
 	FieldEnabled,
 	FieldIntervalSeconds,
 	FieldJitterSeconds,
@@ -153,6 +159,10 @@ var (
 	DefaultGroupName string
 	// GroupNameValidator is a validator for the "group_name" field. It is called by the builders before save.
 	GroupNameValidator func(string) error
+	// DefaultShareWithSubscriptionGroups holds the default value on creation for the "share_with_subscription_groups" field.
+	DefaultShareWithSubscriptionGroups bool
+	// DefaultPublicOnHomepage holds the default value on creation for the "public_on_homepage" field.
+	DefaultPublicOnHomepage bool
 	// DefaultEnabled holds the default value on creation for the "enabled" field.
 	DefaultEnabled bool
 	// IntervalSecondsValidator is a validator for the "interval_seconds" field. It is called by the builders before save.
@@ -261,6 +271,16 @@ func ByPrimaryModel(opts ...sql.OrderTermOption) OrderOption {
 // ByGroupName orders the results by the group_name field.
 func ByGroupName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGroupName, opts...).ToFunc()
+}
+
+// ByShareWithSubscriptionGroups orders the results by the share_with_subscription_groups field.
+func ByShareWithSubscriptionGroups(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldShareWithSubscriptionGroups, opts...).ToFunc()
+}
+
+// ByPublicOnHomepage orders the results by the public_on_homepage field.
+func ByPublicOnHomepage(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPublicOnHomepage, opts...).ToFunc()
 }
 
 // ByEnabled orders the results by the enabled field.

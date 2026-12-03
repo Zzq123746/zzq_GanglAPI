@@ -145,6 +145,34 @@ func (_c *ChannelMonitorCreate) SetNillableGroupName(v *string) *ChannelMonitorC
 	return _c
 }
 
+// SetShareWithSubscriptionGroups sets the "share_with_subscription_groups" field.
+func (_c *ChannelMonitorCreate) SetShareWithSubscriptionGroups(v bool) *ChannelMonitorCreate {
+	_c.mutation.SetShareWithSubscriptionGroups(v)
+	return _c
+}
+
+// SetNillableShareWithSubscriptionGroups sets the "share_with_subscription_groups" field if the given value is not nil.
+func (_c *ChannelMonitorCreate) SetNillableShareWithSubscriptionGroups(v *bool) *ChannelMonitorCreate {
+	if v != nil {
+		_c.SetShareWithSubscriptionGroups(*v)
+	}
+	return _c
+}
+
+// SetPublicOnHomepage sets the "public_on_homepage" field.
+func (_c *ChannelMonitorCreate) SetPublicOnHomepage(v bool) *ChannelMonitorCreate {
+	_c.mutation.SetPublicOnHomepage(v)
+	return _c
+}
+
+// SetNillablePublicOnHomepage sets the "public_on_homepage" field if the given value is not nil.
+func (_c *ChannelMonitorCreate) SetNillablePublicOnHomepage(v *bool) *ChannelMonitorCreate {
+	if v != nil {
+		_c.SetPublicOnHomepage(*v)
+	}
+	return _c
+}
+
 // SetEnabled sets the "enabled" field.
 func (_c *ChannelMonitorCreate) SetEnabled(v bool) *ChannelMonitorCreate {
 	_c.mutation.SetEnabled(v)
@@ -347,6 +375,14 @@ func (_c *ChannelMonitorCreate) defaults() {
 		v := channelmonitor.DefaultGroupName
 		_c.mutation.SetGroupName(v)
 	}
+	if _, ok := _c.mutation.ShareWithSubscriptionGroups(); !ok {
+		v := channelmonitor.DefaultShareWithSubscriptionGroups
+		_c.mutation.SetShareWithSubscriptionGroups(v)
+	}
+	if _, ok := _c.mutation.PublicOnHomepage(); !ok {
+		v := channelmonitor.DefaultPublicOnHomepage
+		_c.mutation.SetPublicOnHomepage(v)
+	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		v := channelmonitor.DefaultEnabled
 		_c.mutation.SetEnabled(v)
@@ -436,6 +472,12 @@ func (_c *ChannelMonitorCreate) check() error {
 		if err := channelmonitor.GroupNameValidator(v); err != nil {
 			return &ValidationError{Name: "group_name", err: fmt.Errorf(`ent: validator failed for field "ChannelMonitor.group_name": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.ShareWithSubscriptionGroups(); !ok {
+		return &ValidationError{Name: "share_with_subscription_groups", err: errors.New(`ent: missing required field "ChannelMonitor.share_with_subscription_groups"`)}
+	}
+	if _, ok := _c.mutation.PublicOnHomepage(); !ok {
+		return &ValidationError{Name: "public_on_homepage", err: errors.New(`ent: missing required field "ChannelMonitor.public_on_homepage"`)}
 	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		return &ValidationError{Name: "enabled", err: errors.New(`ent: missing required field "ChannelMonitor.enabled"`)}
@@ -544,6 +586,14 @@ func (_c *ChannelMonitorCreate) createSpec() (*ChannelMonitor, *sqlgraph.CreateS
 	if value, ok := _c.mutation.GroupName(); ok {
 		_spec.SetField(channelmonitor.FieldGroupName, field.TypeString, value)
 		_node.GroupName = value
+	}
+	if value, ok := _c.mutation.ShareWithSubscriptionGroups(); ok {
+		_spec.SetField(channelmonitor.FieldShareWithSubscriptionGroups, field.TypeBool, value)
+		_node.ShareWithSubscriptionGroups = value
+	}
+	if value, ok := _c.mutation.PublicOnHomepage(); ok {
+		_spec.SetField(channelmonitor.FieldPublicOnHomepage, field.TypeBool, value)
+		_node.PublicOnHomepage = value
 	}
 	if value, ok := _c.mutation.Enabled(); ok {
 		_spec.SetField(channelmonitor.FieldEnabled, field.TypeBool, value)
@@ -825,6 +875,30 @@ func (u *ChannelMonitorUpsert) UpdateGroupName() *ChannelMonitorUpsert {
 // ClearGroupName clears the value of the "group_name" field.
 func (u *ChannelMonitorUpsert) ClearGroupName() *ChannelMonitorUpsert {
 	u.SetNull(channelmonitor.FieldGroupName)
+	return u
+}
+
+// SetShareWithSubscriptionGroups sets the "share_with_subscription_groups" field.
+func (u *ChannelMonitorUpsert) SetShareWithSubscriptionGroups(v bool) *ChannelMonitorUpsert {
+	u.Set(channelmonitor.FieldShareWithSubscriptionGroups, v)
+	return u
+}
+
+// UpdateShareWithSubscriptionGroups sets the "share_with_subscription_groups" field to the value that was provided on create.
+func (u *ChannelMonitorUpsert) UpdateShareWithSubscriptionGroups() *ChannelMonitorUpsert {
+	u.SetExcluded(channelmonitor.FieldShareWithSubscriptionGroups)
+	return u
+}
+
+// SetPublicOnHomepage sets the "public_on_homepage" field.
+func (u *ChannelMonitorUpsert) SetPublicOnHomepage(v bool) *ChannelMonitorUpsert {
+	u.Set(channelmonitor.FieldPublicOnHomepage, v)
+	return u
+}
+
+// UpdatePublicOnHomepage sets the "public_on_homepage" field to the value that was provided on create.
+func (u *ChannelMonitorUpsert) UpdatePublicOnHomepage() *ChannelMonitorUpsert {
+	u.SetExcluded(channelmonitor.FieldPublicOnHomepage)
 	return u
 }
 
@@ -1189,6 +1263,34 @@ func (u *ChannelMonitorUpsertOne) UpdateGroupName() *ChannelMonitorUpsertOne {
 func (u *ChannelMonitorUpsertOne) ClearGroupName() *ChannelMonitorUpsertOne {
 	return u.Update(func(s *ChannelMonitorUpsert) {
 		s.ClearGroupName()
+	})
+}
+
+// SetShareWithSubscriptionGroups sets the "share_with_subscription_groups" field.
+func (u *ChannelMonitorUpsertOne) SetShareWithSubscriptionGroups(v bool) *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetShareWithSubscriptionGroups(v)
+	})
+}
+
+// UpdateShareWithSubscriptionGroups sets the "share_with_subscription_groups" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertOne) UpdateShareWithSubscriptionGroups() *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdateShareWithSubscriptionGroups()
+	})
+}
+
+// SetPublicOnHomepage sets the "public_on_homepage" field.
+func (u *ChannelMonitorUpsertOne) SetPublicOnHomepage(v bool) *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetPublicOnHomepage(v)
+	})
+}
+
+// UpdatePublicOnHomepage sets the "public_on_homepage" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertOne) UpdatePublicOnHomepage() *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdatePublicOnHomepage()
 	})
 }
 
@@ -1743,6 +1845,34 @@ func (u *ChannelMonitorUpsertBulk) UpdateGroupName() *ChannelMonitorUpsertBulk {
 func (u *ChannelMonitorUpsertBulk) ClearGroupName() *ChannelMonitorUpsertBulk {
 	return u.Update(func(s *ChannelMonitorUpsert) {
 		s.ClearGroupName()
+	})
+}
+
+// SetShareWithSubscriptionGroups sets the "share_with_subscription_groups" field.
+func (u *ChannelMonitorUpsertBulk) SetShareWithSubscriptionGroups(v bool) *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetShareWithSubscriptionGroups(v)
+	})
+}
+
+// UpdateShareWithSubscriptionGroups sets the "share_with_subscription_groups" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertBulk) UpdateShareWithSubscriptionGroups() *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdateShareWithSubscriptionGroups()
+	})
+}
+
+// SetPublicOnHomepage sets the "public_on_homepage" field.
+func (u *ChannelMonitorUpsertBulk) SetPublicOnHomepage(v bool) *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetPublicOnHomepage(v)
+	})
+}
+
+// UpdatePublicOnHomepage sets the "public_on_homepage" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertBulk) UpdatePublicOnHomepage() *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdatePublicOnHomepage()
 	})
 }
 

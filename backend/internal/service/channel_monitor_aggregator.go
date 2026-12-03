@@ -149,11 +149,13 @@ func (s *ChannelMonitorService) GetUserDetail(ctx context.Context, id int64) (*U
 
 	models := mergeModelDetails(m, latest, availMap)
 	return &UserMonitorDetail{
-		ID:        m.ID,
-		Name:      m.Name,
-		Provider:  m.Provider,
-		GroupName: m.GroupName,
-		Models:    models,
+		ID:                          m.ID,
+		Name:                        m.Name,
+		Provider:                    m.Provider,
+		GroupName:                   m.GroupName,
+		PublicOnHomepage:            m.PublicOnHomepage,
+		ShareWithSubscriptionGroups: m.ShareWithSubscriptionGroups,
+		Models:                      models,
 	}, nil
 }
 
@@ -231,16 +233,18 @@ func buildUserViewFromSummary(
 	timelineEntries []*ChannelMonitorHistoryEntry,
 ) *UserMonitorView {
 	view := &UserMonitorView{
-		ID:               m.ID,
-		Name:             m.Name,
-		Provider:         m.Provider,
-		GroupName:        m.GroupName,
-		PrimaryModel:     m.PrimaryModel,
-		PrimaryStatus:    summary.PrimaryStatus,
-		PrimaryLatencyMs: summary.PrimaryLatencyMs,
-		Availability7d:   summary.Availability7d,
-		ExtraModels:      summary.ExtraModels,
-		Timeline:         buildTimelinePoints(timelineEntries),
+		ID:                          m.ID,
+		Name:                        m.Name,
+		Provider:                    m.Provider,
+		GroupName:                   m.GroupName,
+		PublicOnHomepage:            m.PublicOnHomepage,
+		ShareWithSubscriptionGroups: m.ShareWithSubscriptionGroups,
+		PrimaryModel:                m.PrimaryModel,
+		PrimaryStatus:               summary.PrimaryStatus,
+		PrimaryLatencyMs:            summary.PrimaryLatencyMs,
+		Availability7d:              summary.Availability7d,
+		ExtraModels:                 summary.ExtraModels,
+		Timeline:                    buildTimelinePoints(timelineEntries),
 	}
 	if primaryLatest != nil {
 		view.PrimaryPingLatencyMs = primaryLatest.PingLatencyMs

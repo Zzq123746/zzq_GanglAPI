@@ -170,6 +170,23 @@ describe('MonitorFormDialog linked account selector', () => {
     monitorUpdate.mockReset().mockResolvedValue({})
   })
 
+  it('persists shared-pool visibility without changing the probe key or source group', async () => {
+    const wrapper = mountDialog(makeMonitor({ group_name: 'pool-A', share_with_subscription_groups: true, public_on_homepage: true }))
+    await flushPromises()
+    const toggle = wrapper.findAllComponents({ name: 'Toggle' }).find(component => component.attributes('data-testid') === 'monitor-share-groups')!
+    expect(toggle.props('modelValue')).toBe(true)
+    toggle.vm.$emit('update:modelValue', false)
+    await nextTick()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(monitorUpdate).toHaveBeenCalledWith(42, expect.objectContaining({ group_name: 'pool-A', share_with_subscription_groups: false, public_on_homepage: true }))
+    expect(monitorUpdate.mock.calls[0][1]).not.toHaveProperty('api_key')
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true, monitor: null })
+    await flushPromises()
+    expect(wrapper.findAllComponents({ name: 'Toggle' }).find(component => component.attributes('data-testid') === 'monitor-share-groups')!.props('modelValue')).toBe(false)
+  })
+
   it('loads the first page of provider accounts when quota mode is enabled', async () => {
     accountsList.mockResolvedValue({ items: [{ id: 1, name: 'a', platform: 'anthropic' }] })
     const wrapper = mountDialog()

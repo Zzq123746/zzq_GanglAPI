@@ -14,6 +14,17 @@ function matrix() {
 }
 
 describe('homepage model monitoring', () => {
+  it('shares the same probe only with group IDs authorized by the server and prefers dedicated probes', () => {
+    const shared = { primary_model: 'gpt-6-astra', group_name: 'Source pool', provider: 'openai', share_with_subscription_groups: true,
+      visible_group_ids: [1, 2], availability_7d: 98, primary_latency_ms: 500, timeline: [{ checked_at: '2026-12-03T10:00:00Z', status: 'operational' }] } as UserMonitorView
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [shared])?.successRate).toBe(98)
+    expect(homeModelMonitoring('gpt-6-astra', { ...group, id: 2, name: 'Plan 200' }, null, [shared])?.latency).toBe(500)
+    expect(homeModelMonitoring('gpt-6-astra', { ...group, id: 3 }, null, [shared])).toBeNull()
+    expect(homeModelMonitoring('gpt-6-astra', { ...group, platform: 'anthropic' }, null, [shared])).toBeNull()
+    const dedicated = { ...shared, share_with_subscription_groups: false, group_name: 'Standard', availability_7d: 99 }
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [shared, dedicated])?.successRate).toBe(99)
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [{ ...shared, visible_group_ids: [] }])).toBeNull()
+  })
   it('uses the model platform inside a composite group for both monitoring modes', () => {
     const composite = { ...group, platform: 'composite' }
     const probes = [{ primary_model: ' gpt-6-astra ', provider: 'openai', group_name: ' Standard ', availability_7d: 99,

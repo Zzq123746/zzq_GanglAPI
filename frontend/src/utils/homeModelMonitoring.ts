@@ -16,8 +16,12 @@ const modelID = (value: string) => value.trim().toLowerCase()
 type MonitoringGroup = Pick<ModelPlazaGroup, 'id' | 'name' | 'platform'>
 
 function matchingProbes(model: string, group: MonitoringGroup, probes: UserMonitorView[], platform: string) {
-  return probes.filter(item => modelID(item.primary_model) === modelID(model)
-    && item.group_name.trim() === group.name.trim() && item.provider === platform)
+  const matching = probes.filter(item => modelID(item.primary_model) === modelID(model) && item.provider === platform
+    && (item.public_on_homepage === true || (item.visible_group_ids !== undefined ? item.visible_group_ids.includes(group.id)
+      : item.share_with_subscription_groups === true || item.group_name.trim() === group.name.trim())))
+  // Prefer a group's dedicated probe over a shared pool probe if both exist.
+  const dedicated = matching.filter(item => !item.share_with_subscription_groups && !item.public_on_homepage)
+  return dedicated.length ? dedicated : matching
 }
 function hasSamples(metrics: MonitorMetric, health: MonitorHealth): boolean {
   return metrics.request_count > 0 || metrics.rpm > 0 || metrics.tpm > 0 || (health.overall !== 'unknown' && health.overall != null)

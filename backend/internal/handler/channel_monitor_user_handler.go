@@ -68,10 +68,13 @@ func (h *ChannelMonitorUserHandler) quotaVisible(c *gin.Context) bool {
 // --- Response ---
 
 type channelMonitorUserListItem struct {
-	ID                   int64                                `json:"id"`
-	Name                 string                               `json:"name"`
-	Provider             string                               `json:"provider"`
-	GroupName            string                               `json:"group_name"`
+	ID                          int64  `json:"id"`
+	Name                        string `json:"name"`
+	Provider                    string `json:"provider"`
+	GroupName                   string `json:"group_name"`
+	ShareWithSubscriptionGroups bool   `json:"share_with_subscription_groups"`
+	// Only the viewer's authorized group IDs are exposed, never other users' grants.
+	VisibleGroupIDs      []int64                              `json:"visible_group_ids,omitempty"`
 	PrimaryModel         string                               `json:"primary_model"`
 	PrimaryStatus        string                               `json:"primary_status"`
 	PrimaryLatencyMs     *int                                 `json:"primary_latency_ms"`
@@ -130,17 +133,18 @@ func userMonitorViewToItem(v *service.UserMonitorView, includeQuota bool) channe
 		})
 	}
 	item := channelMonitorUserListItem{
-		ID:                   v.ID,
-		Name:                 v.Name,
-		Provider:             v.Provider,
-		GroupName:            v.GroupName,
-		PrimaryModel:         v.PrimaryModel,
-		PrimaryStatus:        v.PrimaryStatus,
-		PrimaryLatencyMs:     v.PrimaryLatencyMs,
-		PrimaryPingLatencyMs: v.PrimaryPingLatencyMs,
-		Availability7d:       v.Availability7d,
-		ExtraModels:          extras,
-		Timeline:             timeline,
+		ID:                          v.ID,
+		Name:                        v.Name,
+		Provider:                    v.Provider,
+		GroupName:                   v.GroupName,
+		ShareWithSubscriptionGroups: v.ShareWithSubscriptionGroups,
+		PrimaryModel:                v.PrimaryModel,
+		PrimaryStatus:               v.PrimaryStatus,
+		PrimaryLatencyMs:            v.PrimaryLatencyMs,
+		PrimaryPingLatencyMs:        v.PrimaryPingLatencyMs,
+		Availability7d:              v.Availability7d,
+		ExtraModels:                 extras,
+		Timeline:                    timeline,
 	}
 	if includeQuota {
 		item.LatestQuota = v.LatestQuota
@@ -195,8 +199,20 @@ func (h *ChannelMonitorUserHandler) List(c *gin.Context) {
 	includeQuota := h.quotaVisible(c)
 	items := make([]channelMonitorUserListItem, 0, len(views))
 	for _, v := range views {
-		if v != nil && (unrestricted || monitorGroupAllowed(groups, v.GroupName, v.Provider)) {
-			items = append(items, userMonitorViewToItem(v, includeQuota))
+		if v == nil {
+			continue
+		}
+		visibleGroups := monitorVisibleGroupIDs(groups, v.GroupName, v.Provider, v.ShareWithSubscriptionGroups)
+		if unrestricted || len(visibleGroups) > 0 {
+			item := userMonitorViewToItem(v, includeQuota)
+			if !unrestricted {
+				item.VisibleGroupIDs = visibleGroups
+				if v.ShareWithSubscriptionGroups {
+					item.Name = v.PrimaryModel
+					item.GroupName = ""
+				}
+			}
+			items = append(items, item)
 		}
 	}
 	response.Success(c, gin.H{"items": items})
@@ -227,11 +243,16 @@ func (h *ChannelMonitorUserHandler) GetStatus(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	if detail == nil || (!unrestricted && !monitorGroupAllowed(groups, detail.GroupName, detail.Provider)) {
+	if detail == nil || (!unrestricted && len(monitorVisibleGroupIDs(groups, detail.GroupName, detail.Provider, detail.ShareWithSubscriptionGroups)) == 0) {
 		response.ErrorFrom(c, service.ErrChannelMonitorNotFound)
 		return
 	}
-	response.Success(c, userMonitorDetailToResponse(detail))
+	result := userMonitorDetailToResponse(detail)
+	if !unrestricted && detail.ShareWithSubscriptionGroups {
+		result.Name = ""
+		result.GroupName = ""
+	}
+	response.Success(c, result)
 }
 
 func (h *ChannelMonitorUserHandler) viewerGroups(c *gin.Context) ([]service.Group, bool, bool) {
@@ -258,15 +279,20 @@ func (h *ChannelMonitorUserHandler) viewerGroups(c *gin.Context) ([]service.Grou
 // V1 monitors store the canonical group name (unique among live groups).
 // Blank/unmatched labels never grant access; model names alone are not enough.
 func monitorGroupAllowed(groups []service.Group, name, provider string) bool {
+	return len(monitorVisibleGroupIDs(groups, name, provider, false)) > 0
+}
+
+func monitorVisibleGroupIDs(groups []service.Group, name, provider string, shared bool) []int64 {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return false
+	if name == "" && !shared {
+		return nil
 	}
+	ids := make([]int64, 0, len(groups))
 	for _, group := range groups {
-		if strings.EqualFold(strings.TrimSpace(group.Name), name) &&
+		if (shared || strings.EqualFold(strings.TrimSpace(group.Name), name)) &&
 			(strings.EqualFold(strings.TrimSpace(group.Platform), strings.TrimSpace(provider)) || strings.EqualFold(strings.TrimSpace(group.Platform), service.PlatformComposite)) {
-			return true
+			ids = append(ids, group.ID)
 		}
 	}
-	return false
+	return ids
 }

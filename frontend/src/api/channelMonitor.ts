@@ -26,6 +26,11 @@ export interface UserMonitorView {
   name: string
   provider: Provider
   group_name: string
+  share_with_subscription_groups?: boolean
+  /** Set only by the sanitized public homepage endpoint adapter. */
+  public_on_homepage?: boolean
+  /** Authorized matching subscription groups. Omitted for the administrator view. */
+  visible_group_ids?: number[]
   primary_model: string
   primary_status: MonitorStatus
   primary_latency_ms: number | null
@@ -70,6 +75,14 @@ export async function list(options?: { signal?: AbortSignal }): Promise<UserMoni
     signal: options?.signal,
   })
   return data
+}
+
+type PublicHomeMonitor = Pick<UserMonitorView, 'provider' | 'primary_model' | 'primary_status' | 'primary_latency_ms' | 'availability_7d' | 'timeline'>
+
+export async function listPublicHomepage(options?: { signal?: AbortSignal }): Promise<UserMonitorListResponse> {
+  const { data } = await apiClient.get<{ items: PublicHomeMonitor[] }>('/home/model-monitoring', { signal: options?.signal })
+  return { items: data.items.map((item, index) => ({ ...item, id: -(index + 1), name: item.primary_model,
+    group_name: '', extra_models: [], primary_ping_latency_ms: null, public_on_homepage: true })) }
 }
 
 /**

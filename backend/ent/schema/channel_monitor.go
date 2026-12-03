@@ -75,6 +75,11 @@ func (ChannelMonitor) Fields() []ent.Field {
 			Optional().
 			Default("").
 			MaxLen(100),
+		field.Bool("share_with_subscription_groups").
+			Default(false).
+			Comment("Share probe results with active subscribers of groups on the same platform"),
+		field.Bool("public_on_homepage").Default(false).
+			Comment("Publish sanitized model health results on the homepage, independently of dashboard permissions"),
 		field.Bool("enabled").
 			Default(true),
 		field.Int("interval_seconds").

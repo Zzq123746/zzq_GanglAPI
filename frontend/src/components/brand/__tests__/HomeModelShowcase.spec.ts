@@ -9,10 +9,10 @@ import zhExperience from '@/i18n/locales/zh/experience'
 import { useAppStore } from '@/stores/app'
 import { MODEL_CATALOG_CHANGED } from '@/utils/modelCatalogSync'
 
-const { fetchModels, fetchMatrix, fetchProbes } = vi.hoisted(() => ({ fetchModels: vi.fn(), fetchMatrix: vi.fn(), fetchProbes: vi.fn() }))
+const { fetchModels, fetchMatrix, fetchProbes, fetchPublicProbes } = vi.hoisted(() => ({ fetchModels: vi.fn(), fetchMatrix: vi.fn(), fetchProbes: vi.fn(), fetchPublicProbes: vi.fn() }))
 vi.mock('@/api/modelPlaza', () => ({ getHomeModelPricing: fetchModels }))
 vi.mock('@/api/channelMonitorV2', () => ({ getMatrix: fetchMatrix }))
-vi.mock('@/api/channelMonitor', () => ({ list: fetchProbes }))
+vi.mock('@/api/channelMonitor', () => ({ list: fetchProbes, listPublicHomepage: fetchPublicProbes }))
 vi.mock('vue-i18n', async original => ({
   ...await original<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string, values: Record<string, unknown> = {}) => {
@@ -37,9 +37,38 @@ const defaultCatalog = () => ({ groups: [{
     ['claude-opus-5-5', 'anthropic'], ['claude-sonnet-5-5', 'anthropic'], ['gemini-4-carbon', 'gemini'],
   ].map(([name, platform]) => ({ name, platform, pricing: null })),
 }] })
-beforeEach(() => { fetchModels.mockReset().mockResolvedValue(defaultCatalog()); fetchMatrix.mockReset(); fetchProbes.mockReset() })
+beforeEach(() => { fetchModels.mockReset().mockResolvedValue(defaultCatalog()); fetchMatrix.mockReset(); fetchProbes.mockReset(); fetchPublicProbes.mockReset().mockResolvedValue({ items: [] }) })
 
 describe('homepage model families', () => {
+  it('shows explicitly public health to visitors even while prices require login', async () => {
+    fetchPublicProbes.mockResolvedValue({ items: [{ id: -1, provider: 'openai', name: 'gpt-6-astra', primary_model: 'gpt-6-astra',
+      group_name: '', public_on_homepage: true, availability_7d: 98, primary_latency_ms: 300,
+      timeline: [{ checked_at: '2026-12-03T10:00:00Z', status: 'operational' }] }] })
+    const wrapper = render(false)
+    useAppStore().cachedPublicSettings = { channel_monitor_enabled: true, channel_monitor_mode: 'v1' } as ReturnType<typeof useAppStore>['cachedPublicSettings']
+    await wrapper.setProps({ loginRequired: true })
+    await flushPromises()
+    expect(wrapper.get('[data-model-id="gpt-6-astra"] .model-health-history').text()).toContain('98.0%')
+    expect(wrapper.text()).toContain(zh.loginForPrices)
+    expect(fetchModels).not.toHaveBeenCalled()
+    expect(fetchProbes).not.toHaveBeenCalled()
+    expect(fetchMatrix).not.toHaveBeenCalled()
+    expect(wrapper.find('.model-site-price').exists()).toBe(false)
+  })
+
+  it('keeps public health visible when the signed-in account has no priced groups', async () => {
+    fetchModels.mockResolvedValue({ groups: [] })
+    fetchProbes.mockResolvedValue({ items: [] })
+    fetchPublicProbes.mockResolvedValue({ items: [{ id: -1, provider: 'openai', primary_model: 'gpt-6-astra', group_name: '',
+      public_on_homepage: true, availability_7d: 98, primary_latency_ms: 300,
+      timeline: [{ checked_at: '2026-12-03T10:00:00Z', status: 'operational' }] }] })
+    const wrapper = render()
+    useAppStore().cachedPublicSettings = { channel_monitor_enabled: true, channel_monitor_mode: 'v1' } as ReturnType<typeof useAppStore>['cachedPublicSettings']
+    await wrapper.setProps({ viewerId: 8 })
+    await flushPromises()
+    expect(wrapper.get('[data-model-id="gpt-6-astra"] .model-health-history').text()).toContain('98.0%')
+    expect(wrapper.find('.model-site-price').exists()).toBe(false)
+  })
   it.each([
     { rate: 1, badge: '比官方价低 85.71%', strike: true },
     { rate: .5, badge: '比官方价低 92.85%', strike: true },

@@ -30,4 +30,9 @@ func RegisterModelPlazaRoutes(
 	homePricing := v1.Group("/home/model-pricing")
 	homePricing.Use(panelRateLimiter.PublicIP(), gin.HandlerFunc(optionalJWT), middleware.BackendModeUserGuard(settingService))
 	homePricing.GET("", h.ModelPlaza.GetHomePricing)
+	if h.ChannelMonitor != nil {
+		homeMonitoring := v1.Group("/home/model-monitoring")
+		homeMonitoring.Use(panelRateLimiter.PublicIP(), gin.HandlerFunc(optionalJWT), middleware.BackendModeUserGuard(settingService))
+		homeMonitoring.GET("", h.ChannelMonitor.PublicHomepage)
+	}
 }

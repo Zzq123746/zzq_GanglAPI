@@ -43,6 +43,10 @@ type ChannelMonitor struct {
 	ExtraModels []string `json:"extra_models,omitempty"`
 	// GroupName holds the value of the "group_name" field.
 	GroupName string `json:"group_name,omitempty"`
+	// Share probe results with active subscribers of groups on the same platform
+	ShareWithSubscriptionGroups bool `json:"share_with_subscription_groups,omitempty"`
+	// Publish sanitized model health results on the homepage, independently of dashboard permissions
+	PublicOnHomepage bool `json:"public_on_homepage,omitempty"`
 	// Enabled holds the value of the "enabled" field.
 	Enabled bool `json:"enabled,omitempty"`
 	// IntervalSeconds holds the value of the "interval_seconds" field.
@@ -116,7 +120,7 @@ func (*ChannelMonitor) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case channelmonitor.FieldExtraModels, channelmonitor.FieldExtraHeaders, channelmonitor.FieldBodyOverride:
 			values[i] = new([]byte)
-		case channelmonitor.FieldEnabled:
+		case channelmonitor.FieldShareWithSubscriptionGroups, channelmonitor.FieldPublicOnHomepage, channelmonitor.FieldEnabled:
 			values[i] = new(sql.NullBool)
 		case channelmonitor.FieldID, channelmonitor.FieldAccountID, channelmonitor.FieldIntervalSeconds, channelmonitor.FieldJitterSeconds, channelmonitor.FieldCreatedBy, channelmonitor.FieldTemplateID:
 			values[i] = new(sql.NullInt64)
@@ -219,6 +223,18 @@ func (_m *ChannelMonitor) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field group_name", values[i])
 			} else if value.Valid {
 				_m.GroupName = value.String
+			}
+		case channelmonitor.FieldShareWithSubscriptionGroups:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field share_with_subscription_groups", values[i])
+			} else if value.Valid {
+				_m.ShareWithSubscriptionGroups = value.Bool
+			}
+		case channelmonitor.FieldPublicOnHomepage:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field public_on_homepage", values[i])
+			} else if value.Valid {
+				_m.PublicOnHomepage = value.Bool
 			}
 		case channelmonitor.FieldEnabled:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -367,6 +383,12 @@ func (_m *ChannelMonitor) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("group_name=")
 	builder.WriteString(_m.GroupName)
+	builder.WriteString(", ")
+	builder.WriteString("share_with_subscription_groups=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ShareWithSubscriptionGroups))
+	builder.WriteString(", ")
+	builder.WriteString("public_on_homepage=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PublicOnHomepage))
 	builder.WriteString(", ")
 	builder.WriteString("enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Enabled))

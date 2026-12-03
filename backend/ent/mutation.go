@@ -14601,46 +14601,48 @@ func (m *BatchImageJobMutation) ResetEdge(name string) error {
 // ChannelMonitorMutation represents an operation that mutates the ChannelMonitor nodes in the graph.
 type ChannelMonitorMutation struct {
 	config
-	op                      Op
-	typ                     string
-	id                      *int64
-	created_at              *time.Time
-	updated_at              *time.Time
-	name                    *string
-	provider                *channelmonitor.Provider
-	check_mode              *string
-	account_id              *int64
-	addaccount_id           *int64
-	api_mode                *string
-	endpoint                *string
-	api_key_encrypted       *string
-	primary_model           *string
-	extra_models            *[]string
-	appendextra_models      []string
-	group_name              *string
-	enabled                 *bool
-	interval_seconds        *int
-	addinterval_seconds     *int
-	jitter_seconds          *int
-	addjitter_seconds       *int
-	last_checked_at         *time.Time
-	created_by              *int64
-	addcreated_by           *int64
-	extra_headers           *map[string]string
-	body_override_mode      *string
-	body_override           *map[string]interface{}
-	clearedFields           map[string]struct{}
-	history                 map[int64]struct{}
-	removedhistory          map[int64]struct{}
-	clearedhistory          bool
-	daily_rollups           map[int64]struct{}
-	removeddaily_rollups    map[int64]struct{}
-	cleareddaily_rollups    bool
-	request_template        *int64
-	clearedrequest_template bool
-	done                    bool
-	oldValue                func(context.Context) (*ChannelMonitor, error)
-	predicates              []predicate.ChannelMonitor
+	op                             Op
+	typ                            string
+	id                             *int64
+	created_at                     *time.Time
+	updated_at                     *time.Time
+	name                           *string
+	provider                       *channelmonitor.Provider
+	check_mode                     *string
+	account_id                     *int64
+	addaccount_id                  *int64
+	api_mode                       *string
+	endpoint                       *string
+	api_key_encrypted              *string
+	primary_model                  *string
+	extra_models                   *[]string
+	appendextra_models             []string
+	group_name                     *string
+	share_with_subscription_groups *bool
+	public_on_homepage             *bool
+	enabled                        *bool
+	interval_seconds               *int
+	addinterval_seconds            *int
+	jitter_seconds                 *int
+	addjitter_seconds              *int
+	last_checked_at                *time.Time
+	created_by                     *int64
+	addcreated_by                  *int64
+	extra_headers                  *map[string]string
+	body_override_mode             *string
+	body_override                  *map[string]interface{}
+	clearedFields                  map[string]struct{}
+	history                        map[int64]struct{}
+	removedhistory                 map[int64]struct{}
+	clearedhistory                 bool
+	daily_rollups                  map[int64]struct{}
+	removeddaily_rollups           map[int64]struct{}
+	cleareddaily_rollups           bool
+	request_template               *int64
+	clearedrequest_template        bool
+	done                           bool
+	oldValue                       func(context.Context) (*ChannelMonitor, error)
+	predicates                     []predicate.ChannelMonitor
 }
 
 var _ ent.Mutation = (*ChannelMonitorMutation)(nil)
@@ -15233,6 +15235,78 @@ func (m *ChannelMonitorMutation) GroupNameCleared() bool {
 func (m *ChannelMonitorMutation) ResetGroupName() {
 	m.group_name = nil
 	delete(m.clearedFields, channelmonitor.FieldGroupName)
+}
+
+// SetShareWithSubscriptionGroups sets the "share_with_subscription_groups" field.
+func (m *ChannelMonitorMutation) SetShareWithSubscriptionGroups(b bool) {
+	m.share_with_subscription_groups = &b
+}
+
+// ShareWithSubscriptionGroups returns the value of the "share_with_subscription_groups" field in the mutation.
+func (m *ChannelMonitorMutation) ShareWithSubscriptionGroups() (r bool, exists bool) {
+	v := m.share_with_subscription_groups
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldShareWithSubscriptionGroups returns the old "share_with_subscription_groups" field's value of the ChannelMonitor entity.
+// If the ChannelMonitor object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChannelMonitorMutation) OldShareWithSubscriptionGroups(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldShareWithSubscriptionGroups is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldShareWithSubscriptionGroups requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldShareWithSubscriptionGroups: %w", err)
+	}
+	return oldValue.ShareWithSubscriptionGroups, nil
+}
+
+// ResetShareWithSubscriptionGroups resets all changes to the "share_with_subscription_groups" field.
+func (m *ChannelMonitorMutation) ResetShareWithSubscriptionGroups() {
+	m.share_with_subscription_groups = nil
+}
+
+// SetPublicOnHomepage sets the "public_on_homepage" field.
+func (m *ChannelMonitorMutation) SetPublicOnHomepage(b bool) {
+	m.public_on_homepage = &b
+}
+
+// PublicOnHomepage returns the value of the "public_on_homepage" field in the mutation.
+func (m *ChannelMonitorMutation) PublicOnHomepage() (r bool, exists bool) {
+	v := m.public_on_homepage
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublicOnHomepage returns the old "public_on_homepage" field's value of the ChannelMonitor entity.
+// If the ChannelMonitor object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChannelMonitorMutation) OldPublicOnHomepage(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublicOnHomepage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublicOnHomepage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublicOnHomepage: %w", err)
+	}
+	return oldValue.PublicOnHomepage, nil
+}
+
+// ResetPublicOnHomepage resets all changes to the "public_on_homepage" field.
+func (m *ChannelMonitorMutation) ResetPublicOnHomepage() {
+	m.public_on_homepage = nil
 }
 
 // SetEnabled sets the "enabled" field.
@@ -15840,7 +15914,7 @@ func (m *ChannelMonitorMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChannelMonitorMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 23)
 	if m.created_at != nil {
 		fields = append(fields, channelmonitor.FieldCreatedAt)
 	}
@@ -15876,6 +15950,12 @@ func (m *ChannelMonitorMutation) Fields() []string {
 	}
 	if m.group_name != nil {
 		fields = append(fields, channelmonitor.FieldGroupName)
+	}
+	if m.share_with_subscription_groups != nil {
+		fields = append(fields, channelmonitor.FieldShareWithSubscriptionGroups)
+	}
+	if m.public_on_homepage != nil {
+		fields = append(fields, channelmonitor.FieldPublicOnHomepage)
 	}
 	if m.enabled != nil {
 		fields = append(fields, channelmonitor.FieldEnabled)
@@ -15936,6 +16016,10 @@ func (m *ChannelMonitorMutation) Field(name string) (ent.Value, bool) {
 		return m.ExtraModels()
 	case channelmonitor.FieldGroupName:
 		return m.GroupName()
+	case channelmonitor.FieldShareWithSubscriptionGroups:
+		return m.ShareWithSubscriptionGroups()
+	case channelmonitor.FieldPublicOnHomepage:
+		return m.PublicOnHomepage()
 	case channelmonitor.FieldEnabled:
 		return m.Enabled()
 	case channelmonitor.FieldIntervalSeconds:
@@ -15987,6 +16071,10 @@ func (m *ChannelMonitorMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldExtraModels(ctx)
 	case channelmonitor.FieldGroupName:
 		return m.OldGroupName(ctx)
+	case channelmonitor.FieldShareWithSubscriptionGroups:
+		return m.OldShareWithSubscriptionGroups(ctx)
+	case channelmonitor.FieldPublicOnHomepage:
+		return m.OldPublicOnHomepage(ctx)
 	case channelmonitor.FieldEnabled:
 		return m.OldEnabled(ctx)
 	case channelmonitor.FieldIntervalSeconds:
@@ -16097,6 +16185,20 @@ func (m *ChannelMonitorMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetGroupName(v)
+		return nil
+	case channelmonitor.FieldShareWithSubscriptionGroups:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetShareWithSubscriptionGroups(v)
+		return nil
+	case channelmonitor.FieldPublicOnHomepage:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublicOnHomepage(v)
 		return nil
 	case channelmonitor.FieldEnabled:
 		v, ok := value.(bool)
@@ -16329,6 +16431,12 @@ func (m *ChannelMonitorMutation) ResetField(name string) error {
 		return nil
 	case channelmonitor.FieldGroupName:
 		m.ResetGroupName()
+		return nil
+	case channelmonitor.FieldShareWithSubscriptionGroups:
+		m.ResetShareWithSubscriptionGroups()
+		return nil
+	case channelmonitor.FieldPublicOnHomepage:
+		m.ResetPublicOnHomepage()
 		return nil
 	case channelmonitor.FieldEnabled:
 		m.ResetEnabled()

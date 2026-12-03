@@ -153,6 +153,22 @@
         <input v-model="form.group_name" type="text" class="input" :placeholder="t('admin.channelMonitor.form.groupNamePlaceholder')" />
       </div>
 
+      <div v-if="usesProbePart" class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+        <div class="flex items-center justify-between gap-4">
+          <label for="monitor-public-home" class="input-label mb-0">{{ t('admin.channelMonitor.form.publicHomepage') }}</label>
+          <Toggle id="monitor-public-home" v-model="form.public_on_homepage" data-testid="monitor-public-home" />
+        </div>
+        <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('admin.channelMonitor.form.publicHomepageHint') }}</p>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+        <div class="flex items-center justify-between gap-4">
+          <label for="monitor-share-groups" class="input-label mb-0">{{ t('admin.channelMonitor.form.shareWithSubscriptions') }}</label>
+          <Toggle id="monitor-share-groups" v-model="form.share_with_subscription_groups" data-testid="monitor-share-groups" />
+        </div>
+        <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('admin.channelMonitor.form.shareWithSubscriptionsHint') }}</p>
+      </div>
+
       <div>
         <label class="input-label">{{ t('admin.channelMonitor.form.intervalSeconds') }} <span class="text-red-500">*</span></label>
         <input v-model.number="form.interval_seconds" type="number" min="15" max="3600" required class="input" />
@@ -329,6 +345,8 @@ interface MonitorForm {
   primary_model: string
   extra_models: string[]
   group_name: string
+  share_with_subscription_groups: boolean
+  public_on_homepage: boolean
   interval_seconds: number
   jitter_seconds: number
   enabled: boolean
@@ -350,6 +368,8 @@ const form = reactive<MonitorForm>({
   primary_model: '',
   extra_models: [],
   group_name: '',
+  share_with_subscription_groups: false,
+  public_on_homepage: false,
   interval_seconds: systemDefaultInterval.value,
   jitter_seconds: 0,
   enabled: true,
@@ -737,6 +757,8 @@ function resetForm() {
   form.primary_model = ''
   form.extra_models = []
   form.group_name = ''
+  form.share_with_subscription_groups = false
+  form.public_on_homepage = false
   form.interval_seconds = systemDefaultInterval.value
   form.jitter_seconds = 0
   form.enabled = true
@@ -759,6 +781,8 @@ function loadFromMonitor(m: ChannelMonitor) {
   form.primary_model = m.primary_model
   form.extra_models = [...(m.extra_models || [])]
   form.group_name = m.group_name || ''
+  form.share_with_subscription_groups = m.share_with_subscription_groups === true
+  form.public_on_homepage = m.public_on_homepage === true
   form.interval_seconds = m.interval_seconds || systemDefaultInterval.value
   form.jitter_seconds = m.jitter_seconds || 0
   form.enabled = m.enabled
@@ -827,6 +851,8 @@ function buildPayload(): CreateParams {
     primary_model: usesProbePart.value ? form.primary_model.trim() : 'quota',
     extra_models: usesProbePart.value ? form.extra_models : [],
     group_name: form.group_name.trim(),
+    share_with_subscription_groups: form.share_with_subscription_groups,
+    public_on_homepage: usesProbePart.value && form.public_on_homepage,
     enabled: form.enabled,
     interval_seconds: form.interval_seconds,
     jitter_seconds: form.jitter_seconds || 0,

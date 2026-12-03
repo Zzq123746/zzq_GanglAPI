@@ -105,6 +105,16 @@ func GroupName(v string) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldEQ(FieldGroupName, v))
 }
 
+// ShareWithSubscriptionGroups applies equality check predicate on the "share_with_subscription_groups" field. It's identical to ShareWithSubscriptionGroupsEQ.
+func ShareWithSubscriptionGroups(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldShareWithSubscriptionGroups, v))
+}
+
+// PublicOnHomepage applies equality check predicate on the "public_on_homepage" field. It's identical to PublicOnHomepageEQ.
+func PublicOnHomepage(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldPublicOnHomepage, v))
+}
+
 // Enabled applies equality check predicate on the "enabled" field. It's identical to EnabledEQ.
 func Enabled(v bool) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldEQ(FieldEnabled, v))
@@ -753,6 +763,26 @@ func GroupNameEqualFold(v string) predicate.ChannelMonitor {
 // GroupNameContainsFold applies the ContainsFold predicate on the "group_name" field.
 func GroupNameContainsFold(v string) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldContainsFold(FieldGroupName, v))
+}
+
+// ShareWithSubscriptionGroupsEQ applies the EQ predicate on the "share_with_subscription_groups" field.
+func ShareWithSubscriptionGroupsEQ(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldShareWithSubscriptionGroups, v))
+}
+
+// ShareWithSubscriptionGroupsNEQ applies the NEQ predicate on the "share_with_subscription_groups" field.
+func ShareWithSubscriptionGroupsNEQ(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldNEQ(FieldShareWithSubscriptionGroups, v))
+}
+
+// PublicOnHomepageEQ applies the EQ predicate on the "public_on_homepage" field.
+func PublicOnHomepageEQ(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldPublicOnHomepage, v))
+}
+
+// PublicOnHomepageNEQ applies the NEQ predicate on the "public_on_homepage" field.
+func PublicOnHomepageNEQ(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldNEQ(FieldPublicOnHomepage, v))
 }
 
 // EnabledEQ applies the EQ predicate on the "enabled" field.

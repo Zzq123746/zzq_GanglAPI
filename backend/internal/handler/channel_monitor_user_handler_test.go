@@ -119,3 +119,36 @@ func TestChannelMonitorUserAuthorizationFailuresNeverReturnData(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, w.Code)
 	require.Zero(t, reader.calls)
 }
+
+func TestChannelMonitorSharedPoolOnlyGrantsSubscribedPlatformAccess(t *testing.T) {
+	reader := &monitorUserReaderStub{rows: []*service.UserMonitorView{
+		{ID: 1, Name: "shared", GroupName: "source-A", Provider: "openai", ShareWithSubscriptionGroups: true},
+		{ID: 2, Name: "private", GroupName: "source-A", Provider: "openai"},
+		{ID: 3, Name: "different platform", GroupName: "source-A", Provider: "anthropic", ShareWithSubscriptionGroups: true},
+	}, detail: &service.UserMonitorDetail{ID: 1, Name: "shared", GroupName: "source-A", Provider: "openai", ShareWithSubscriptionGroups: true}}
+	permissions := &channelMonitorV2GroupAuthorizerStub{groups: []service.Group{{ID: 50, Name: "subscription-B", Platform: "openai"}}}
+	h := &ChannelMonitorUserHandler{monitorService: reader, groupAuthorizer: permissions}
+	w := monitorRequest(h, "/channel-monitors", service.RoleUser, 8)
+	require.Equal(t, http.StatusOK, w.Code)
+	var body struct {
+		Data struct {
+			Items []channelMonitorUserListItem `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Len(t, body.Data.Items, 1)
+	require.EqualValues(t, 1, body.Data.Items[0].ID)
+	require.Equal(t, []int64{50}, body.Data.Items[0].VisibleGroupIDs)
+	require.True(t, body.Data.Items[0].ShareWithSubscriptionGroups)
+	w = monitorRequest(h, "/channel-monitors/1/status", service.RoleUser, 8)
+	require.Equal(t, http.StatusOK, w.Code)
+	reader.detail.ShareWithSubscriptionGroups = false
+	w = monitorRequest(h, "/channel-monitors/1/status", service.RoleUser, 8)
+	require.Equal(t, http.StatusNotFound, w.Code)
+	reader.detail.ShareWithSubscriptionGroups = true
+	permissions.groups = nil
+	w = monitorRequest(h, "/channel-monitors/1/status", service.RoleUser, 8)
+	require.Equal(t, http.StatusNotFound, w.Code)
+	w = monitorRequest(h, "/channel-monitors", service.RoleUser, 8)
+	require.Contains(t, w.Body.String(), `"items":[]`)
+}
