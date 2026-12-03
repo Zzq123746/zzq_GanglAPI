@@ -176,7 +176,7 @@ const { data: homePricing, loading: catalogLoading, failed: catalogFailed } = us
   () => catalogInView.value,
 )
 const pricedCatalog = computed(() => buildHomeModelCards(homePricing.value ?? { groups: [] }))
-const catalogIds = computed(() => [...new Set(pricedCatalog.value.map(card => card.id))])
+const catalogIds = computed(() => [...new Set(pricedCatalog.value.map(card => card.id))].sort())
 const families = computed<HomeCardFamily[]>(() => pricedCatalog.value.some(card => card.family === 'other')
   ? [...homeModelFamilies, 'other'] : [...homeModelFamilies])
 const priceStateKey = computed(() => !props.enabled && props.loginRequired ? 'homeModels.loginForPrices'

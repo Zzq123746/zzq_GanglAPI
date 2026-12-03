@@ -1,4 +1,4 @@
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { MODEL_CATALOG_CHANGED, MODEL_CATALOG_REFRESH_MS, MODEL_CATALOG_STORAGE_KEY } from '@/utils/modelCatalogSync'
 
 /** Refresh a catalog on saves, tab activation and while the catalog is visible. */
@@ -13,7 +13,15 @@ export function useLiveModelCatalog<T>(
   const loading = ref(false)
   const failed = ref(false)
 
-  watch(() => [enabled(), ...identity()], (_, __, onCleanup) => {
+  // Catalog polling creates fresh response objects even when the request's
+  // identity is unchanged. Reuse the tuple to avoid clearing dependent data
+  // and restarting its polling timer on every price refresh.
+  const requestIdentity = computed<readonly unknown[]>((previous) => {
+    const next = [enabled(), ...identity()]
+    return previous?.length === next.length && next.every((value, index) => Object.is(value, previous[index]))
+      ? previous : next
+  })
+  watch(requestIdentity, (_, __, onCleanup) => {
     data.value = null
     failed.value = false
     loading.value = enabled()

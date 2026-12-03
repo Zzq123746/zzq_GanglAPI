@@ -13,6 +13,31 @@ beforeEach(() => {
 afterEach(() => { scope.stop(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('live model catalog refresh', () => {
+  it('does not clear data or restart polling when a dependent response has the same identity', async () => {
+    const catalog = ref(['gpt-6-astra'])
+    const load = vi.fn().mockResolvedValue(['healthy'])
+    const state = scope.run(() => useLiveModelCatalog(load, () => [JSON.stringify(catalog.value)], () => catalog.value.length > 0, () => true, 30_000))!
+    await flushPromises()
+    const initialSignal = load.mock.calls[0][0] as AbortSignal
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(5_000)
+      catalog.value = ['gpt-6-astra']
+      // Must remain visible even before the next network response could arrive.
+      expect(state.data.value).toEqual(['healthy'])
+      expect(state.loading.value).toBe(false)
+      expect(initialSignal.aborted).toBe(false)
+      await flushPromises()
+    }
+    expect(load).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(load).toHaveBeenCalledTimes(2)
+    catalog.value = ['gpt-6-luna']
+    expect(initialSignal.aborted).toBe(true)
+    expect(state.data.value).toBeNull()
+    await flushPromises()
+    expect(load).toHaveBeenCalledTimes(3)
+  })
+
   it('refreshes every five seconds when visible and immediately after same-tab or other-tab changes', async () => {
     const visible = ref(true)
     const load = vi.fn().mockResolvedValue({ models: ['gpt-6.2-astra'] })
