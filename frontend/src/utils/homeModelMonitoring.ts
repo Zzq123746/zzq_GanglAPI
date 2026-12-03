@@ -12,17 +12,25 @@ export interface HomeModelMonitoring {
 }
 
 const numberOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+const modelID = (value: string) => value.trim().toLowerCase()
+type MonitoringGroup = Pick<ModelPlazaGroup, 'id' | 'name' | 'platform'>
+
+function matchingProbes(model: string, group: MonitoringGroup, probes: UserMonitorView[], platform: string) {
+  return probes.filter(item => modelID(item.primary_model) === modelID(model)
+    && item.group_name.trim() === group.name.trim() && item.provider === platform)
+}
 function hasSamples(metrics: MonitorMetric, health: MonitorHealth): boolean {
   return metrics.request_count > 0 || metrics.rpm > 0 || metrics.tpm > 0 || (health.overall !== 'unknown' && health.overall != null)
 }
 
 /** Keep monitoring scoped to the very same public group used to quote the price. */
 export function homeModelMonitoring(
-  model: string, group: Pick<ModelPlazaGroup, 'id' | 'name' | 'platform'> | null, matrix: MonitorMatrixResponse | null,
-  probes: UserMonitorView[], hideThroughput = true,
+  model: string, group: MonitoringGroup | null, matrix: MonitorMatrixResponse | null,
+  probes: UserMonitorView[], hideThroughput = true, modelPlatform?: string,
 ): HomeModelMonitoring | null {
   if (!group) return null
-  const row = matrix?.items.find(item => item.group_id === group.id && item.model?.toLowerCase() === model.toLowerCase() && item.platform === group.platform)
+  const platform = modelPlatform || group.platform
+  const row = matrix?.items.find(item => item.group_id === group.id && modelID(item.model || '') === modelID(model) && item.platform === platform)
   if (row && hasSamples(row.metrics, row.health)) {
     const error = numberOrNull(row.metrics.error_rate)
     const tpm = numberOrNull(row.metrics.tpm)
@@ -37,7 +45,7 @@ export function homeModelMonitoring(
       })),
     }
   }
-  const matches = probes.filter(item => item.primary_model.toLowerCase() === model.toLowerCase() && item.group_name === group.name && item.provider === group.platform)
+  const matches = matchingProbes(model, group, probes, platform)
   // Name-only matching is ambiguous when more than one probe monitors the same group/model.
   if (matches.length !== 1 || !matches[0].timeline?.length) return null
   const probe = matches[0]
@@ -49,4 +57,26 @@ export function homeModelMonitoring(
     updatedAt: points.at(-1)?.checked_at || '',
     points: points.map(point => ({ time: point.checked_at, state: point.status === 'operational' ? 'healthy' : point.status === 'degraded' ? 'warning' : point.status === 'failed' || point.status === 'error' ? 'critical' : 'unknown' })),
   }
+}
+
+/** Explain missing samples without borrowing another group's/model's health. */
+export function homeModelMonitoringEmptyKey(
+  model: string, group: MonitoringGroup | null, probes: UserMonitorView[],
+  mode: 'v1' | 'v2', modelPlatform?: string,
+): string {
+  if (mode === 'v2') return 'homeModels.monitorAwaitingTraffic'
+  if (!group) return 'homeModels.noMonitorData'
+  if (!probes.length) return 'homeModels.monitorNotConfigured'
+  const platform = modelPlatform || group.platform
+  const matches = matchingProbes(model, group, probes, platform)
+  if (matches.length > 1) return 'homeModels.monitorAmbiguous'
+  if (matches.length === 1) return 'homeModels.monitorAwaitingCheck'
+  if (probes.some(item => item.provider === platform && modelID(item.primary_model) === modelID(model))) {
+    return 'homeModels.monitorGroupMismatch'
+  }
+  if (probes.some(item => item.provider === platform && item.group_name.trim() === group.name.trim()
+    && item.extra_models?.some(extra => modelID(extra.model) === modelID(model)))) {
+    return 'homeModels.monitorExtraModel'
+  }
+  return 'homeModels.monitorModelNotConfigured'
 }

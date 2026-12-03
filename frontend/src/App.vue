@@ -11,6 +11,8 @@ import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+import { canReloadOnResume, installResumeRefresh } from '@/utils/resumeRefresh'
+import { notifyModelCatalogChanged } from '@/utils/modelCatalogSync'
 
 const router = useRouter()
 const route = useRoute()
@@ -20,6 +22,16 @@ const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminComplianceStore = useAdminComplianceStore()
 const adminSettingsStore = useAdminSettingsStore()
+let resumeRefresh: ReturnType<typeof installResumeRefresh> | undefined
+
+async function refreshOnReturn() {
+  await Promise.allSettled([
+    appStore.fetchPublicSettings(true),
+    ...(authStore.isAuthenticated ? [authStore.refreshUser(), announcementStore.fetchAnnouncements(true)] : []),
+    ...(authStore.isAuthenticated && subscriptionFeatureEnabled.value ? [subscriptionStore.fetchActiveSubscriptions()] : []),
+  ])
+  notifyModelCatalogChanged()
+}
 
 function updateDocumentTitle() {
   const customMenuItems = [
@@ -128,18 +140,22 @@ watch(
 )
 
 // Route change trigger (throttled by store)
-router.afterEach(() => {
+const stopRouteSync = router.afterEach(() => {
+  resumeRefresh?.navigated()
   if (authStore.isAuthenticated) {
     announcementStore.fetchAnnouncements()
   }
 })
 
 onBeforeUnmount(() => {
+  resumeRefresh?.stop()
+  stopRouteSync()
   document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('admin-compliance-required', onAdminComplianceRequired)
 })
 
 onMounted(async () => {
+  resumeRefresh = installResumeRefresh({ canReload: () => canReloadOnResume(route.path), refreshData: refreshOnReturn })
   window.addEventListener('admin-compliance-required', onAdminComplianceRequired)
 
   // Check if setup is needed

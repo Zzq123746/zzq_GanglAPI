@@ -1,0 +1,32 @@
+import { describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ModelHealthStrip from '../ModelHealthStrip.vue'
+import type { HomeModelMonitoring } from '@/utils/homeModelMonitoring'
+
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } }) }))
+function sample(rate: number | null): HomeModelMonitoring {
+  return { latency: 5890, throughput: null, successRate: rate, kind: 'probes', updatedAt: '2026-12-03T01:43:00+08:00',
+    points: [{ time: '2026-12-03T01:43:00+08:00', state: 'healthy' }] }
+}
+describe('single-line model monitoring', () => {
+  it.each([
+    [100, 'healthy', '100.0%'], [95, 'healthy', '95.0%'], [94.99, 'warning', '94.9%'],
+    [80, 'warning', '80.0%'], [79.5, 'critical', '79.5%'], [0, 'critical', '0.0%'],
+    [null, 'unknown', '—'], [NaN, 'unknown', '—'], [101, 'unknown', '—'],
+  ])('colors %s consistently with the agreed thresholds', (rate, state, label) => {
+    const wrapper = mount(ModelHealthStrip, { props: { data: sample(rate as number | null), emptyKey: 'empty' } })
+    expect(wrapper.get('.model-health-rate').classes()).toContain(`rate-${state}`)
+    expect(wrapper.get('.model-health-rate').text()).toBe(label)
+    wrapper.unmount()
+  })
+  it('keeps the timestamp directly before the status bars and updates colors with new data', async () => {
+    const wrapper = mount(ModelHealthStrip, { props: { data: sample(100), emptyKey: 'empty' } })
+    expect(wrapper.get('time').element.nextElementSibling).toBe(wrapper.get('.model-health-bars').element)
+    expect(wrapper.get('time').attributes('datetime')).toBe(sample(100).updatedAt)
+    expect(wrapper.find('.model-health-window').exists()).toBe(false)
+    expect(wrapper.get('.model-health-rate').attributes('title')).toContain('homeModels.availability7d')
+    await wrapper.setProps({ data: sample(79.5) })
+    expect(wrapper.get('.model-health-rate').classes()).toContain('rate-critical')
+    wrapper.unmount()
+  })
+})

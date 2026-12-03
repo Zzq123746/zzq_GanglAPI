@@ -1,7 +1,7 @@
 import { readonly, ref } from 'vue'
 
 type Theme = 'light' | 'dark'
-const isDark = ref(false)
+const isDark = ref(true)
 let preference: Theme | null = null
 let stopSync: (() => void) | undefined
 let transitionTimer: ReturnType<typeof setTimeout> | undefined
@@ -17,26 +17,23 @@ function applyTheme(dark: boolean) {
   isDark.value = dark
   document.documentElement.classList.toggle('dark', dark)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
 }
 
 /** One theme owner for the entire app; route mounts never reapply stale preferences. */
 export function initializeTheme(): () => void {
   if (stopSync) return stopSync
   if (typeof window === 'undefined') return () => undefined
-  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
   preference = readPreference()
-  const sync = () => applyTheme(preference ? preference === 'dark' : systemTheme.matches)
+  const sync = () => applyTheme(preference !== 'light')
   sync()
-  const onSystemChange = () => { if (!preference) sync() }
   const onStorage = (event: StorageEvent) => {
     if (event.key !== 'theme' && event.key !== null) return
     preference = readPreference()
     sync()
   }
-  systemTheme.addEventListener?.('change', onSystemChange)
   window.addEventListener('storage', onStorage)
   stopSync = () => {
-    systemTheme.removeEventListener?.('change', onSystemChange)
     window.removeEventListener('storage', onStorage)
     clearTimeout(transitionTimer)
     document.documentElement.classList.remove('theme-switching')

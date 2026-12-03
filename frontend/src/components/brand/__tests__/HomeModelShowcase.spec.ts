@@ -216,6 +216,51 @@ describe('homepage model families', () => {
     expect(wrapper.find('.model-health-history').exists()).toBe(false)
   })
 
+  it('refreshes configured probes on focus and while visible, including models in composite groups', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const observers = new Map<Element, (entries: Partial<IntersectionObserverEntry>[]) => void>()
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+      observe = (target: Element) => { observers.set(target, this.callback) }
+      disconnect = vi.fn()
+      unobserve = vi.fn()
+    })
+    fetchProbes.mockResolvedValue({ items: [] })
+    const wrapper = render()
+    await flushPromises()
+    useAppStore().cachedPublicSettings = { channel_monitor_enabled: true, channel_monitor_mode: 'v1' } as ReturnType<typeof useAppStore>['cachedPublicSettings']
+    await wrapper.setProps({ viewerId: 1 })
+    await flushPromises()
+    const card = () => wrapper.get('[data-model-id="gpt-6-astra"]')
+    expect(card().text()).toContain(zh.monitorNotConfigured)
+    const target = wrapper.get('#models').element
+    observers.get(target)!([{ target, isIntersecting: true }])
+    await flushPromises()
+    const probe = { primary_model: 'gpt-6-astra', provider: 'openai', group_name: 'Standard',
+      primary_latency_ms: 1200, availability_7d: 99.5, extra_models: [], timeline: [] }
+    fetchProbes.mockResolvedValue({ items: [probe] })
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(card().text()).toContain(zh.monitorAwaitingCheck)
+    const result = { items: [{ ...probe, timeline: [{ checked_at: '2026-12-03T00:00:00Z', status: 'operational' }] }] }
+    let finish!: (value: typeof result) => void
+    fetchProbes.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await vi.advanceTimersByTimeAsync(30_000)
+    const calls = fetchProbes.mock.calls.length
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(fetchProbes).toHaveBeenCalledTimes(calls)
+    finish(result)
+    await flushPromises()
+    expect(card().get('.model-health-history').text()).toContain('99.5%')
+    expect(card().get('.model-metrics').text()).toContain('1.20 s')
+    observers.get(target)!([{ target, isIntersecting: false }])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchProbes).toHaveBeenCalledTimes(calls)
+    wrapper.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('shows exactly the plaza models including newly added GPT versions', async () => {
     const names = ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
     fetchModels.mockResolvedValue({ groups: [{ id: 1, name: 'Standard', platform: 'openai', rate_multiplier: 1,

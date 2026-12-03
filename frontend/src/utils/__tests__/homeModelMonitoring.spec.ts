@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
 import type { MonitorMatrixResponse } from '@/api/channelMonitorV2'
 import type { UserMonitorView } from '@/api/channelMonitor'
-import { homeModelMonitoring } from '../homeModelMonitoring'
+import { homeModelMonitoring, homeModelMonitoringEmptyKey } from '../homeModelMonitoring'
 
 const group = { id: 1, name: 'Standard', platform: 'openai' } as ModelPlazaGroup
 function matrix() {
@@ -14,6 +14,26 @@ function matrix() {
 }
 
 describe('homepage model monitoring', () => {
+  it('uses the model platform inside a composite group for both monitoring modes', () => {
+    const composite = { ...group, platform: 'composite' }
+    const probes = [{ primary_model: ' gpt-6-astra ', provider: 'openai', group_name: ' Standard ', availability_7d: 99,
+      primary_latency_ms: 300, timeline: [{ checked_at: '2026-12-03T00:00:00Z', status: 'operational' }] }] as UserMonitorView[]
+    expect(homeModelMonitoring('gpt-6-astra', composite, matrix(), [], true, 'openai')?.successRate).toBe(98)
+    expect(homeModelMonitoring('gpt-6-astra', composite, null, probes, true, 'openai')?.successRate).toBe(99)
+    expect(homeModelMonitoring('gpt-6-astra', composite, matrix(), probes, true, 'anthropic')).toBeNull()
+    expect(homeModelMonitoring('gpt-6-astra', { ...composite, name: 'Other' }, null, probes, true, 'openai')).toBeNull()
+  })
+
+  it('distinguishes configuration, group matching and missing samples', () => {
+    const probe = { primary_model: 'gpt-6-astra', group_name: 'Standard', provider: 'openai', timeline: [], extra_models: [] } as unknown as UserMonitorView
+    expect(homeModelMonitoringEmptyKey('gpt-6-astra', group, [], 'v1')).toBe('homeModels.monitorNotConfigured')
+    expect(homeModelMonitoringEmptyKey('gpt-6-astra', group, [probe], 'v1')).toBe('homeModels.monitorAwaitingCheck')
+    expect(homeModelMonitoringEmptyKey('gpt-6-astra', group, [probe, probe], 'v1')).toBe('homeModels.monitorAmbiguous')
+    expect(homeModelMonitoringEmptyKey('gpt-6-astra', group, [{ ...probe, group_name: 'Other' }], 'v1')).toBe('homeModels.monitorGroupMismatch')
+    expect(homeModelMonitoringEmptyKey('gpt-6-astra', group, [{ ...probe, provider: 'anthropic' }], 'v1')).toBe('homeModels.monitorModelNotConfigured')
+    expect(homeModelMonitoringEmptyKey('gpt-6-luna', group, [{ ...probe, extra_models: [{ model: 'gpt-6-luna' }] as UserMonitorView['extra_models'] }], 'v1')).toBe('homeModels.monitorExtraModel')
+    expect(homeModelMonitoringEmptyKey('gpt-6-astra', group, [], 'v2')).toBe('homeModels.monitorAwaitingTraffic')
+  })
   it('matches the priced group and model, respecting hidden throughput even when the payload contains it', () => {
     const data = homeModelMonitoring('gpt-6-astra', group, matrix(), [])!
     expect(data.latency).toBe(1200)

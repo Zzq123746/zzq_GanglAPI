@@ -20,6 +20,11 @@ afterEach(() => {
 })
 
 describe('shared theme across routes', () => {
+  it('starts dark for a new visitor even when the operating system is light', () => {
+    expect(useTheme().isDark.value).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+  })
   it('honors an explicitly saved light theme even when the operating system is dark', () => {
     Object.assign(systemTheme, { matches: true })
     localStorage.setItem('theme', 'light')
@@ -29,6 +34,7 @@ describe('shared theme across routes', () => {
   })
 
   it('keeps a toggled theme for new page consumers and refreshes reactive chart colors', () => {
+    localStorage.setItem('theme', 'light')
     const home = useTheme()
     const chartColor = computed(() => home.isDark.value ? 'white' : 'black')
     home.toggleTheme()
@@ -53,9 +59,12 @@ describe('shared theme across routes', () => {
     expect(useTheme().isDark.value).toBe(true)
   })
 
-  it('follows system changes only until a manual choice is made', () => {
+  it('keeps the dark default and manual choice independent of system changes', () => {
     const theme = useTheme()
     Object.assign(systemTheme, { matches: true })
+    systemTheme.dispatchEvent(new Event('change'))
+    expect(theme.isDark.value).toBe(true)
+    Object.assign(systemTheme, { matches: false })
     systemTheme.dispatchEvent(new Event('change'))
     expect(theme.isDark.value).toBe(true)
     theme.setTheme('light')
@@ -63,20 +72,20 @@ describe('shared theme across routes', () => {
     expect(theme.isDark.value).toBe(false)
   })
 
-  it('syncs other tabs and returns to system mode when the preference is removed', () => {
+  it('syncs other tabs and returns to dark when the preference is removed', () => {
     const theme = useTheme()
-    localStorage.setItem('theme', 'dark')
-    window.dispatchEvent(new StorageEvent('storage', { key: 'theme', newValue: 'dark' }))
-    expect(theme.isDark.value).toBe(true)
+    localStorage.setItem('theme', 'light')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'theme', newValue: 'light' }))
+    expect(theme.isDark.value).toBe(false)
     localStorage.removeItem('theme')
     window.dispatchEvent(new StorageEvent('storage', { key: 'theme', newValue: null }))
-    expect(theme.isDark.value).toBe(false)
+    expect(theme.isDark.value).toBe(true)
   })
 
   it('keeps an in-memory choice across pages when browser storage is unavailable', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-    useTheme().toggleTheme()
+    useTheme().setTheme('dark')
     expect(useTheme().isDark.value).toBe(true)
     expect(document.documentElement.classList.contains('dark')).toBe(true)
   })

@@ -93,7 +93,7 @@
               </div>
               <span v-if="card.quote" class="model-price-unit">{{ t(`experience.modelUnit_${card.quote.unit}`) }}</span>
             </div>
-            <ModelHealthStrip :data="monitoringFor(card.id, card.group)" :empty-key="monitorEmptyKey" />
+            <ModelHealthStrip :data="monitoringFor(card.id, card.group, card.platform)" :empty-key="monitorEmptyKeyFor(card.id, card.group, card.platform)" />
           </div>
         </article>
       </div>
@@ -107,7 +107,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useIntersectionObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import ModelIcon from '@/components/common/ModelIcon.vue'
@@ -120,10 +120,11 @@ import { useLiveModelCatalog } from '@/composables/useLiveModelCatalog'
 import { useAppStore } from '@/stores/app'
 import { list as getMonitorProbes, type UserMonitorView } from '@/api/channelMonitor'
 import { getMatrix, type MonitorMatrixResponse } from '@/api/channelMonitorV2'
-import { homeModelMonitoring } from '@/utils/homeModelMonitoring'
+import { homeModelMonitoring, homeModelMonitoringEmptyKey } from '@/utils/homeModelMonitoring'
 import ModelHealthStrip from './ModelHealthStrip.vue'
 import ModelTierPopover from './ModelTierPopover.vue'
 import { homeModelFamilies } from '@/constants/homeModelCatalog'
+import '@/styles/card-fonts.css'
 
 const appStore = useAppStore()
 const props = defineProps<{ enabled: boolean; viewerId?: number; loginRequired?: boolean }>()
@@ -194,34 +195,32 @@ watch(pricedCatalog, (next, previous) => {
   if (openTier.value && !next.some(card => card.key === openTier.value?.model)) openTier.value = null
 })
 
-const monitorMatrix = shallowRef<MonitorMatrixResponse | null>(null)
-const monitorProbes = shallowRef<UserMonitorView[]>([])
-const monitorState = ref('homeModels.noMonitorData')
 const monitorSettings = computed(() => appStore.cachedPublicSettings)
-const monitorEmptyKey = computed(() => !props.viewerId ? 'homeModels.monitorLogin' : monitorState.value)
-watch([() => props.viewerId, () => props.enabled, () => monitorSettings.value?.channel_monitor_enabled, () => monitorSettings.value?.channel_monitor_mode, () => JSON.stringify(catalogIds.value)], async (_, __, onCleanup) => {
-  monitorMatrix.value = null
-  monitorProbes.value = []
-  monitorState.value = 'homeModels.noMonitorData'
-  if (!props.viewerId || !props.enabled || !catalogIds.value.length || !monitorSettings.value?.channel_monitor_enabled) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  monitorState.value = 'homeModels.loadingMonitor'
-  try {
-    if (monitorSettings.value.channel_monitor_mode === 'v2') {
-      const matrix = await getMatrix({ range: '24h', platforms: [], groupIds: [], models: catalogIds.value }, 'platform_group_model', false, controller.signal)
-      if (!controller.signal.aborted) monitorMatrix.value = matrix
-    } else {
-      const result = await getMonitorProbes({ signal: controller.signal })
-      if (!controller.signal.aborted) monitorProbes.value = result.items
+const { data: monitoring, loading: monitorLoading, failed: monitorFailed } = useLiveModelCatalog<{
+  matrix: MonitorMatrixResponse | null; probes: UserMonitorView[]
+}>(
+  async signal => {
+    if (monitorSettings.value?.channel_monitor_mode === 'v2') {
+      const matrix = await getMatrix({ range: '24h', platforms: [], groupIds: [], models: catalogIds.value }, 'platform_group_model', false, signal)
+      return { matrix, probes: [] }
     }
-    if (!controller.signal.aborted) monitorState.value = 'homeModels.noMonitorData'
-  } catch {
-    if (!controller.signal.aborted) monitorState.value = 'homeModels.monitorError'
-  }
-}, { immediate: true })
-function monitoringFor(model: string, group: HomePricingGroup | null) {
-  return homeModelMonitoring(model, group, monitorMatrix.value, monitorProbes.value, monitorSettings.value?.channel_monitor_hide_throughput !== false)
+    const result = await getMonitorProbes({ signal })
+    return { matrix: null, probes: result.items }
+  },
+  () => [props.viewerId, monitorSettings.value?.channel_monitor_mode, JSON.stringify(catalogIds.value)],
+  () => !!props.viewerId && props.enabled && !!catalogIds.value.length && monitorSettings.value?.channel_monitor_enabled === true,
+  () => catalogInView.value,
+  30_000,
+)
+function monitoringFor(model: string, group: HomePricingGroup | null, platform: string) {
+  return homeModelMonitoring(model, group, monitoring.value?.matrix || null, monitoring.value?.probes || [], monitorSettings.value?.channel_monitor_hide_throughput !== false, platform)
+}
+function monitorEmptyKeyFor(model: string, group: HomePricingGroup | null, platform: string) {
+  if (!props.viewerId) return 'homeModels.monitorLogin'
+  if (!monitorSettings.value?.channel_monitor_enabled) return 'homeModels.monitorDisabled'
+  if (monitorLoading.value) return 'homeModels.loadingMonitor'
+  if (monitorFailed.value) return 'homeModels.monitorError'
+  return homeModelMonitoringEmptyKey(model, group, monitoring.value?.probes || [], monitorSettings.value?.channel_monitor_mode === 'v2' ? 'v2' : 'v1', platform)
 }
 
 function selectFamily(family: HomeCardFamily) {
@@ -268,6 +267,10 @@ const cards = computed(() => {
 /* The grid slot owns hover; only the inner card moves so its edges cannot retrigger hover. */
 .model-card-slot { display: flex; min-width: 0; width: 100%; }
 .model-card {
+  --card-ui-font: 'Gangl Rounded UI', var(--landing-label-font);
+  --card-numeral-font: 'Gangl Rounded Numerals';
+  font-family: var(--card-numeral-font), var(--card-ui-font);
+  font-synthesis: none;
   flex: 1;
   --card-paper: #fff;
   --card-ink: #192e49;
@@ -329,7 +332,7 @@ const cards = computed(() => {
 .dark .model-mark-gpt :deep(path) { fill: #fff; }
 .model-mark-claude :deep(path) { fill: #d97757; }
 .model-identity { min-width: 0; flex: 1; }
-.model-card h3 { font-family: 'Gangl UI Latin', var(--landing-label-font); font-weight: 600; font-size: 21px; line-height: 1.35; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.model-card h3 { font-family: var(--card-numeral-font); font-weight: 700; font-size: 21px; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .model-provider { display: block; margin-top: 4px; color: var(--card-body); font-size: 13px; line-height: 1.5; }
 .model-copy { display: grid; align-self: flex-start; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; color: var(--card-reference); }
 .model-copy:hover { color: var(--card-ink); background: var(--card-badge); }
@@ -346,9 +349,9 @@ const cards = computed(() => {
 .model-price-row { display: grid; grid-template-columns: var(--price-columns); align-items: baseline; gap: 14px; padding: 8px 0; min-width: 0; }
 .model-price-row dt { color: var(--card-body); font-size: 14px; line-height: 1.5; }
 .model-price-row dd { display: grid; grid-column: 2 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); align-items: baseline; gap: 14px; min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
-.model-site-price { max-width: 100%; color: var(--card-ink); font: 600 27px/1.3 'Gangl UI Latin', var(--experience-ui-font); letter-spacing: -.025em; }
+.model-site-price { max-width: 100%; color: var(--card-ink); font: 600 27px/1.3 var(--card-numeral-font); letter-spacing: -.01em; }
 .model-reference-price { color: var(--card-reference); font: 450 13px/1.6 var(--landing-label-font); }
-.model-reference-price .price-amount { font-family: 'Gangl UI Latin', var(--experience-ui-font); font-weight: 500; }
+.model-reference-price .price-amount { font-family: var(--card-numeral-font); font-weight: 500; }
 .model-reference-price.is-discounted .price-amount { text-decoration: line-through; text-decoration-thickness: 1px; }
 .model-price-unlisted { color: var(--card-body); font: 450 12px/1.5 var(--landing-label-font); }
 .model-price-pending { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--card-body); font-size: 13px; }
@@ -361,6 +364,7 @@ const cards = computed(() => {
 .model-rate { margin-left: auto; color: var(--card-body); font-size: 12px; }
 .model-card :deep(.model-health) { margin: 0; border-top: 1px solid var(--card-rule); padding-top: 10px; }
 .model-card :deep(.model-health-empty) { font-size: 11px; color: var(--card-reference); }
+.model-card :is(.model-price-heading, .model-price-row dt, .model-price-unit, .model-billing-tags, .model-rate, .model-discount, .model-reference-price) { font-family: var(--card-numeral-font), var(--card-ui-font); font-style: normal; }
 .models-empty { display: grid; justify-items: center; gap: 16px; padding: 64px 24px; border: 1px dashed var(--landing-line); border-radius: 16px; color: var(--landing-muted); font-size: 14px; }
 .models-empty button { color: var(--landing-accent); padding: 8px 16px; text-decoration: underline; text-underline-offset: 4px; }
 .models-count, .models-filters button, .models-link, .models-search input, .model-provider,

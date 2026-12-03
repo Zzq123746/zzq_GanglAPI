@@ -7,6 +7,7 @@ export function useLiveModelCatalog<T>(
   identity: () => readonly unknown[],
   enabled: () => boolean,
   visible: () => boolean = () => true,
+  refreshInterval = MODEL_CATALOG_REFRESH_MS,
 ) {
   const data = shallowRef<T | null>(null)
   const loading = ref(false)
@@ -56,7 +57,7 @@ export function useLiveModelCatalog<T>(
     const onChanged = () => { if (visible() && !document.hidden) void refresh(true) }
     const onStorage = (event: StorageEvent) => { if (event.key === MODEL_CATALOG_STORAGE_KEY) onChanged() }
     const stop = watch(visible, refreshVisible)
-    const timer = window.setInterval(refreshVisible, MODEL_CATALOG_REFRESH_MS)
+    const timer = window.setInterval(refreshVisible, refreshInterval)
     window.addEventListener('focus', refreshVisible)
     window.addEventListener(MODEL_CATALOG_CHANGED, onChanged)
     window.addEventListener('storage', onStorage)
