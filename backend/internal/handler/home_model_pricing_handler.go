@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"log/slog"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -38,7 +40,8 @@ type homePricingResponse struct {
 }
 
 // GetHomePricing serves homepage prices even when the Model Plaza page is
-// administrator-only. Explicit sign-in requirements and group grants still apply.
+// administrator-only. Signed-in users can browse all configured prices without
+// group membership; API-key binding and gateway access keep their own checks.
 // Optional "models" query parameters request exact catalog references by model ID,
 // including models with no publicly offered site price.
 func (h *ModelPlazaHandler) GetHomePricing(c *gin.Context) {
@@ -67,7 +70,7 @@ func (h *ModelPlazaHandler) GetHomePricing(c *gin.Context) {
 			return
 		}
 	}
-	groups, err := h.visibleGroups(c)
+	groups, err := h.homePricingGroups(c)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -93,4 +96,27 @@ func (h *ModelPlazaHandler) GetHomePricing(c *gin.Context) {
 		}
 	}
 	response.Success(c, homePricingResponse{Groups: result, OfficialPricing: references})
+}
+
+// Homepage prices are a catalog for prospective subscribers, not a list of
+// groups the viewer can already use. Anonymous visibility remains unchanged.
+func (h *ModelPlazaHandler) homePricingGroups(c *gin.Context) ([]modelPlazaGroup, error) {
+	subject, authenticated := middleware.GetAuthSubjectFromContext(c)
+	if !authenticated {
+		return h.visibleGroups(c)
+	}
+	groups, err := h.plazaService.ListGroups(c.Request.Context())
+	if err != nil {
+		return nil, err
+	}
+	var userRates map[int64]float64
+	if h.apiKeyService != nil {
+		userRates, err = h.apiKeyService.GetUserGroupRates(c.Request.Context(), subject.UserID)
+		if err != nil {
+			slog.Warn("home_pricing_user_rates_failed", "error", err, "user_id", subject.UserID)
+			userRates = nil
+		}
+	}
+	c.Writer.Header().Add("Vary", "Accept-Language")
+	return toLocalizedModelPlazaGroups(groups, userRates, c.GetHeader("Accept-Language")), nil
 }

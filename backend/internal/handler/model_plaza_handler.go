@@ -141,8 +141,9 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	response.Success(c, modelPlazaResponse{Description: rt.Description, Groups: out})
 }
 
-// visibleGroups is shared by the plaza and home pricing so both apply the same
-// group visibility, billing tiers, localization and user-specific multipliers.
+// visibleGroups applies the plaza's group visibility rules. The homepage only
+// uses this scope for anonymous viewers; signed-in price browsing is independent
+// of group membership and does not change access to the plaza or gateway.
 func (h *ModelPlazaHandler) visibleGroups(c *gin.Context) ([]modelPlazaGroup, error) {
 	subject, authed := middleware.GetAuthSubjectFromContext(c)
 	groups, err := h.plazaService.ListGroups(c.Request.Context())

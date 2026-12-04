@@ -31,9 +31,68 @@ type homePricingGroups struct{ service.GroupRepository }
 
 func (homePricingGroups) ListActive(context.Context) ([]service.Group, error) {
 	return []service.Group{
-		{ID: 1, Name: "Standard", Platform: "openai", RateMultiplier: 2, Description: "plaza-only description"},
-		{ID: 2, Name: "Exclusive", Platform: "openai", RateMultiplier: .5, IsExclusive: true},
+		{ID: 1, Name: "Standard", Platform: "openai", Status: service.StatusActive, RateMultiplier: 2, Description: "plaza-only description"},
+		{ID: 2, Name: "Exclusive", Platform: "openai", Status: service.StatusActive, RateMultiplier: .5, IsExclusive: true},
+		{ID: 3, Name: "Subscription", Platform: "openai", Status: service.StatusActive, RateMultiplier: 1, IsExclusive: true, SubscriptionType: service.SubscriptionTypeSubscription},
 	}, nil
+}
+
+type homePricingUnassignedUser struct {
+	service.UserRepository
+	restrictPublic bool
+}
+
+func (r homePricingUnassignedUser) GetByID(_ context.Context, id int64) (*service.User, error) {
+	return &service.User{ID: id, Status: service.StatusActive, AllowedGroups: []int64{}, RestrictPublicGroups: r.restrictPublic}, nil
+}
+
+func TestHomeModelPricingDoesNotRequireGroupOrSubscriptionMembership(t *testing.T) {
+	for _, restricted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restrict_public_groups=%t", restricted), func(t *testing.T) {
+			cfg := &config.Config{}
+			channels := &homePricingChannels{channels: []service.Channel{{
+				ID: 1, Name: "Configured prices", Status: service.StatusActive, GroupIDs: []int64{1, 2, 3},
+				ModelPricing: []service.ChannelModelPricing{{Platform: "openai", Models: []string{"gpt-6-astra"},
+					BillingMode: service.BillingModeToken, InputPrice: testPtr(1e-6), OutputPrice: testPtr(5e-6)}},
+			}}}
+			keys := service.NewAPIKeyService(nil, homePricingUnassignedUser{restrictPublic: restricted}, homePricingGroups{}, plazaAccessSubscriptions{}, nil, nil, cfg)
+			h := NewModelPlazaHandler(service.NewModelPlazaService(channels, homePricingGroups{}, nil, service.NewBillingService(cfg, nil), nil), keys,
+				service.NewSettingService(plazaAccessSettings{values: map[string]string{
+					service.SettingKeyModelPlazaEnabled: "true", service.SettingKeyModelPlazaRequireAuth: "true", service.SettingKeyModelPlazaAdminOnly: "true",
+				}}, cfg))
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/home/model-pricing", nil)
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 8})
+			c.Set(string(middleware.ContextKeyUserRole), service.RoleUser)
+			h.GetHomePricing(c)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var body struct {
+				Data homePricingResponse `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.Len(t, body.Data.Groups, 3, "every signed-in account can browse configured homepage prices")
+			for _, group := range body.Data.Groups {
+				require.Len(t, group.Models, 1)
+				require.NotNil(t, group.Models[0].Pricing)
+				require.Equal(t, 1e-6, *group.Models[0].Pricing.InputPrice)
+				require.Equal(t, 5e-6, *group.Models[0].Pricing.OutputPrice)
+				require.Nil(t, group.UserRateMultiplier)
+			}
+			// Browsing prices must not grant API-key binding or monitor access.
+			available, err := keys.GetAvailableGroups(context.Background(), 8)
+			require.NoError(t, err)
+			if restricted {
+				require.Empty(t, available)
+			} else {
+				require.Len(t, available, 1)
+				require.EqualValues(t, 1, available[0].ID)
+			}
+			monitorGroups, err := keys.GetSubscribedMonitorGroups(context.Background(), 8)
+			require.NoError(t, err)
+			require.Empty(t, monitorGroups)
+		})
+	}
 }
 
 type homePricingRates struct {
@@ -87,8 +146,18 @@ func TestHomeModelPricingSharesPricesWithoutGrantingPlazaAccess(t *testing.T) {
 				Data homePricingResponse `json:"data"`
 			}
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-			require.Len(t, body.Data.Groups, 1, "ungranted exclusive groups must stay private")
-			group := body.Data.Groups[0]
+			if role == "" {
+				require.Len(t, body.Data.Groups, 1, "anonymous visibility continues to follow the public catalog policy")
+			} else {
+				require.Len(t, body.Data.Groups, 2, "signed-in viewers do not need group grants to see homepage prices")
+			}
+			var group homePricingGroup
+			for _, candidate := range body.Data.Groups {
+				if candidate.ID == 1 {
+					group = candidate
+					break
+				}
+			}
 			require.Equal(t, int64(1), group.ID)
 			require.Len(t, group.Models, 1)
 			require.Equal(t, 2e-6, *group.Models[0].Pricing.InputPrice)
