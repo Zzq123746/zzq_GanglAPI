@@ -20,10 +20,11 @@ describe('single-line model monitoring', () => {
     expect(wrapper.get('.model-health-rate').text()).toBe(label)
     wrapper.unmount()
   })
-  it('keeps the timestamp directly before the status bars and updates colors with new data', async () => {
+  it('keeps latency and status bars without a visible timestamp and updates colors with new data', async () => {
     const wrapper = mount(ModelHealthStrip, { props: { data: sample(100), emptyKey: 'empty' } })
-    expect(wrapper.get('time').element.nextElementSibling).toBe(wrapper.get('.model-health-bars').element)
-    expect(wrapper.get('time').attributes('datetime')).toBe(sample(100).updatedAt)
+    expect(wrapper.find('time').exists()).toBe(false)
+    expect(wrapper.get('.model-metrics').text()).toContain('5.89 s')
+    expect(wrapper.get('.model-health-bars').element.nextElementSibling).toBe(wrapper.get('.model-health-rate').element)
     expect(wrapper.find('.model-health-window').exists()).toBe(false)
     expect(wrapper.get('.model-health-rate').attributes('title')).toContain('homeModels.availability7d')
     await wrapper.setProps({ data: sample(79.5) })

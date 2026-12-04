@@ -6,7 +6,6 @@
         <span :title="t(data.kind === 'requests' ? 'homeModels.ttftHint' : 'homeModels.probeHint')"><Icon name="clock" size="sm" /><span class="model-latency-label">{{ t(data.kind === 'requests' ? 'homeModels.ttft' : 'homeModels.latency') }}</span><strong>{{ data.latency == null ? '—' : (data.latency / 1000).toFixed(2) + ' s' }}</strong></span>
       </div>
       <div class="model-health-history">
-        <time v-if="formattedTime" :datetime="data.updatedAt" :title="formattedTime" class="model-health-time"><span class="time-full">{{ formattedTime }}</span><span class="time-short" aria-hidden="true">{{ shortTime }}</span></time>
         <div class="model-health-bars" :aria-label="t('homeModels.monitorHistory')" role="img">
           <span v-for="(point, index) in data.points" :key="index" :class="`health-${point.state}`" :title="`${formatTime(point.time)} · ${t(`homeModels.health.${point.state}`)}`"></span>
         </div>
@@ -24,16 +23,14 @@ import Icon from '@/components/icons/Icon.vue'
 import type { HomeModelMonitoring } from '@/utils/homeModelMonitoring'
 const props = defineProps<{ data: HomeModelMonitoring | null; emptyKey: string }>()
 const { t, locale } = useI18n()
-function formatTime(value: string, short = false) {
+function formatTime(value: string) {
   const date = new Date(value)
   if (!Number.isFinite(date.getTime())) return ''
   return new Intl.DateTimeFormat(locale?.value || 'zh-CN', {
-    ...(short ? {} : { month: '2-digit', day: '2-digit' } as const),
+    month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(date)
 }
-const formattedTime = computed(() => formatTime(props.data?.updatedAt || ''))
-const shortTime = computed(() => formatTime(props.data?.updatedAt || '', true))
 const rate = computed(() => {
   const value = props.data?.successRate
   return value != null && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null
@@ -53,8 +50,6 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
 .model-metrics strong { color: var(--card-ink); font-family: var(--card-numeral-font, var(--experience-ui-font)); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .model-metrics small { font-size: 10px; }
 .model-health-history { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex: 1; min-width: 0; margin-left: auto; white-space: nowrap; }
-.model-health-time { margin-left: auto; color: var(--card-reference, var(--card-body)); font: 400 10.5px/1.2 Arial, 'Helvetica Neue', sans-serif; font-style: normal; font-variant-numeric: tabular-nums; letter-spacing: .02em; flex: 0 0 auto; }
-.time-short { display: none; }
 .model-health-bars { flex: 0 1 110px; min-width: 20px; height: 20px; display: flex; align-items: center; gap: 2px; }
 .model-health-bars > span { flex: 1 1 0; min-width: 1px; max-width: 4px; height: 17px; border-radius: 3px; background: var(--health-green); }
 .model-health-bars > .health-warning { background: var(--health-amber); }
@@ -68,5 +63,5 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
 .model-health-empty > svg { width: 14px; height: 14px; flex-shrink: 0; }
 @container (max-width: 400px) { .model-throughput { display: none !important; } }
 @container (max-width: 320px) { .model-latency-label { display: none; } .model-health { gap: 7px; } .model-health-bars { gap: 1.5px; } }
-@container (max-width: 260px) { .time-full { display: none; } .time-short { display: inline; } .model-health-history { gap: 5px; } }
+@container (max-width: 260px) { .model-health-history { gap: 5px; } }
 </style>
