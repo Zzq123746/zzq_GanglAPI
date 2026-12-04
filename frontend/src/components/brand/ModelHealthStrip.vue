@@ -38,8 +38,8 @@ const rate = computed(() => {
   const value = props.data?.successRate
   return value != null && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null
 })
-const rateState = computed(() => rate.value == null ? 'unknown' : rate.value >= 95 ? 'healthy' : rate.value >= 80 ? 'warning' : 'critical')
-// Truncate at one decimal so 94.99 does not read 95.0 while still using warning.
+const rateState = computed(() => rate.value == null ? 'unknown' : rate.value >= 90 ? 'healthy' : rate.value >= 80 ? 'warning' : 'critical')
+// Truncate at one decimal so 89.99 does not read 90.0 while still using warning.
 const rateLabel = computed(() => rate.value == null ? '—' : (Math.floor(rate.value * 10 + 1e-9) / 10).toFixed(1) + '%')
 const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeModels.success24h' : 'homeModels.availability7d')} · ${rateLabel.value}`)
 </script>

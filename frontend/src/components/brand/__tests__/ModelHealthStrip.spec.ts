@@ -10,7 +10,8 @@ function sample(rate: number | null): HomeModelMonitoring {
 }
 describe('single-line model monitoring', () => {
   it.each([
-    [100, 'healthy', '100.0%'], [95, 'healthy', '95.0%'], [94.99, 'warning', '94.9%'],
+    [100, 'healthy', '100.0%'], [95, 'healthy', '95.0%'], [94.99, 'healthy', '94.9%'],
+    [90, 'healthy', '90.0%'], [89.99, 'warning', '89.9%'],
     [80, 'warning', '80.0%'], [79.5, 'critical', '79.5%'], [0, 'critical', '0.0%'],
     [null, 'unknown', '—'], [NaN, 'unknown', '—'], [101, 'unknown', '—'],
   ])('colors %s consistently with the agreed thresholds', (rate, state, label) => {
