@@ -14,6 +14,23 @@ import (
 	"time"
 )
 
+func TestChannelMonitorSlowResponseBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		latency time.Duration
+		want    string
+	}{
+		{8 * time.Second, MonitorStatusOperational},
+		{10*time.Second - time.Nanosecond, MonitorStatusOperational},
+		{10 * time.Second, MonitorStatusDegraded},
+		{11 * time.Second, MonitorStatusDegraded},
+	} {
+		res := finalizeOperationalOrDegraded(&CheckResult{}, tc.latency, int(tc.latency.Milliseconds()))
+		if res.Status != tc.want {
+			t.Errorf("latency %v: got status %q, want %q", tc.latency, res.Status, tc.want)
+		}
+	}
+}
+
 // swapMonitorHTTPClient 临时替换 monitorHTTPClient 为不带 SSRF 校验的普通 client，
 // 让 httptest (127.0.0.1) 能连通。测试结束后恢复。
 func swapMonitorHTTPClient(t *testing.T) {
