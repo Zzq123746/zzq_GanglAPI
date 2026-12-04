@@ -88,6 +88,7 @@ describe('homepage model families', () => {
     expect(card.findAll('.model-site-price .price-amount').map(cell => cell.text())).toEqual([
       `$${rate.toFixed(2)}`, `$${(5 * rate).toFixed(2)}`,
     ])
+    expect(card.text()).not.toContain(zh.rateLabel)
     expect(card.find('.model-discount').exists()).toBe(badge != null)
     if (badge) expect(card.get('.model-discount').text()).toBe(badge)
     expect(card.find('.model-reference-price.is-discounted').exists()).toBe(strike)
@@ -207,14 +208,16 @@ describe('homepage model families', () => {
     expect(wrapper.text()).toContain(zh.loginForPrices)
   })
 
-  it('hides the group name and shows billing conditions without claiming an official discount', async () => {
+  it('hides the group name and multiplier while showing adjusted prices and billing conditions', async () => {
     fetchModels.mockResolvedValue({ groups: [{ id: 1, name: 'Standard', rate_multiplier: .71, models: [{ name: 'gpt-6-astra', pricing: { billing_mode: 'token', input_price: 1e-6, output_price: 2e-6, cache_read_price: .1e-6, intervals: [{ min_tokens: 0, max_tokens: 1000, input_price: 1e-6, output_price: 2e-6 }] } }] }] })
     const wrapper = render()
     await flushPromises()
     const card = wrapper.get('[data-model-id="gpt-6-astra"]')
     expect(card.find('.model-group').exists()).toBe(false)
     expect(card.text()).not.toContain('Standard')
-    expect(card.get('.model-rate').text()).toContain('×0.71')
+    expect(card.find('.model-rate').exists()).toBe(false)
+    expect(card.text()).not.toContain(zh.rateLabel)
+    expect(card.text()).not.toContain('×0.71')
     expect(card.text()).not.toContain('7.1折')
     expect(card.find('.model-discount').exists()).toBe(false)
     expect(card.find('.model-price-track').exists()).toBe(false)

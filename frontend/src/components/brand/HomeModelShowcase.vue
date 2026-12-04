@@ -84,12 +84,11 @@
           </div>
           <div class="model-card-footer">
             <div class="model-card-terms">
-              <div v-if="card.quote?.notes.length || (card.rate != null && card.rate !== 1)" class="model-billing-tags">
+              <div v-if="card.quote?.notes.length" class="model-billing-tags">
                 <template v-for="note in card.quote?.notes" :key="note">
                   <ModelTierPopover v-if="note === 'tiered' && card.quote" :model="card.id" :quote="card.quote" @open-change="onTierOpen(card.key, $event)" />
                   <span v-else class="billing-tag" :title="t(`experience.modelNote_${note}`)">{{ t(`homeModels.billing.${note}`) }}</span>
                 </template>
-                <span v-if="card.rate != null && card.rate !== 1" class="model-rate" :title="t('homeModels.rateHint')">{{ t('homeModels.rateLabel') }} ×{{ card.rate }}</span>
               </div>
               <span v-if="card.quote" class="model-price-unit">{{ t(`experience.modelUnit_${card.quote.unit}`) }}</span>
             </div>
@@ -383,15 +382,14 @@ const cards = computed(() => {
 .model-billing-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
 .billing-tag { padding: 3px 8px; border: 1px solid var(--card-rule); border-radius: 6px; color: var(--card-body); font-size: 12px; line-height: 1.6; }
 .model-billing-tags :deep(.tier-trigger) { border-radius: 6px; padding: 4px 9px; color: var(--card-body); font: 450 12px/1.6 var(--landing-label-font); }
-.model-rate { margin-left: auto; color: var(--card-body); font-size: 12px; }
 .model-card :deep(.model-health) { margin: 0; border-top: 1px solid var(--card-rule); padding-top: 10px; }
 .model-card :deep(.model-health-empty) { font-size: 11px; color: var(--card-reference); }
-.model-card :is(.model-price-heading, .model-price-row dt, .model-price-unit, .model-billing-tags, .model-rate, .model-discount, .model-reference-price) { font-family: var(--card-numeral-font), var(--card-ui-font); font-style: normal; }
+.model-card :is(.model-price-heading, .model-price-row dt, .model-price-unit, .model-billing-tags, .model-discount, .model-reference-price) { font-family: var(--card-numeral-font), var(--card-ui-font); font-style: normal; }
 .models-empty { display: grid; justify-items: center; gap: 16px; padding: 64px 24px; border: 1px dashed var(--landing-line); border-radius: 16px; color: var(--landing-muted); font-size: 14px; }
 .models-empty button { color: var(--landing-accent); padding: 8px 16px; text-decoration: underline; text-underline-offset: 4px; }
 .models-count, .models-filters button, .models-link, .models-search input, .model-provider,
 .model-value-line, .model-price-heading, .model-price-row dt, .model-price-pending,
-.billing-tag, .model-rate, .model-price-unit {
+.billing-tag, .model-price-unit {
   font-family: var(--landing-label-font);
   font-weight: 450;
   font-style: normal;
