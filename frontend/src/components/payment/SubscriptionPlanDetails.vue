@@ -42,7 +42,6 @@ const facts = computed(() => {
   for (const [key, label] of [
     ['daily_limit_usd', 'payment.planCard.dailyLimit'],
     ['weekly_limit_usd', 'payment.planCard.weeklyLimit'],
-    ['monthly_limit_usd', 'payment.planCard.monthlyLimit'],
   ] as const) {
     const value = plan[key]
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) rows.push({ label, value: formatPaymentAmount(value, 'USD') })

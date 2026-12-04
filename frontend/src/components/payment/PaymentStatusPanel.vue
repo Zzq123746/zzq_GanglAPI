@@ -84,6 +84,12 @@
         <p class="text-sm">{{ t('payment.orders.orderNo') }}</p>
         <p class="mt-1 break-all font-mono text-sm select-all">{{ displayOrderNumber }}</p>
         <p class="mt-4 text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.waiting') }}</p>
+        <div v-if="authStore.isAdmin" class="mt-3 space-y-2" data-testid="manual-receipt-admin-help">
+          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('manualPayment.adminReceiptHint') }}</p>
+          <a href="/admin/orders" target="_blank" rel="noopener noreferrer" class="btn btn-secondary inline-flex items-center gap-2 text-sm">
+            {{ t('manualPayment.openOrderManagement') }}<Icon name="externalLink" size="sm" aria-hidden="true" />
+          </a>
+        </div>
         <p class="mt-3 font-mono text-xl">{{ countdownDisplay }}</p>
       </div>
       <button class="btn btn-secondary w-full" :disabled="cancelling" @click="handleCancel">{{ t('payment.qr.cancelOrder') }}</button>
@@ -234,6 +240,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePaymentStore } from '@/stores/payment'
 import { useAppStore } from '@/stores'
+import { useAuthStore } from '@/stores/auth'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
@@ -273,6 +280,7 @@ const i18n = useI18n()
 const { t } = i18n
 const paymentStore = usePaymentStore()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 
 const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const qrUrl = ref('')

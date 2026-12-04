@@ -7,7 +7,9 @@ export default {
   "wxpayQRCode": "微信收款码",
   "scanTitle": "扫码付款",
   "instructions": "请使用对应的支付应用扫码，手动输入上方金额，并在转账备注中填写下方订单号。",
-  "waiting": "付款后请等待管理员核实收款。确认到账后，余额或订阅会自动更新。请勿重复付款。",
+  "waiting": "付款后请等待管理员核实到账。确认后系统会自动充值、开通或续订。请勿重复付款。",
+  "adminReceiptHint": "管理员：请先在微信或支付宝账单核实收款，再到订单管理找到上方订单号，点击「核实到账」。",
+  "openOrderManagement": "前往订单管理核实到账",
   "imageUnavailable": "收款码暂不可用，请联系管理员。",
   "confirmReceipt": "核实到账",
   "confirmTitle": "确认这笔转账已到账",
@@ -15,5 +17,5 @@ export default {
   "tradeNo": "收款交易单号",
   "receivedAmount": "实际收到金额（CNY）",
   "confirmed": "到账已确认，订单开始处理",
-  "confirmAction": "已核实到账，确认充值"
+  "confirmAction": "已核实到账，处理订单"
 }

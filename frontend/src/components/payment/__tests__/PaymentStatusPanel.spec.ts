@@ -6,6 +6,7 @@ const cancelOrder = vi.hoisted(() => vi.fn())
 const verifyOrder = vi.hoisted(() => vi.fn())
 const showError = vi.hoisted(() => vi.fn())
 const toCanvas = vi.hoisted(() => vi.fn())
+const authState = vi.hoisted(() => ({ isAdmin: false }))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -28,6 +29,8 @@ vi.mock('@/stores', () => ({
     showError,
   }),
 }))
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => authState }))
 
 vi.mock('@/api/payment', () => ({
   paymentAPI: {
@@ -67,6 +70,7 @@ describe('PaymentStatusPanel', () => {
     verifyOrder.mockReset()
     showError.mockReset()
     toCanvas.mockReset().mockResolvedValue(undefined)
+    authState.isAdmin = false
   })
 
   afterEach(() => {
@@ -85,6 +89,7 @@ describe('PaymentStatusPanel', () => {
     expect(wrapper.find('canvas').exists()).toBe(false)
     expect(wrapper.find('a[download]').exists()).toBe(false)
     expect(wrapper.text()).toContain('manualPayment.waiting')
+    expect(wrapper.find('[data-testid="manual-receipt-admin-help"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('sub2_manual_42')
     await vi.advanceTimersByTimeAsync(9000)
     expect(verifyOrder).not.toHaveBeenCalled()
@@ -93,6 +98,24 @@ describe('PaymentStatusPanel', () => {
     pollOrderStatus.mockResolvedValue(orderFactory('COMPLETED'))
     await vi.advanceTimersByTimeAsync(3000)
     expect(wrapper.emitted('success')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('gives administrators an order-management link while payment still awaits confirmation', async () => {
+    authState.isAdmin = true
+    pollOrderStatus.mockResolvedValue(orderFactory('PENDING'))
+    const wrapper = mount(PaymentStatusPanel, {
+      props: { orderId: 42, qrCode: '/payment-qr/alipay-collection.jpg', paymentMode: 'manual',
+        expiresAt: '2099-01-01T12:30:00Z', paymentType: 'alipay', outTradeNo: 'ganglapi_test_order', payAmount: 50 },
+      global: { stubs: { Icon: true } },
+    })
+    await flushPromises()
+    const help = wrapper.get('[data-testid="manual-receipt-admin-help"]')
+    expect(help.text()).toContain('manualPayment.adminReceiptHint')
+    expect(help.get('a').attributes('href')).toBe('/admin/orders')
+    expect(help.get('a').attributes('target')).toBe('_blank')
+    expect(wrapper.emitted('success')).toBeUndefined()
+    expect(verifyOrder).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

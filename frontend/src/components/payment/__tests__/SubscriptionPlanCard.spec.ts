@@ -166,13 +166,16 @@ describe("SubscriptionPlanCard", () => {
     const summary = mount(SubscriptionPlanDetails, { props: { plan: wrapper.props("plan") }, global: { plugins: [i18n, createPinia()] } });
     expect(summary.text()).not.toContain("openai_订阅");
     expect(summary.text()).not.toContain("Includes advanced models and priority support.");
+    expect(summary.text()).not.toContain("Monthly limit");
+    expect(summary.text()).not.toContain("$100.00");
     summary.unmount();
     expect(wrapper.text()).not.toContain("OpenAI");
     expect(wrapper.find('.plan-card-meta').exists()).toBe(false);
     expect(wrapper.get('.standard-offer').text()).toBe("30days");
     expect(wrapper.get('.plan-card-details').text()).toContain("Daily limit$10.00");
     expect(wrapper.get('.plan-card-details').text()).toContain("Weekly limit$50.00");
-    expect(wrapper.get('.plan-card-details').text()).toContain("Monthly limit$100.00");
+    expect(wrapper.get('.plan-card-details').text()).not.toContain("Monthly limit");
+    expect(wrapper.get('.plan-card-details').text()).not.toContain("$100.00");
     expect(wrapper.get('.plan-card-details').text()).toContain("Rate×2.5");
     expect(wrapper.get('.plan-card-details').text()).toContain("18:00-22:00 ×3");
     expect(wrapper.find('.sr-only').exists()).toBe(false);
