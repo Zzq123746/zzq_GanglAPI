@@ -1,7 +1,8 @@
-// Set the saved theme before styles load; new visitors start in dark mode.
+// Apply only GanglAPI's manual preference before styles load. A legacy generic
+// "theme=light" value is not treated as a new, explicit choice for this site.
 (function () {
   var theme = 'dark'
-  try { if (localStorage.getItem('theme') === 'light') theme = 'light' } catch (_) { /* Use the default when storage is blocked. */ }
+  try { if (localStorage.getItem('ganglapi.theme.preference') === 'light') theme = 'light' } catch (_) { /* Use the default when storage is blocked. */ }
   document.documentElement.classList.toggle('dark', theme === 'dark')
   document.documentElement.dataset.theme = theme
   document.documentElement.style.colorScheme = theme

@@ -1,6 +1,10 @@
 import { readonly, ref } from 'vue'
 
 type Theme = 'light' | 'dark'
+// Only an explicit selection in GanglAPI persists under this key. The legacy
+// generic "theme" key can predate the dark default or belong to another app.
+// Keep this in sync with public/theme-init.js, which runs before the app loads.
+const THEME_PREFERENCE_KEY = 'ganglapi.theme.preference'
 const isDark = ref(true)
 let preference: Theme | null = null
 let stopSync: (() => void) | undefined
@@ -8,7 +12,7 @@ let transitionTimer: ReturnType<typeof setTimeout> | undefined
 
 function readPreference(): Theme | null {
   try {
-    const value = localStorage.getItem('theme')
+    const value = localStorage.getItem(THEME_PREFERENCE_KEY)
     return value === 'light' || value === 'dark' ? value : null
   } catch { return null }
 }
@@ -28,7 +32,7 @@ export function initializeTheme(): () => void {
   const sync = () => applyTheme(preference !== 'light')
   sync()
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== 'theme' && event.key !== null) return
+    if (event.key !== THEME_PREFERENCE_KEY && event.key !== null) return
     preference = readPreference()
     sync()
   }
@@ -45,7 +49,7 @@ export function initializeTheme(): () => void {
 function setTheme(theme: Theme) {
   initializeTheme()
   preference = theme
-  try { localStorage.setItem('theme', theme) } catch { /* Keep in-memory choice when storage is unavailable. */ }
+  try { localStorage.setItem(THEME_PREFERENCE_KEY, theme) } catch { /* Keep in-memory choice when storage is unavailable. */ }
   clearTimeout(transitionTimer)
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     document.documentElement.classList.add('theme-switching')
