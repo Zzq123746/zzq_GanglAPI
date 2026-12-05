@@ -45,6 +45,7 @@ func TestPublicHomepageMonitoringIsOptInAndSeparateFromConsoleAccess(t *testing.
 	reader := &monitorUserReaderStub{rows: []*service.UserMonitorView{
 		{ID: 99, Name: "private monitor", GroupName: "secret-group", Provider: "openai", PrimaryModel: "private-model"},
 		{ID: 100, Name: "internal name", GroupName: "source-A", Provider: "openai", PrimaryModel: "gpt-6-astra", PublicOnHomepage: true,
+			SpeedTestEnabled: true, OutputSpeed: &service.MonitorOutputSpeed{TokensPerSecond: 40, SampleCount: 3, MeasuredAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)},
 			LatestQuota: &domain.MonitorQuotaSnapshot{Source: "secret-balance"}, Availability7d: 97,
 			Timeline: []service.UserMonitorTimelinePoint{{CheckedAt: time.Now(), Status: "operational"}}},
 	}, detail: &service.UserMonitorDetail{ID: 100, Name: "internal name", GroupName: "source-A", Provider: "openai", PublicOnHomepage: true}}
@@ -64,6 +65,8 @@ func TestPublicHomepageMonitoringIsOptInAndSeparateFromConsoleAccess(t *testing.
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	require.Len(t, body.Data.Items, 1)
 	require.Equal(t, "gpt-6-astra", body.Data.Items[0]["primary_model"])
+	require.Equal(t, true, body.Data.Items[0]["speed_test_enabled"])
+	require.Contains(t, w.Body.String(), `"tokens_per_second":40`)
 	for _, key := range []string{"id", "name", "group_name", "visible_group_ids", "endpoint", "api_key", "latest_quota"} {
 		require.NotContains(t, body.Data.Items[0], key)
 	}

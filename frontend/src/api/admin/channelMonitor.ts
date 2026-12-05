@@ -77,6 +77,8 @@ export interface ChannelMonitor {
   group_name: string
   share_with_subscription_groups?: boolean
   public_on_homepage?: boolean
+  speed_test_enabled?: boolean
+  speed_test_interval_seconds?: number
   enabled: boolean
   interval_seconds: number
   /** 每次调度在 interval 基础上 ± [0, jitter] 的随机偏移（秒），0 = 固定间隔 */
@@ -147,6 +149,8 @@ export interface CreateParams {
   group_name?: string
   share_with_subscription_groups?: boolean
   public_on_homepage?: boolean
+  speed_test_enabled?: boolean
+  speed_test_interval_seconds?: number
   enabled?: boolean
   interval_seconds: number
   jitter_seconds?: number

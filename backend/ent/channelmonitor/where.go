@@ -115,6 +115,16 @@ func PublicOnHomepage(v bool) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldEQ(FieldPublicOnHomepage, v))
 }
 
+// SpeedTestIntervalSeconds applies equality check predicate on the "speed_test_interval_seconds" field. It's identical to SpeedTestIntervalSecondsEQ.
+func SpeedTestIntervalSeconds(v int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldSpeedTestIntervalSeconds, v))
+}
+
+// SpeedTestEnabled applies equality check predicate on the "speed_test_enabled" field. It's identical to SpeedTestEnabledEQ.
+func SpeedTestEnabled(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldSpeedTestEnabled, v))
+}
+
 // Enabled applies equality check predicate on the "enabled" field. It's identical to EnabledEQ.
 func Enabled(v bool) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldEQ(FieldEnabled, v))
@@ -783,6 +793,56 @@ func PublicOnHomepageEQ(v bool) predicate.ChannelMonitor {
 // PublicOnHomepageNEQ applies the NEQ predicate on the "public_on_homepage" field.
 func PublicOnHomepageNEQ(v bool) predicate.ChannelMonitor {
 	return predicate.ChannelMonitor(sql.FieldNEQ(FieldPublicOnHomepage, v))
+}
+
+// SpeedTestIntervalSecondsEQ applies the EQ predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsEQ(v int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldSpeedTestIntervalSeconds, v))
+}
+
+// SpeedTestIntervalSecondsNEQ applies the NEQ predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsNEQ(v int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldNEQ(FieldSpeedTestIntervalSeconds, v))
+}
+
+// SpeedTestIntervalSecondsIn applies the In predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsIn(vs ...int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldIn(FieldSpeedTestIntervalSeconds, vs...))
+}
+
+// SpeedTestIntervalSecondsNotIn applies the NotIn predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsNotIn(vs ...int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldNotIn(FieldSpeedTestIntervalSeconds, vs...))
+}
+
+// SpeedTestIntervalSecondsGT applies the GT predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsGT(v int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldGT(FieldSpeedTestIntervalSeconds, v))
+}
+
+// SpeedTestIntervalSecondsGTE applies the GTE predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsGTE(v int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldGTE(FieldSpeedTestIntervalSeconds, v))
+}
+
+// SpeedTestIntervalSecondsLT applies the LT predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsLT(v int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldLT(FieldSpeedTestIntervalSeconds, v))
+}
+
+// SpeedTestIntervalSecondsLTE applies the LTE predicate on the "speed_test_interval_seconds" field.
+func SpeedTestIntervalSecondsLTE(v int) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldLTE(FieldSpeedTestIntervalSeconds, v))
+}
+
+// SpeedTestEnabledEQ applies the EQ predicate on the "speed_test_enabled" field.
+func SpeedTestEnabledEQ(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldEQ(FieldSpeedTestEnabled, v))
+}
+
+// SpeedTestEnabledNEQ applies the NEQ predicate on the "speed_test_enabled" field.
+func SpeedTestEnabledNEQ(v bool) predicate.ChannelMonitor {
+	return predicate.ChannelMonitor(sql.FieldNEQ(FieldSpeedTestEnabled, v))
 }
 
 // EnabledEQ applies the EQ predicate on the "enabled" field.

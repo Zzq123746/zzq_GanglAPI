@@ -21,6 +21,8 @@ export default {
   "rateLabel": "分组倍率",
   "rateHint": "相对于该分组模型基础定价的计费倍率，并非官方价格折扣。",
   "throughput": "吞吐",
+  "outputSpeed": "输出",
+  "outputSpeedHint": "流式探测的近似可见文本输出速度：最近 3 个测速周期内最后 3 次有效样本的中位数，不是用户实际请求或全站吞吐量。暂无有效样本时显示 —。",
   "throughputHint": "近 24 小时监测窗口内的平均 Token 吞吐率（TPM ÷ 60），不是单次请求的输出速度。",
   "latency": "延迟",
   "ttft": "首字延迟",

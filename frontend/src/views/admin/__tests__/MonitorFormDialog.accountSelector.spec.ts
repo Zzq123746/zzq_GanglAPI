@@ -170,6 +170,22 @@ describe('MonitorFormDialog linked account selector', () => {
     monitorUpdate.mockReset().mockResolvedValue({})
   })
 
+  it.each([
+    [600, 'speedTest10m'], [1800, 'speedTest30m'], [3600, 'speedTest1h'], [10800, 'speedTest3h'],
+  ])('saves the chosen independent speed interval %s without changing the probe schedule', async (seconds, label) => {
+    const wrapper = mountDialog(makeMonitor({ speed_test_enabled: true, speed_test_interval_seconds: 600 }))
+    await flushPromises()
+    await wrapper.get('[data-testid="monitor-speed-interval"] button').trigger('click')
+    await nextTick()
+    const dropdown = document.body.querySelector<HTMLElement>('.select-dropdown-portal')!
+    expect(dropdown.querySelectorAll('.select-option')).toHaveLength(4)
+    clickOption(dropdown, `admin.channelMonitor.form.${label}`)
+    await nextTick()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(monitorUpdate).toHaveBeenCalledWith(42, expect.objectContaining({ speed_test_enabled: true, speed_test_interval_seconds: seconds, interval_seconds: 60 }))
+  })
+
   it('persists shared-pool visibility without changing the probe key or source group', async () => {
     const wrapper = mountDialog(makeMonitor({ group_name: 'pool-A', share_with_subscription_groups: true, public_on_homepage: true }))
     await flushPromises()

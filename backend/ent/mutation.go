@@ -14620,6 +14620,9 @@ type ChannelMonitorMutation struct {
 	group_name                     *string
 	share_with_subscription_groups *bool
 	public_on_homepage             *bool
+	speed_test_interval_seconds    *int
+	addspeed_test_interval_seconds *int
+	speed_test_enabled             *bool
 	enabled                        *bool
 	interval_seconds               *int
 	addinterval_seconds            *int
@@ -15309,6 +15312,98 @@ func (m *ChannelMonitorMutation) ResetPublicOnHomepage() {
 	m.public_on_homepage = nil
 }
 
+// SetSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field.
+func (m *ChannelMonitorMutation) SetSpeedTestIntervalSeconds(i int) {
+	m.speed_test_interval_seconds = &i
+	m.addspeed_test_interval_seconds = nil
+}
+
+// SpeedTestIntervalSeconds returns the value of the "speed_test_interval_seconds" field in the mutation.
+func (m *ChannelMonitorMutation) SpeedTestIntervalSeconds() (r int, exists bool) {
+	v := m.speed_test_interval_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSpeedTestIntervalSeconds returns the old "speed_test_interval_seconds" field's value of the ChannelMonitor entity.
+// If the ChannelMonitor object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChannelMonitorMutation) OldSpeedTestIntervalSeconds(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSpeedTestIntervalSeconds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSpeedTestIntervalSeconds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSpeedTestIntervalSeconds: %w", err)
+	}
+	return oldValue.SpeedTestIntervalSeconds, nil
+}
+
+// AddSpeedTestIntervalSeconds adds i to the "speed_test_interval_seconds" field.
+func (m *ChannelMonitorMutation) AddSpeedTestIntervalSeconds(i int) {
+	if m.addspeed_test_interval_seconds != nil {
+		*m.addspeed_test_interval_seconds += i
+	} else {
+		m.addspeed_test_interval_seconds = &i
+	}
+}
+
+// AddedSpeedTestIntervalSeconds returns the value that was added to the "speed_test_interval_seconds" field in this mutation.
+func (m *ChannelMonitorMutation) AddedSpeedTestIntervalSeconds() (r int, exists bool) {
+	v := m.addspeed_test_interval_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSpeedTestIntervalSeconds resets all changes to the "speed_test_interval_seconds" field.
+func (m *ChannelMonitorMutation) ResetSpeedTestIntervalSeconds() {
+	m.speed_test_interval_seconds = nil
+	m.addspeed_test_interval_seconds = nil
+}
+
+// SetSpeedTestEnabled sets the "speed_test_enabled" field.
+func (m *ChannelMonitorMutation) SetSpeedTestEnabled(b bool) {
+	m.speed_test_enabled = &b
+}
+
+// SpeedTestEnabled returns the value of the "speed_test_enabled" field in the mutation.
+func (m *ChannelMonitorMutation) SpeedTestEnabled() (r bool, exists bool) {
+	v := m.speed_test_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSpeedTestEnabled returns the old "speed_test_enabled" field's value of the ChannelMonitor entity.
+// If the ChannelMonitor object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChannelMonitorMutation) OldSpeedTestEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSpeedTestEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSpeedTestEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSpeedTestEnabled: %w", err)
+	}
+	return oldValue.SpeedTestEnabled, nil
+}
+
+// ResetSpeedTestEnabled resets all changes to the "speed_test_enabled" field.
+func (m *ChannelMonitorMutation) ResetSpeedTestEnabled() {
+	m.speed_test_enabled = nil
+}
+
 // SetEnabled sets the "enabled" field.
 func (m *ChannelMonitorMutation) SetEnabled(b bool) {
 	m.enabled = &b
@@ -15914,7 +16009,7 @@ func (m *ChannelMonitorMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChannelMonitorMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 25)
 	if m.created_at != nil {
 		fields = append(fields, channelmonitor.FieldCreatedAt)
 	}
@@ -15956,6 +16051,12 @@ func (m *ChannelMonitorMutation) Fields() []string {
 	}
 	if m.public_on_homepage != nil {
 		fields = append(fields, channelmonitor.FieldPublicOnHomepage)
+	}
+	if m.speed_test_interval_seconds != nil {
+		fields = append(fields, channelmonitor.FieldSpeedTestIntervalSeconds)
+	}
+	if m.speed_test_enabled != nil {
+		fields = append(fields, channelmonitor.FieldSpeedTestEnabled)
 	}
 	if m.enabled != nil {
 		fields = append(fields, channelmonitor.FieldEnabled)
@@ -16020,6 +16121,10 @@ func (m *ChannelMonitorMutation) Field(name string) (ent.Value, bool) {
 		return m.ShareWithSubscriptionGroups()
 	case channelmonitor.FieldPublicOnHomepage:
 		return m.PublicOnHomepage()
+	case channelmonitor.FieldSpeedTestIntervalSeconds:
+		return m.SpeedTestIntervalSeconds()
+	case channelmonitor.FieldSpeedTestEnabled:
+		return m.SpeedTestEnabled()
 	case channelmonitor.FieldEnabled:
 		return m.Enabled()
 	case channelmonitor.FieldIntervalSeconds:
@@ -16075,6 +16180,10 @@ func (m *ChannelMonitorMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldShareWithSubscriptionGroups(ctx)
 	case channelmonitor.FieldPublicOnHomepage:
 		return m.OldPublicOnHomepage(ctx)
+	case channelmonitor.FieldSpeedTestIntervalSeconds:
+		return m.OldSpeedTestIntervalSeconds(ctx)
+	case channelmonitor.FieldSpeedTestEnabled:
+		return m.OldSpeedTestEnabled(ctx)
 	case channelmonitor.FieldEnabled:
 		return m.OldEnabled(ctx)
 	case channelmonitor.FieldIntervalSeconds:
@@ -16200,6 +16309,20 @@ func (m *ChannelMonitorMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetPublicOnHomepage(v)
 		return nil
+	case channelmonitor.FieldSpeedTestIntervalSeconds:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSpeedTestIntervalSeconds(v)
+		return nil
+	case channelmonitor.FieldSpeedTestEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSpeedTestEnabled(v)
+		return nil
 	case channelmonitor.FieldEnabled:
 		v, ok := value.(bool)
 		if !ok {
@@ -16274,6 +16397,9 @@ func (m *ChannelMonitorMutation) AddedFields() []string {
 	if m.addaccount_id != nil {
 		fields = append(fields, channelmonitor.FieldAccountID)
 	}
+	if m.addspeed_test_interval_seconds != nil {
+		fields = append(fields, channelmonitor.FieldSpeedTestIntervalSeconds)
+	}
 	if m.addinterval_seconds != nil {
 		fields = append(fields, channelmonitor.FieldIntervalSeconds)
 	}
@@ -16293,6 +16419,8 @@ func (m *ChannelMonitorMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case channelmonitor.FieldAccountID:
 		return m.AddedAccountID()
+	case channelmonitor.FieldSpeedTestIntervalSeconds:
+		return m.AddedSpeedTestIntervalSeconds()
 	case channelmonitor.FieldIntervalSeconds:
 		return m.AddedIntervalSeconds()
 	case channelmonitor.FieldJitterSeconds:
@@ -16314,6 +16442,13 @@ func (m *ChannelMonitorMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddAccountID(v)
+		return nil
+	case channelmonitor.FieldSpeedTestIntervalSeconds:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSpeedTestIntervalSeconds(v)
 		return nil
 	case channelmonitor.FieldIntervalSeconds:
 		v, ok := value.(int)
@@ -16437,6 +16572,12 @@ func (m *ChannelMonitorMutation) ResetField(name string) error {
 		return nil
 	case channelmonitor.FieldPublicOnHomepage:
 		m.ResetPublicOnHomepage()
+		return nil
+	case channelmonitor.FieldSpeedTestIntervalSeconds:
+		m.ResetSpeedTestIntervalSeconds()
+		return nil
+	case channelmonitor.FieldSpeedTestEnabled:
+		m.ResetSpeedTestEnabled()
 		return nil
 	case channelmonitor.FieldEnabled:
 		m.ResetEnabled()

@@ -173,6 +173,34 @@ func (_c *ChannelMonitorCreate) SetNillablePublicOnHomepage(v *bool) *ChannelMon
 	return _c
 }
 
+// SetSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field.
+func (_c *ChannelMonitorCreate) SetSpeedTestIntervalSeconds(v int) *ChannelMonitorCreate {
+	_c.mutation.SetSpeedTestIntervalSeconds(v)
+	return _c
+}
+
+// SetNillableSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field if the given value is not nil.
+func (_c *ChannelMonitorCreate) SetNillableSpeedTestIntervalSeconds(v *int) *ChannelMonitorCreate {
+	if v != nil {
+		_c.SetSpeedTestIntervalSeconds(*v)
+	}
+	return _c
+}
+
+// SetSpeedTestEnabled sets the "speed_test_enabled" field.
+func (_c *ChannelMonitorCreate) SetSpeedTestEnabled(v bool) *ChannelMonitorCreate {
+	_c.mutation.SetSpeedTestEnabled(v)
+	return _c
+}
+
+// SetNillableSpeedTestEnabled sets the "speed_test_enabled" field if the given value is not nil.
+func (_c *ChannelMonitorCreate) SetNillableSpeedTestEnabled(v *bool) *ChannelMonitorCreate {
+	if v != nil {
+		_c.SetSpeedTestEnabled(*v)
+	}
+	return _c
+}
+
 // SetEnabled sets the "enabled" field.
 func (_c *ChannelMonitorCreate) SetEnabled(v bool) *ChannelMonitorCreate {
 	_c.mutation.SetEnabled(v)
@@ -383,6 +411,14 @@ func (_c *ChannelMonitorCreate) defaults() {
 		v := channelmonitor.DefaultPublicOnHomepage
 		_c.mutation.SetPublicOnHomepage(v)
 	}
+	if _, ok := _c.mutation.SpeedTestIntervalSeconds(); !ok {
+		v := channelmonitor.DefaultSpeedTestIntervalSeconds
+		_c.mutation.SetSpeedTestIntervalSeconds(v)
+	}
+	if _, ok := _c.mutation.SpeedTestEnabled(); !ok {
+		v := channelmonitor.DefaultSpeedTestEnabled
+		_c.mutation.SetSpeedTestEnabled(v)
+	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		v := channelmonitor.DefaultEnabled
 		_c.mutation.SetEnabled(v)
@@ -478,6 +514,12 @@ func (_c *ChannelMonitorCreate) check() error {
 	}
 	if _, ok := _c.mutation.PublicOnHomepage(); !ok {
 		return &ValidationError{Name: "public_on_homepage", err: errors.New(`ent: missing required field "ChannelMonitor.public_on_homepage"`)}
+	}
+	if _, ok := _c.mutation.SpeedTestIntervalSeconds(); !ok {
+		return &ValidationError{Name: "speed_test_interval_seconds", err: errors.New(`ent: missing required field "ChannelMonitor.speed_test_interval_seconds"`)}
+	}
+	if _, ok := _c.mutation.SpeedTestEnabled(); !ok {
+		return &ValidationError{Name: "speed_test_enabled", err: errors.New(`ent: missing required field "ChannelMonitor.speed_test_enabled"`)}
 	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		return &ValidationError{Name: "enabled", err: errors.New(`ent: missing required field "ChannelMonitor.enabled"`)}
@@ -594,6 +636,14 @@ func (_c *ChannelMonitorCreate) createSpec() (*ChannelMonitor, *sqlgraph.CreateS
 	if value, ok := _c.mutation.PublicOnHomepage(); ok {
 		_spec.SetField(channelmonitor.FieldPublicOnHomepage, field.TypeBool, value)
 		_node.PublicOnHomepage = value
+	}
+	if value, ok := _c.mutation.SpeedTestIntervalSeconds(); ok {
+		_spec.SetField(channelmonitor.FieldSpeedTestIntervalSeconds, field.TypeInt, value)
+		_node.SpeedTestIntervalSeconds = value
+	}
+	if value, ok := _c.mutation.SpeedTestEnabled(); ok {
+		_spec.SetField(channelmonitor.FieldSpeedTestEnabled, field.TypeBool, value)
+		_node.SpeedTestEnabled = value
 	}
 	if value, ok := _c.mutation.Enabled(); ok {
 		_spec.SetField(channelmonitor.FieldEnabled, field.TypeBool, value)
@@ -899,6 +949,36 @@ func (u *ChannelMonitorUpsert) SetPublicOnHomepage(v bool) *ChannelMonitorUpsert
 // UpdatePublicOnHomepage sets the "public_on_homepage" field to the value that was provided on create.
 func (u *ChannelMonitorUpsert) UpdatePublicOnHomepage() *ChannelMonitorUpsert {
 	u.SetExcluded(channelmonitor.FieldPublicOnHomepage)
+	return u
+}
+
+// SetSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field.
+func (u *ChannelMonitorUpsert) SetSpeedTestIntervalSeconds(v int) *ChannelMonitorUpsert {
+	u.Set(channelmonitor.FieldSpeedTestIntervalSeconds, v)
+	return u
+}
+
+// UpdateSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field to the value that was provided on create.
+func (u *ChannelMonitorUpsert) UpdateSpeedTestIntervalSeconds() *ChannelMonitorUpsert {
+	u.SetExcluded(channelmonitor.FieldSpeedTestIntervalSeconds)
+	return u
+}
+
+// AddSpeedTestIntervalSeconds adds v to the "speed_test_interval_seconds" field.
+func (u *ChannelMonitorUpsert) AddSpeedTestIntervalSeconds(v int) *ChannelMonitorUpsert {
+	u.Add(channelmonitor.FieldSpeedTestIntervalSeconds, v)
+	return u
+}
+
+// SetSpeedTestEnabled sets the "speed_test_enabled" field.
+func (u *ChannelMonitorUpsert) SetSpeedTestEnabled(v bool) *ChannelMonitorUpsert {
+	u.Set(channelmonitor.FieldSpeedTestEnabled, v)
+	return u
+}
+
+// UpdateSpeedTestEnabled sets the "speed_test_enabled" field to the value that was provided on create.
+func (u *ChannelMonitorUpsert) UpdateSpeedTestEnabled() *ChannelMonitorUpsert {
+	u.SetExcluded(channelmonitor.FieldSpeedTestEnabled)
 	return u
 }
 
@@ -1291,6 +1371,41 @@ func (u *ChannelMonitorUpsertOne) SetPublicOnHomepage(v bool) *ChannelMonitorUps
 func (u *ChannelMonitorUpsertOne) UpdatePublicOnHomepage() *ChannelMonitorUpsertOne {
 	return u.Update(func(s *ChannelMonitorUpsert) {
 		s.UpdatePublicOnHomepage()
+	})
+}
+
+// SetSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field.
+func (u *ChannelMonitorUpsertOne) SetSpeedTestIntervalSeconds(v int) *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetSpeedTestIntervalSeconds(v)
+	})
+}
+
+// AddSpeedTestIntervalSeconds adds v to the "speed_test_interval_seconds" field.
+func (u *ChannelMonitorUpsertOne) AddSpeedTestIntervalSeconds(v int) *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.AddSpeedTestIntervalSeconds(v)
+	})
+}
+
+// UpdateSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertOne) UpdateSpeedTestIntervalSeconds() *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdateSpeedTestIntervalSeconds()
+	})
+}
+
+// SetSpeedTestEnabled sets the "speed_test_enabled" field.
+func (u *ChannelMonitorUpsertOne) SetSpeedTestEnabled(v bool) *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetSpeedTestEnabled(v)
+	})
+}
+
+// UpdateSpeedTestEnabled sets the "speed_test_enabled" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertOne) UpdateSpeedTestEnabled() *ChannelMonitorUpsertOne {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdateSpeedTestEnabled()
 	})
 }
 
@@ -1873,6 +1988,41 @@ func (u *ChannelMonitorUpsertBulk) SetPublicOnHomepage(v bool) *ChannelMonitorUp
 func (u *ChannelMonitorUpsertBulk) UpdatePublicOnHomepage() *ChannelMonitorUpsertBulk {
 	return u.Update(func(s *ChannelMonitorUpsert) {
 		s.UpdatePublicOnHomepage()
+	})
+}
+
+// SetSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field.
+func (u *ChannelMonitorUpsertBulk) SetSpeedTestIntervalSeconds(v int) *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetSpeedTestIntervalSeconds(v)
+	})
+}
+
+// AddSpeedTestIntervalSeconds adds v to the "speed_test_interval_seconds" field.
+func (u *ChannelMonitorUpsertBulk) AddSpeedTestIntervalSeconds(v int) *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.AddSpeedTestIntervalSeconds(v)
+	})
+}
+
+// UpdateSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertBulk) UpdateSpeedTestIntervalSeconds() *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdateSpeedTestIntervalSeconds()
+	})
+}
+
+// SetSpeedTestEnabled sets the "speed_test_enabled" field.
+func (u *ChannelMonitorUpsertBulk) SetSpeedTestEnabled(v bool) *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.SetSpeedTestEnabled(v)
+	})
+}
+
+// UpdateSpeedTestEnabled sets the "speed_test_enabled" field to the value that was provided on create.
+func (u *ChannelMonitorUpsertBulk) UpdateSpeedTestEnabled() *ChannelMonitorUpsertBulk {
+	return u.Update(func(s *ChannelMonitorUpsert) {
+		s.UpdateSpeedTestEnabled()
 	})
 }
 

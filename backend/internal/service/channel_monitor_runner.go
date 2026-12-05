@@ -124,6 +124,10 @@ func (r *ChannelMonitorRunner) Start() {
 		return
 	}
 	r.started = true
+	if speed, ok := r.svc.(interface{ RunDueSpeedTests(context.Context) }); ok {
+		r.wg.Add(1)
+		go r.runSpeedLoop(speed)
+	}
 	r.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), monitorStartupLoadTimeout)
@@ -137,6 +141,22 @@ func (r *ChannelMonitorRunner) Start() {
 		r.Schedule(m)
 	}
 	slog.Info("channel_monitor: runner started", "scheduled_tasks", len(enabled))
+}
+
+// Independent, single-worker loop: a long speed sample never occupies probe workers.
+func (r *ChannelMonitorRunner) runSpeedLoop(speed interface{ RunDueSpeedTests(context.Context) }) {
+	defer r.wg.Done()
+	timer := time.NewTimer(20 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-r.parentCtx.Done():
+			return
+		case <-timer.C:
+			speed.RunDueSpeedTests(r.parentCtx)
+			timer.Reset(time.Minute)
+		}
+	}
 }
 
 // Schedule 为指定监控创建（或重置）独立定时任务。

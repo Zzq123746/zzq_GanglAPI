@@ -146,6 +146,9 @@ func (s *ChannelMonitorService) Get(ctx context.Context, id int64) (*ChannelMoni
 
 // Create 创建监控（内部加密 api_key）。
 func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCreateParams) (*ChannelMonitor, error) {
+	if !validSpeedTestInterval(defaultSpeedTestInterval(p.SpeedTestIntervalSeconds)) {
+		return nil, errInvalidSpeedTestInterval
+	}
 	if err := validateCreateParams(p); err != nil {
 		return nil, err
 	}
@@ -175,6 +178,8 @@ func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCrea
 		PublicOnHomepage:            p.PublicOnHomepage,
 		ShareWithSubscriptionGroups: p.ShareWithSubscriptionGroups,
 		Enabled:                     p.Enabled,
+		SpeedTestEnabled:            p.SpeedTestEnabled,
+		SpeedTestIntervalSeconds:    defaultSpeedTestInterval(p.SpeedTestIntervalSeconds),
 		IntervalSeconds:             p.IntervalSeconds,
 		JitterSeconds:               p.JitterSeconds,
 		CreatedBy:                   p.CreatedBy,
@@ -244,6 +249,8 @@ func (s *ChannelMonitorService) Duplicate(
 		PublicOnHomepage:            source.PublicOnHomepage,
 		ShareWithSubscriptionGroups: source.ShareWithSubscriptionGroups,
 		Enabled:                     false,
+		SpeedTestEnabled:            source.SpeedTestEnabled,
+		SpeedTestIntervalSeconds:    source.SpeedTestIntervalSeconds,
 		IntervalSeconds:             source.IntervalSeconds,
 		JitterSeconds:               source.JitterSeconds,
 		CreatedBy:                   createdBy,
@@ -952,6 +959,15 @@ func applyMonitorUpdate(existing *ChannelMonitor, p ChannelMonitorUpdateParams) 
 	}
 	if p.ShareWithSubscriptionGroups != nil {
 		existing.ShareWithSubscriptionGroups = *p.ShareWithSubscriptionGroups
+	}
+	if p.SpeedTestIntervalSeconds != nil {
+		if !validSpeedTestInterval(*p.SpeedTestIntervalSeconds) {
+			return errInvalidSpeedTestInterval
+		}
+		existing.SpeedTestIntervalSeconds = *p.SpeedTestIntervalSeconds
+	}
+	if p.SpeedTestEnabled != nil {
+		existing.SpeedTestEnabled = *p.SpeedTestEnabled
 	}
 	if p.Enabled != nil {
 		existing.Enabled = *p.Enabled

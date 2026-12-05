@@ -181,6 +181,18 @@
         <p class="mt-1 text-xs text-gray-400">{{ t('admin.channelMonitor.form.jitterSecondsHint') }}</p>
       </div>
 
+      <div v-if="usesProbePart" class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
+        <div class="flex items-center justify-between gap-4">
+          <label for="monitor-speed-test" class="input-label mb-0">{{ t('admin.channelMonitor.form.speedTest') }}</label>
+          <Toggle id="monitor-speed-test" v-model="form.speed_test_enabled" data-testid="monitor-speed-test" />
+        </div>
+        <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('admin.channelMonitor.form.speedTestHint') }}</p>
+        <div v-if="form.speed_test_enabled" class="mt-3">
+          <label for="monitor-speed-interval" class="input-label">{{ t('admin.channelMonitor.form.speedTestInterval') }}</label>
+          <Select id="monitor-speed-interval" v-model="form.speed_test_interval_seconds" :options="speedIntervalOptions" data-testid="monitor-speed-interval" />
+        </div>
+      </div>
+
       <div class="flex items-center justify-between">
         <label class="input-label mb-0">{{ t('admin.channelMonitor.form.enabled') }}</label>
         <Toggle v-model="form.enabled" />
@@ -347,6 +359,8 @@ interface MonitorForm {
   group_name: string
   share_with_subscription_groups: boolean
   public_on_homepage: boolean
+  speed_test_enabled: boolean
+  speed_test_interval_seconds: number
   interval_seconds: number
   jitter_seconds: number
   enabled: boolean
@@ -370,6 +384,8 @@ const form = reactive<MonitorForm>({
   group_name: '',
   share_with_subscription_groups: false,
   public_on_homepage: false,
+  speed_test_enabled: false,
+  speed_test_interval_seconds: 600,
   interval_seconds: systemDefaultInterval.value,
   jitter_seconds: 0,
   enabled: true,
@@ -380,6 +396,13 @@ const form = reactive<MonitorForm>({
 })
 
 // quota / quota_probe 需要关联账号；probe / quota_probe 需要探活字段。
+const speedIntervalOptions = computed(() => [
+  { value: 600, label: t('admin.channelMonitor.form.speedTest10m') },
+  { value: 1800, label: t('admin.channelMonitor.form.speedTest30m') },
+  { value: 3600, label: t('admin.channelMonitor.form.speedTest1h') },
+  { value: 10800, label: t('admin.channelMonitor.form.speedTest3h') },
+])
+
 const usesQuotaMode = computed(() => form.check_mode !== CHECK_MODE_PROBE)
 const usesProbePart = computed(() => form.check_mode !== CHECK_MODE_QUOTA)
 
@@ -759,6 +782,8 @@ function resetForm() {
   form.group_name = ''
   form.share_with_subscription_groups = false
   form.public_on_homepage = false
+  form.speed_test_enabled = false
+  form.speed_test_interval_seconds = 600
   form.interval_seconds = systemDefaultInterval.value
   form.jitter_seconds = 0
   form.enabled = true
@@ -783,6 +808,8 @@ function loadFromMonitor(m: ChannelMonitor) {
   form.group_name = m.group_name || ''
   form.share_with_subscription_groups = m.share_with_subscription_groups === true
   form.public_on_homepage = m.public_on_homepage === true
+  form.speed_test_enabled = m.speed_test_enabled === true
+  form.speed_test_interval_seconds = m.speed_test_interval_seconds || 600
   form.interval_seconds = m.interval_seconds || systemDefaultInterval.value
   form.jitter_seconds = m.jitter_seconds || 0
   form.enabled = m.enabled
@@ -853,6 +880,8 @@ function buildPayload(): CreateParams {
     group_name: form.group_name.trim(),
     share_with_subscription_groups: form.share_with_subscription_groups,
     public_on_homepage: usesProbePart.value && form.public_on_homepage,
+    speed_test_enabled: usesProbePart.value && form.speed_test_enabled,
+    speed_test_interval_seconds: form.speed_test_interval_seconds,
     enabled: form.enabled,
     interval_seconds: form.interval_seconds,
     jitter_seconds: form.jitter_seconds || 0,

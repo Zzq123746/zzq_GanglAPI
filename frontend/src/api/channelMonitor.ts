@@ -21,7 +21,16 @@ export interface MonitorTimelinePoint {
   checked_at: string
 }
 
+export interface MonitorOutputSpeed {
+  tokens_per_second: number
+  sample_count: number
+  measured_at: string
+  expires_at: string
+}
+
 export interface UserMonitorView {
+  speed_test_enabled?: boolean
+  output_speed?: MonitorOutputSpeed | null
   id: number
   name: string
   provider: Provider
@@ -77,7 +86,7 @@ export async function list(options?: { signal?: AbortSignal }): Promise<UserMoni
   return data
 }
 
-type PublicHomeMonitor = Pick<UserMonitorView, 'provider' | 'primary_model' | 'primary_status' | 'primary_latency_ms' | 'availability_7d' | 'timeline'>
+type PublicHomeMonitor = Pick<UserMonitorView, 'output_speed' | 'speed_test_enabled' | 'provider' | 'primary_model' | 'primary_status' | 'primary_latency_ms' | 'availability_7d' | 'timeline'>
 
 export async function listPublicHomepage(options?: { signal?: AbortSignal }): Promise<UserMonitorListResponse> {
   const { data } = await apiClient.get<{ items: PublicHomeMonitor[] }>('/home/model-monitoring', { signal: options?.signal })

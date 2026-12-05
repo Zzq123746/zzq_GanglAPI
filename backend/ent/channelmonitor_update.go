@@ -223,6 +223,41 @@ func (_u *ChannelMonitorUpdate) SetNillablePublicOnHomepage(v *bool) *ChannelMon
 	return _u
 }
 
+// SetSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field.
+func (_u *ChannelMonitorUpdate) SetSpeedTestIntervalSeconds(v int) *ChannelMonitorUpdate {
+	_u.mutation.ResetSpeedTestIntervalSeconds()
+	_u.mutation.SetSpeedTestIntervalSeconds(v)
+	return _u
+}
+
+// SetNillableSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field if the given value is not nil.
+func (_u *ChannelMonitorUpdate) SetNillableSpeedTestIntervalSeconds(v *int) *ChannelMonitorUpdate {
+	if v != nil {
+		_u.SetSpeedTestIntervalSeconds(*v)
+	}
+	return _u
+}
+
+// AddSpeedTestIntervalSeconds adds value to the "speed_test_interval_seconds" field.
+func (_u *ChannelMonitorUpdate) AddSpeedTestIntervalSeconds(v int) *ChannelMonitorUpdate {
+	_u.mutation.AddSpeedTestIntervalSeconds(v)
+	return _u
+}
+
+// SetSpeedTestEnabled sets the "speed_test_enabled" field.
+func (_u *ChannelMonitorUpdate) SetSpeedTestEnabled(v bool) *ChannelMonitorUpdate {
+	_u.mutation.SetSpeedTestEnabled(v)
+	return _u
+}
+
+// SetNillableSpeedTestEnabled sets the "speed_test_enabled" field if the given value is not nil.
+func (_u *ChannelMonitorUpdate) SetNillableSpeedTestEnabled(v *bool) *ChannelMonitorUpdate {
+	if v != nil {
+		_u.SetSpeedTestEnabled(*v)
+	}
+	return _u
+}
+
 // SetEnabled sets the "enabled" field.
 func (_u *ChannelMonitorUpdate) SetEnabled(v bool) *ChannelMonitorUpdate {
 	_u.mutation.SetEnabled(v)
@@ -635,6 +670,15 @@ func (_u *ChannelMonitorUpdate) sqlSave(ctx context.Context) (_node int, err err
 	if value, ok := _u.mutation.PublicOnHomepage(); ok {
 		_spec.SetField(channelmonitor.FieldPublicOnHomepage, field.TypeBool, value)
 	}
+	if value, ok := _u.mutation.SpeedTestIntervalSeconds(); ok {
+		_spec.SetField(channelmonitor.FieldSpeedTestIntervalSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSpeedTestIntervalSeconds(); ok {
+		_spec.AddField(channelmonitor.FieldSpeedTestIntervalSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.SpeedTestEnabled(); ok {
+		_spec.SetField(channelmonitor.FieldSpeedTestEnabled, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(channelmonitor.FieldEnabled, field.TypeBool, value)
 	}
@@ -1000,6 +1044,41 @@ func (_u *ChannelMonitorUpdateOne) SetPublicOnHomepage(v bool) *ChannelMonitorUp
 func (_u *ChannelMonitorUpdateOne) SetNillablePublicOnHomepage(v *bool) *ChannelMonitorUpdateOne {
 	if v != nil {
 		_u.SetPublicOnHomepage(*v)
+	}
+	return _u
+}
+
+// SetSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field.
+func (_u *ChannelMonitorUpdateOne) SetSpeedTestIntervalSeconds(v int) *ChannelMonitorUpdateOne {
+	_u.mutation.ResetSpeedTestIntervalSeconds()
+	_u.mutation.SetSpeedTestIntervalSeconds(v)
+	return _u
+}
+
+// SetNillableSpeedTestIntervalSeconds sets the "speed_test_interval_seconds" field if the given value is not nil.
+func (_u *ChannelMonitorUpdateOne) SetNillableSpeedTestIntervalSeconds(v *int) *ChannelMonitorUpdateOne {
+	if v != nil {
+		_u.SetSpeedTestIntervalSeconds(*v)
+	}
+	return _u
+}
+
+// AddSpeedTestIntervalSeconds adds value to the "speed_test_interval_seconds" field.
+func (_u *ChannelMonitorUpdateOne) AddSpeedTestIntervalSeconds(v int) *ChannelMonitorUpdateOne {
+	_u.mutation.AddSpeedTestIntervalSeconds(v)
+	return _u
+}
+
+// SetSpeedTestEnabled sets the "speed_test_enabled" field.
+func (_u *ChannelMonitorUpdateOne) SetSpeedTestEnabled(v bool) *ChannelMonitorUpdateOne {
+	_u.mutation.SetSpeedTestEnabled(v)
+	return _u
+}
+
+// SetNillableSpeedTestEnabled sets the "speed_test_enabled" field if the given value is not nil.
+func (_u *ChannelMonitorUpdateOne) SetNillableSpeedTestEnabled(v *bool) *ChannelMonitorUpdateOne {
+	if v != nil {
+		_u.SetSpeedTestEnabled(*v)
 	}
 	return _u
 }
@@ -1445,6 +1524,15 @@ func (_u *ChannelMonitorUpdateOne) sqlSave(ctx context.Context) (_node *ChannelM
 	}
 	if value, ok := _u.mutation.PublicOnHomepage(); ok {
 		_spec.SetField(channelmonitor.FieldPublicOnHomepage, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SpeedTestIntervalSeconds(); ok {
+		_spec.SetField(channelmonitor.FieldSpeedTestIntervalSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSpeedTestIntervalSeconds(); ok {
+		_spec.AddField(channelmonitor.FieldSpeedTestIntervalSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.SpeedTestEnabled(); ok {
+		_spec.SetField(channelmonitor.FieldSpeedTestEnabled, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(channelmonitor.FieldEnabled, field.TypeBool, value)

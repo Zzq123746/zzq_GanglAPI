@@ -14,6 +14,22 @@ function matrix() {
 }
 
 describe('homepage model monitoring', () => {
+  it('uses fresh measured output speed without exposing traffic scale or changing probe results', () => {
+    const probe = { provider: 'openai', primary_model: 'gpt-6-astra', group_name: 'Standard', availability_7d: 91,
+      primary_latency_ms: 5000, speed_test_enabled: true,
+      output_speed: { tokens_per_second: 40, sample_count: 3, measured_at: new Date().toISOString(), expires_at: new Date(Date.now() + 9 * 3600_000).toISOString() },
+      timeline: [{ checked_at: new Date().toISOString(), status: 'degraded' }] } as UserMonitorView
+    const data = homeModelMonitoring('gpt-6-astra', group, null, [probe], true)!
+    expect(data.outputSpeed).toBe(40)
+    expect(data.throughput).toBeNull()
+    expect(data.latency).toBe(5000)
+    expect(data.successRate).toBe(91)
+    expect(data.points[0].state).toBe('warning')
+    expect(homeModelMonitoring('gpt-6-astra', { ...group, name: 'Other' }, null, [probe])).toBeNull()
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [{ ...probe, speed_test_enabled: false }])?.outputSpeed).toBeNull()
+    probe.output_speed!.expires_at = new Date(Date.now() - 1).toISOString()
+    expect(homeModelMonitoring('gpt-6-astra', group, null, [probe])?.outputSpeed).toBeNull()
+  })
   it('shares the same probe only with group IDs authorized by the server and prefers dedicated probes', () => {
     const shared = { primary_model: 'gpt-6-astra', group_name: 'Source pool', provider: 'openai', share_with_subscription_groups: true,
       visible_group_ids: [1, 2], availability_7d: 98, primary_latency_ms: 500, timeline: [{ checked_at: '2026-12-03T10:00:00Z', status: 'operational' }] } as UserMonitorView

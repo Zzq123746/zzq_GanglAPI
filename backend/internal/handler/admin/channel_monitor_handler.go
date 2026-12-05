@@ -39,6 +39,8 @@ func NewChannelMonitorHandler(monitorService *service.ChannelMonitorService) *Ch
 // --- Request / Response ---
 
 type channelMonitorCreateRequest struct {
+	SpeedTestIntervalSeconds    int               `json:"speed_test_interval_seconds" binding:"omitempty,oneof=600 1800 3600 10800"`
+	SpeedTestEnabled            bool              `json:"speed_test_enabled"`
 	Name                        string            `json:"name" binding:"required,max=100"`
 	Provider                    string            `json:"provider" binding:"required,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go"`
 	APIMode                     string            `json:"api_mode" binding:"omitempty,oneof=chat_completions responses"`
@@ -65,6 +67,8 @@ type channelMonitorCreateRequest struct {
 }
 
 type channelMonitorUpdateRequest struct {
+	SpeedTestIntervalSeconds    *int               `json:"speed_test_interval_seconds" binding:"omitempty,oneof=600 1800 3600 10800"`
+	SpeedTestEnabled            *bool              `json:"speed_test_enabled"`
 	Name                        *string            `json:"name" binding:"omitempty,max=100"`
 	Provider                    *string            `json:"provider" binding:"omitempty,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go"`
 	APIMode                     *string            `json:"api_mode" binding:"omitempty,oneof=chat_completions responses"`
@@ -90,6 +94,8 @@ type channelMonitorUpdateRequest struct {
 }
 
 type channelMonitorResponse struct {
+	SpeedTestIntervalSeconds    int                                  `json:"speed_test_interval_seconds"`
+	SpeedTestEnabled            bool                                 `json:"speed_test_enabled"`
 	ID                          int64                                `json:"id"`
 	Name                        string                               `json:"name"`
 	Provider                    string                               `json:"provider"`
@@ -181,6 +187,8 @@ func channelMonitorToResponse(m *service.ChannelMonitor) *channelMonitorResponse
 		PublicOnHomepage:            m.PublicOnHomepage,
 		ShareWithSubscriptionGroups: m.ShareWithSubscriptionGroups,
 		Enabled:                     m.Enabled,
+		SpeedTestEnabled:            m.SpeedTestEnabled,
+		SpeedTestIntervalSeconds:    m.SpeedTestIntervalSeconds,
 		IntervalSeconds:             m.IntervalSeconds,
 		JitterSeconds:               m.JitterSeconds,
 		CreatedBy:                   m.CreatedBy,
@@ -355,6 +363,8 @@ func (h *ChannelMonitorHandler) Create(c *gin.Context) {
 		PublicOnHomepage:            req.PublicOnHomepage,
 		ShareWithSubscriptionGroups: req.ShareWithSubscriptionGroups,
 		Enabled:                     enabled,
+		SpeedTestEnabled:            req.SpeedTestEnabled,
+		SpeedTestIntervalSeconds:    req.SpeedTestIntervalSeconds,
 		IntervalSeconds:             req.IntervalSeconds,
 		JitterSeconds:               req.JitterSeconds,
 		CreatedBy:                   subject.UserID,
@@ -453,6 +463,8 @@ func (h *ChannelMonitorHandler) Update(c *gin.Context) {
 		PublicOnHomepage:            req.PublicOnHomepage,
 		ShareWithSubscriptionGroups: req.ShareWithSubscriptionGroups,
 		Enabled:                     req.Enabled,
+		SpeedTestEnabled:            req.SpeedTestEnabled,
+		SpeedTestIntervalSeconds:    req.SpeedTestIntervalSeconds,
 		IntervalSeconds:             req.IntervalSeconds,
 		JitterSeconds:               req.JitterSeconds,
 		TemplateID:                  req.TemplateID,

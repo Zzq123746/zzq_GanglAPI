@@ -12,6 +12,8 @@ import (
 // A dedicated public DTO excludes internal monitor IDs/names, groups, endpoints,
 // credentials and account quota snapshots even when quota display is enabled.
 type publicHomeMonitor struct {
+	SpeedTestEnabled bool                              `json:"speed_test_enabled,omitempty"`
+	OutputSpeed      *service.MonitorOutputSpeed       `json:"output_speed,omitempty"`
 	Provider         string                            `json:"provider"`
 	PrimaryModel     string                            `json:"primary_model"`
 	PrimaryStatus    string                            `json:"primary_status"`
@@ -67,6 +69,6 @@ func publicHomeMonitorFromView(view *service.UserMonitorView) publicHomeMonitor 
 	for _, point := range view.Timeline {
 		timeline = append(timeline, channelMonitorUserTimelinePoint{Status: point.Status, LatencyMs: point.LatencyMs, CheckedAt: point.CheckedAt.UTC().Format(time.RFC3339)})
 	}
-	return publicHomeMonitor{Provider: view.Provider, PrimaryModel: view.PrimaryModel, PrimaryStatus: view.PrimaryStatus,
+	return publicHomeMonitor{SpeedTestEnabled: view.SpeedTestEnabled, OutputSpeed: view.OutputSpeed, Provider: view.Provider, PrimaryModel: view.PrimaryModel, PrimaryStatus: view.PrimaryStatus,
 		PrimaryLatencyMs: view.PrimaryLatencyMs, Availability7d: view.Availability7d, Timeline: timeline}
 }

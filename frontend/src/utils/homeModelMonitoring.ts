@@ -5,6 +5,8 @@ import type { MonitorMatrixResponse, MonitorMetric, MonitorHealth } from '@/api/
 export interface HomeModelMonitoring {
   latency: number | null
   throughput: number | null
+  outputSpeed?: number | null
+  speedTestEnabled?: boolean
   successRate: number | null
   kind: 'requests' | 'probes'
   updatedAt: string
@@ -57,6 +59,12 @@ export function homeModelMonitoring(
   const rate = numberOrNull(probe.availability_7d)
   return {
     latency: numberOrNull(probe.primary_latency_ms), throughput: null,
+    speedTestEnabled: probe.speed_test_enabled === true,
+    outputSpeed: probe.speed_test_enabled === true && probe.output_speed
+      && Date.parse(probe.output_speed.expires_at) > Date.now()
+      && probe.output_speed.sample_count > 0
+      && numberOrNull(probe.output_speed.tokens_per_second) !== null && probe.output_speed.tokens_per_second > 0
+      ? probe.output_speed.tokens_per_second : null,
     successRate: rate != null && rate <= 100 ? rate : null, kind: 'probes',
     updatedAt: points.at(-1)?.checked_at || '',
     points: points.map(point => ({ time: point.checked_at, state: point.status === 'operational' ? 'healthy' : point.status === 'degraded' ? 'warning' : point.status === 'failed' || point.status === 'error' ? 'critical' : 'unknown' })),

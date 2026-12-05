@@ -47,6 +47,10 @@ type ChannelMonitor struct {
 	ShareWithSubscriptionGroups bool `json:"share_with_subscription_groups,omitempty"`
 	// Publish sanitized model health results on the homepage, independently of dashboard permissions
 	PublicOnHomepage bool `json:"public_on_homepage,omitempty"`
+	// Speed sampling interval: 600, 1800, 3600 or 10800 seconds
+	SpeedTestIntervalSeconds int `json:"speed_test_interval_seconds,omitempty"`
+	// Opt-in independent streaming output speed sampling
+	SpeedTestEnabled bool `json:"speed_test_enabled,omitempty"`
 	// Enabled holds the value of the "enabled" field.
 	Enabled bool `json:"enabled,omitempty"`
 	// IntervalSeconds holds the value of the "interval_seconds" field.
@@ -120,9 +124,9 @@ func (*ChannelMonitor) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case channelmonitor.FieldExtraModels, channelmonitor.FieldExtraHeaders, channelmonitor.FieldBodyOverride:
 			values[i] = new([]byte)
-		case channelmonitor.FieldShareWithSubscriptionGroups, channelmonitor.FieldPublicOnHomepage, channelmonitor.FieldEnabled:
+		case channelmonitor.FieldShareWithSubscriptionGroups, channelmonitor.FieldPublicOnHomepage, channelmonitor.FieldSpeedTestEnabled, channelmonitor.FieldEnabled:
 			values[i] = new(sql.NullBool)
-		case channelmonitor.FieldID, channelmonitor.FieldAccountID, channelmonitor.FieldIntervalSeconds, channelmonitor.FieldJitterSeconds, channelmonitor.FieldCreatedBy, channelmonitor.FieldTemplateID:
+		case channelmonitor.FieldID, channelmonitor.FieldAccountID, channelmonitor.FieldSpeedTestIntervalSeconds, channelmonitor.FieldIntervalSeconds, channelmonitor.FieldJitterSeconds, channelmonitor.FieldCreatedBy, channelmonitor.FieldTemplateID:
 			values[i] = new(sql.NullInt64)
 		case channelmonitor.FieldName, channelmonitor.FieldProvider, channelmonitor.FieldCheckMode, channelmonitor.FieldAPIMode, channelmonitor.FieldEndpoint, channelmonitor.FieldAPIKeyEncrypted, channelmonitor.FieldPrimaryModel, channelmonitor.FieldGroupName, channelmonitor.FieldBodyOverrideMode:
 			values[i] = new(sql.NullString)
@@ -235,6 +239,18 @@ func (_m *ChannelMonitor) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field public_on_homepage", values[i])
 			} else if value.Valid {
 				_m.PublicOnHomepage = value.Bool
+			}
+		case channelmonitor.FieldSpeedTestIntervalSeconds:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field speed_test_interval_seconds", values[i])
+			} else if value.Valid {
+				_m.SpeedTestIntervalSeconds = int(value.Int64)
+			}
+		case channelmonitor.FieldSpeedTestEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field speed_test_enabled", values[i])
+			} else if value.Valid {
+				_m.SpeedTestEnabled = value.Bool
 			}
 		case channelmonitor.FieldEnabled:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -389,6 +405,12 @@ func (_m *ChannelMonitor) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("public_on_homepage=")
 	builder.WriteString(fmt.Sprintf("%v", _m.PublicOnHomepage))
+	builder.WriteString(", ")
+	builder.WriteString("speed_test_interval_seconds=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SpeedTestIntervalSeconds))
+	builder.WriteString(", ")
+	builder.WriteString("speed_test_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SpeedTestEnabled))
 	builder.WriteString(", ")
 	builder.WriteString("enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Enabled))

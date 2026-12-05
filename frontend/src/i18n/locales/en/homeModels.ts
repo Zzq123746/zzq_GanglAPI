@@ -21,6 +21,8 @@ export default {
   "rateLabel": "Group rate",
   "rateHint": "Multiplier on this group’s base model prices, not a discount against official pricing.",
   "throughput": "Throughput",
+  "outputSpeed": "Output",
+  "outputSpeedHint": "Approximate visible-text speed from streaming probes: median of the last 3 valid samples within 3 sampling intervals, not user request speed or total traffic. — means no valid sample.",
   "throughputHint": "Average token throughput over the last 24 hours (TPM / 60), not the output speed of a single request.",
   "latency": "Latency",
   "ttft": "TTFT",

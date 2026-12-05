@@ -2,6 +2,7 @@
   <footer class="model-health" :class="{ 'has-throughput': data?.throughput != null }">
     <template v-if="data">
       <div class="model-metrics">
+        <span v-if="data.speedTestEnabled" class="model-output-speed" :title="t('homeModels.outputSpeedHint')"><Icon name="chart" size="sm" /><span class="model-output-label">{{ t('homeModels.outputSpeed') }}</span><strong>{{ data.outputSpeed == null ? '—' : data.outputSpeed.toFixed(1) }} <small v-if="data.outputSpeed != null">tok/s</small></strong></span>
         <span v-if="data.throughput != null" class="model-throughput" :title="t('homeModels.throughputHint')"><Icon name="chart" size="sm" /><strong>{{ data.throughput.toFixed(1) }} <small>t/s</small></strong></span>
         <span :title="t(data.kind === 'requests' ? 'homeModels.ttftHint' : 'homeModels.probeHint')"><Icon name="clock" size="sm" /><span class="model-latency-label">{{ t(data.kind === 'requests' ? 'homeModels.ttft' : 'homeModels.latency') }}</span><strong>{{ data.latency == null ? '—' : (data.latency / 1000).toFixed(2) + ' s' }}</strong></span>
       </div>
@@ -49,6 +50,7 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
 .model-metrics svg { color: var(--landing-accent); width: 13px; height: 13px; flex: 0 0 auto; }
 .model-metrics strong { color: var(--card-ink); font-family: var(--card-numeral-font, var(--experience-ui-font)); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .model-metrics small { font-size: 10px; }
+.model-output-speed svg { color: var(--health-green); }
 .model-health-history { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex: 1; min-width: 0; margin-left: auto; white-space: nowrap; }
 .model-health-bars { flex: 0 1 110px; min-width: 20px; height: 20px; display: flex; align-items: center; gap: 2px; }
 .model-health-bars > span { flex: 1 1 0; min-width: 1px; max-width: 4px; height: 17px; border-radius: 3px; background: var(--health-green); }
@@ -62,6 +64,7 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
 .model-health-empty { display: flex; align-items: center; gap: 7px; color: var(--card-body); font-size: 11px; min-height: 24px; }
 .model-health-empty > svg { width: 14px; height: 14px; flex-shrink: 0; }
 @container (max-width: 400px) { .model-throughput { display: none !important; } }
+@container (max-width: 400px) { .model-output-label { display: none; } .model-metrics { gap: 7px; } }
 @container (max-width: 320px) { .model-latency-label { display: none; } .model-health { gap: 7px; } .model-health-bars { gap: 1.5px; } }
 @container (max-width: 260px) { .model-health-history { gap: 5px; } }
 </style>

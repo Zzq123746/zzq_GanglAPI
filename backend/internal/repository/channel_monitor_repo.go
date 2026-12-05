@@ -51,6 +51,8 @@ func (r *channelMonitorRepository) Create(ctx context.Context, m *service.Channe
 		SetPublicOnHomepage(m.PublicOnHomepage).
 		SetShareWithSubscriptionGroups(m.ShareWithSubscriptionGroups).
 		SetEnabled(m.Enabled).
+		SetSpeedTestEnabled(m.SpeedTestEnabled).
+		SetSpeedTestIntervalSeconds(int(service.MonitorSpeedIntervalFor(m).Seconds())).
 		SetIntervalSeconds(m.IntervalSeconds).
 		SetJitterSeconds(m.JitterSeconds).
 		SetCreatedBy(m.CreatedBy).
@@ -125,6 +127,8 @@ func (r *channelMonitorRepository) Update(ctx context.Context, m *service.Channe
 		SetPublicOnHomepage(m.PublicOnHomepage).
 		SetShareWithSubscriptionGroups(m.ShareWithSubscriptionGroups).
 		SetEnabled(m.Enabled).
+		SetSpeedTestEnabled(m.SpeedTestEnabled).
+		SetSpeedTestIntervalSeconds(int(service.MonitorSpeedIntervalFor(m).Seconds())).
 		SetIntervalSeconds(m.IntervalSeconds).
 		SetJitterSeconds(m.JitterSeconds).
 		SetExtraHeaders(channelMonitorHeadersForPersistence(m)).
@@ -786,6 +790,8 @@ func entToServiceMonitor(row *dbent.ChannelMonitor) *service.ChannelMonitor {
 		PublicOnHomepage:            row.PublicOnHomepage,
 		ShareWithSubscriptionGroups: row.ShareWithSubscriptionGroups,
 		Enabled:                     row.Enabled,
+		SpeedTestEnabled:            row.SpeedTestEnabled,
+		SpeedTestIntervalSeconds:    row.SpeedTestIntervalSeconds,
 		IntervalSeconds:             row.IntervalSeconds,
 		JitterSeconds:               row.JitterSeconds,
 		LastCheckedAt:               row.LastCheckedAt,

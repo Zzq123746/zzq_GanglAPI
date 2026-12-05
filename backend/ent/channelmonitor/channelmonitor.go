@@ -43,6 +43,10 @@ const (
 	FieldShareWithSubscriptionGroups = "share_with_subscription_groups"
 	// FieldPublicOnHomepage holds the string denoting the public_on_homepage field in the database.
 	FieldPublicOnHomepage = "public_on_homepage"
+	// FieldSpeedTestIntervalSeconds holds the string denoting the speed_test_interval_seconds field in the database.
+	FieldSpeedTestIntervalSeconds = "speed_test_interval_seconds"
+	// FieldSpeedTestEnabled holds the string denoting the speed_test_enabled field in the database.
+	FieldSpeedTestEnabled = "speed_test_enabled"
 	// FieldEnabled holds the string denoting the enabled field in the database.
 	FieldEnabled = "enabled"
 	// FieldIntervalSeconds holds the string denoting the interval_seconds field in the database.
@@ -109,6 +113,8 @@ var Columns = []string{
 	FieldGroupName,
 	FieldShareWithSubscriptionGroups,
 	FieldPublicOnHomepage,
+	FieldSpeedTestIntervalSeconds,
+	FieldSpeedTestEnabled,
 	FieldEnabled,
 	FieldIntervalSeconds,
 	FieldJitterSeconds,
@@ -163,6 +169,10 @@ var (
 	DefaultShareWithSubscriptionGroups bool
 	// DefaultPublicOnHomepage holds the default value on creation for the "public_on_homepage" field.
 	DefaultPublicOnHomepage bool
+	// DefaultSpeedTestIntervalSeconds holds the default value on creation for the "speed_test_interval_seconds" field.
+	DefaultSpeedTestIntervalSeconds int
+	// DefaultSpeedTestEnabled holds the default value on creation for the "speed_test_enabled" field.
+	DefaultSpeedTestEnabled bool
 	// DefaultEnabled holds the default value on creation for the "enabled" field.
 	DefaultEnabled bool
 	// IntervalSecondsValidator is a validator for the "interval_seconds" field. It is called by the builders before save.
@@ -281,6 +291,16 @@ func ByShareWithSubscriptionGroups(opts ...sql.OrderTermOption) OrderOption {
 // ByPublicOnHomepage orders the results by the public_on_homepage field.
 func ByPublicOnHomepage(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPublicOnHomepage, opts...).ToFunc()
+}
+
+// BySpeedTestIntervalSeconds orders the results by the speed_test_interval_seconds field.
+func BySpeedTestIntervalSeconds(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSpeedTestIntervalSeconds, opts...).ToFunc()
+}
+
+// BySpeedTestEnabled orders the results by the speed_test_enabled field.
+func BySpeedTestEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSpeedTestEnabled, opts...).ToFunc()
 }
 
 // ByEnabled orders the results by the enabled field.

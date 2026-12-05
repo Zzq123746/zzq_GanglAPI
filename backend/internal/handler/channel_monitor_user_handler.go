@@ -68,11 +68,13 @@ func (h *ChannelMonitorUserHandler) quotaVisible(c *gin.Context) bool {
 // --- Response ---
 
 type channelMonitorUserListItem struct {
-	ID                          int64  `json:"id"`
-	Name                        string `json:"name"`
-	Provider                    string `json:"provider"`
-	GroupName                   string `json:"group_name"`
-	ShareWithSubscriptionGroups bool   `json:"share_with_subscription_groups"`
+	SpeedTestEnabled            bool                        `json:"speed_test_enabled,omitempty"`
+	OutputSpeed                 *service.MonitorOutputSpeed `json:"output_speed,omitempty"`
+	ID                          int64                       `json:"id"`
+	Name                        string                      `json:"name"`
+	Provider                    string                      `json:"provider"`
+	GroupName                   string                      `json:"group_name"`
+	ShareWithSubscriptionGroups bool                        `json:"share_with_subscription_groups"`
 	// Only the viewer's authorized group IDs are exposed, never other users' grants.
 	VisibleGroupIDs      []int64                              `json:"visible_group_ids,omitempty"`
 	PrimaryModel         string                               `json:"primary_model"`
@@ -133,6 +135,8 @@ func userMonitorViewToItem(v *service.UserMonitorView, includeQuota bool) channe
 		})
 	}
 	item := channelMonitorUserListItem{
+		OutputSpeed:                 v.OutputSpeed,
+		SpeedTestEnabled:            v.SpeedTestEnabled,
 		ID:                          v.ID,
 		Name:                        v.Name,
 		Provider:                    v.Provider,
