@@ -66,7 +66,7 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
   --health-amber: #98600c;
   --health-red: #bd3a50;
   --health-muted: #71829b;
-  --health-speed: #315c94;
+  --health-speed: #264e85;
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--card-rule);
@@ -85,7 +85,7 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
   --health-amber: #e2ac56;
   --health-red: #f07981;
   --health-muted: #8495af;
-  --health-speed: #b7d4ff;
+  --health-speed: #d4e5ff;
 }
 .model-health-history { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; white-space: nowrap; }
 .model-health-rate {
@@ -114,9 +114,9 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
 .model-health-bars > .health-unknown { height: 3px; background: var(--health-muted); opacity: .55; }
 .model-metrics { display: inline-flex; align-items: center; flex: 0 0 auto; gap: 12px; padding-left: 12px; border-left: 1px solid var(--card-rule); white-space: nowrap; }
 .model-metrics > span { display: inline-flex; align-items: center; gap: 4px; }
-.model-metrics svg { width: 12px; height: 12px; flex: 0 0 auto; color: var(--card-reference, var(--card-body)); }
-.model-metrics strong { display: inline-flex; align-items: baseline; gap: 2px; color: var(--card-ink); font-size: 12px; font-weight: 600; letter-spacing: -.015em; }
-.model-metrics small { color: var(--card-reference, var(--card-body)); font-size: 8px; font-weight: 500; letter-spacing: 0; }
+.model-metrics svg { width: 13px; height: 13px; flex: 0 0 auto; color: var(--card-body); }
+.model-metrics strong { display: inline-flex; align-items: baseline; gap: 3px; color: var(--card-ink); font-size: 14px; font-weight: 750; letter-spacing: -.015em; }
+.model-metrics small { color: var(--card-body); font-size: 9px; font-weight: 550; letter-spacing: 0; }
 .model-output-speed strong, .model-output-speed svg { color: var(--health-speed); }
 .model-health-empty { display: flex; align-items: center; gap: 7px; color: var(--card-body); font-family: var(--card-ui-font, var(--landing-label-font)); font-size: 11px; min-height: 24px; }
 .model-health-empty > svg { width: 14px; height: 14px; flex-shrink: 0; }
@@ -128,8 +128,8 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
   .model-health-bars { gap: 1.5px; }
   .model-metrics { gap: 8px; padding-left: 8px; }
   .model-metrics > span { gap: 3px; }
-  .model-metrics strong { font-size: 11px; }
-  .model-metrics svg { width: 11px; height: 11px; }
+  .model-metrics strong { font-size: 13px; }
+  .model-metrics svg { width: 12px; height: 12px; }
 }
 @container (max-width: 260px) {
   .model-health, .model-metrics { gap: 6px; }
@@ -137,6 +137,7 @@ const rateTitle = computed(() => `${t(props.data?.kind === 'requests' ? 'homeMod
   .model-health-bars { gap: 1px; min-width: 24px; }
   .model-health-rate { min-width: 44px; padding-inline: 5px; }
   .model-metrics { padding-left: 6px; }
+  .model-metrics strong { font-size: 12px; }
 }
 @container (max-width: 230px) { .model-metrics svg { display: none; } }
 </style>
