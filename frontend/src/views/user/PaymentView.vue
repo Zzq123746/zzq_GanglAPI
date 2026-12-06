@@ -280,10 +280,6 @@
                 <path d="M824.8 613.2c-16-51.4-34.4-94.6-62.7-165.3C766.5 262.2 689.3 112 511.5 112 331.7 112 256.2 265.2 261 447.9c-28.4 70.8-46.7 113.7-62.7 165.3-34 109.5-23 154.8-14.6 155.8 18 2.2 70.1-82.4 70.1-82.4 0 49 25.2 112.9 79.8 159-26.4 8.1-85.7 29.9-71.6 53.8 11.4 19.3 196.2 12.3 249.5 6.3 53.3 6 238.1 13 249.5-6.3 14.1-23.8-45.3-45.7-71.6-53.8 54.6-46.2 79.8-110.1 79.8-159 0 0 52.1 84.6 70.1 82.4 8.5-1.1 19.5-46.4-14.5-155.8z" />
               </svg>
               <strong>{{ merchantQQ }}</strong>
-              <button type="button" :aria-label="t('payment.purchaseNotes.copyQQ')" :title="t(qqCopied ? 'common.copied' : 'payment.purchaseNotes.copyQQ')" @click="copyMerchantQQ">
-                <Icon :name="qqCopied ? 'check' : 'copy'" size="sm" aria-hidden="true" />
-                <span role="status">{{ t(qqCopied ? 'common.copied' : 'common.copy') }}</span>
-              </button>
             </div>
           </div>
           <details v-if="paymentPhase === 'select' && (activeTab === 'subscription' || !checkout.balance_disabled)" :key="activeTab" open data-testid="purchase-usage-notes">
@@ -388,16 +384,6 @@ const paymentStore = usePaymentStore()
 const subscriptionStore = useSubscriptionStore()
 const appStore = useAppStore()
 const merchantQQ = '502348912'
-const qqCopied = ref(false)
-
-async function copyMerchantQQ() {
-  try {
-    await navigator.clipboard.writeText(merchantQQ)
-    qqCopied.value = true
-  } catch {
-    appStore.showError(t('common.copyFailed'))
-  }
-}
 
 const user = computed(() => authStore.user)
 const activeSubscriptions = computed(() => subscriptionStore.activeSubscriptions)
@@ -1403,18 +1389,15 @@ onMounted(async () => {
 @container (max-width: 580px) {
   .billing-plan-options { grid-template-columns: minmax(0, 1fr); }
 }
-.billing-purchase-notes { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(0, 1.5fr); margin-top: 28px; padding: 24px 26px; border: 1px solid var(--billing-border); border-radius: 14px; background: var(--billing-surface); }
+.billing-purchase-notes { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(0, 1.5fr); margin-top: 28px; padding: 24px 0; }
 .billing-invoice { display: flex; flex-direction: column; justify-content: space-between; gap: 28px; min-width: 0; padding: 0 26px 4px 0; }
 .billing-invoice-intro { display: flex; align-items: flex-start; gap: 12px; }
 .billing-invoice-intro > svg { flex-shrink: 0; margin-top: 3px; color: var(--billing-accent); }
 .billing-invoice h3 { color: var(--billing-ink); font-size: 13px; line-height: 1.7; font-weight: 500; }
 .billing-invoice p { margin-top: 5px; color: var(--billing-muted); font-size: 12px; line-height: 1.9; }
-.billing-invoice-contact { display: flex; align-items: center; gap: 11px; min-width: 0; padding-left: 32px; }
-.billing-contact-icon { width: 22px; height: 22px; flex-shrink: 0; color: var(--billing-accent); }
-.billing-invoice-contact strong { color: var(--billing-ink); font-family: 'Gangl Contact Number', var(--experience-ui-font, sans-serif); font-size: 18px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; letter-spacing: .02em; user-select: all; }
-.billing-invoice-contact button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; margin-left: auto; padding: 7px 2px; color: var(--billing-accent); font-family: var(--experience-caption-font); font-size: 11px; white-space: nowrap; transition: color .18s; }
-.billing-invoice-contact button:hover { color: var(--billing-ink); }
-.billing-invoice-contact button > svg { width: 14px; height: 14px; }
+.billing-invoice-contact { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 18px; }
+.billing-contact-icon { width: 1em; height: 1em; flex-shrink: 0; color: var(--billing-accent); }
+.billing-invoice-contact strong { color: var(--billing-ink); font-family: 'Gangl Contact Number', var(--experience-ui-font, sans-serif); font-size: inherit; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; letter-spacing: .02em; user-select: all; }
 .billing-purchase-notes details { padding-left: 26px; border-left: 1px solid var(--billing-border); }
 .billing-purchase-notes summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; color: var(--billing-ink); font-size: 13px; font-weight: 500; }
 .billing-purchase-notes summary::-webkit-details-marker { display: none; }
@@ -1455,15 +1438,14 @@ onMounted(async () => {
   .billing-breakdown { padding-top: 20px; }
   .billing-methods { margin-top: 24px; }
   .billing-total { margin-top: 24px; }
-  .billing-purchase-notes { grid-template-columns: minmax(0, 1fr); margin-top: 24px; padding: 20px 18px; }
+  .billing-purchase-notes { grid-template-columns: minmax(0, 1fr); margin-top: 24px; padding: 20px 0; }
   .billing-invoice { min-height: 0; gap: 24px; padding: 0 0 22px; }
   .billing-purchase-notes details { border-left: 0; border-top: 1px solid var(--billing-border); padding: 18px 0 0; }
   .billing-subscription-grid { gap: 16px; }
   .billing-subscription-grid > .billing-plan-panel, .billing-subscription-grid > .billing-checkout { padding: 20px 16px; }
 }
 @media (max-width: 380px) {
-  .billing-invoice-contact { padding-left: 0; gap: 8px; }
-  .billing-invoice-contact strong { font-size: 17px; }
+  .billing-invoice-contact { gap: 10px; font-size: 17px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .billing-page *, .billing-page :deep(.amount-option), .billing-page :deep(.amount-arrow) { transition: none; }

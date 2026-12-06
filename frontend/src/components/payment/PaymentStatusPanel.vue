@@ -83,7 +83,6 @@
         <p v-else class="my-5 text-red-500">{{ t('manualPayment.imageUnavailable') }}</p>
         <p class="text-sm">{{ t('payment.orders.orderNo') }}</p>
         <p class="mt-1 break-all font-mono text-sm select-all">{{ displayOrderNumber }}</p>
-        <ManualPaymentRemarkNotice class="mx-auto mt-4 max-w-md" data-testid="manual-payment-remark" />
         <p class="mt-4 text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.waiting') }}</p>
         <div v-if="authStore.isAdmin" class="mt-3 space-y-2" data-testid="manual-receipt-admin-help">
           <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('manualPayment.adminReceiptHint') }}</p>
@@ -248,7 +247,6 @@ import { getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } 
 import { currencySymbol, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import type { PaymentOrder } from '@/types/payment'
 import Icon from '@/components/icons/Icon.vue'
-import ManualPaymentRemarkNotice from './ManualPaymentRemarkNotice.vue'
 import QRCode from 'qrcode'
 import alipayIcon from '@/assets/icons/alipay.svg'
 import wxpayIcon from '@/assets/icons/wxpay.svg'

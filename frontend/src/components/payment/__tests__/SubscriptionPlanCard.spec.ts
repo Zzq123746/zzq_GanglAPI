@@ -185,13 +185,16 @@ describe("SubscriptionPlanCard", () => {
   });
 
   it('keeps zero limits explicit and omits missing limits and duplicated credit declarations', () => {
-    const wrapper = mountPlanCard('openai', { daily_limit_usd: 0, weekly_limit_usd: null, monthly_limit_usd: undefined, features: ['到账额度 110（含赠送 10）', 'Priority support', 'Priority support'] });
+    const wrapper = mountPlanCard('openai', { daily_limit_usd: 0, weekly_limit_usd: null, monthly_limit_usd: undefined, features: ['到账额度 110（含赠送 10）', '有效期 30 天', '支持全部模型', 'Priority support', 'Priority support'] });
     const details = wrapper.get('.plan-card-details');
     expect(details.text()).toContain('Daily limit$0.00');
     expect(details.text()).not.toContain('Weekly limit');
     expect(details.text()).not.toContain('Monthly limit');
     expect(details.text()).not.toContain('Unlimited');
     expect(details.text()).not.toContain('到账额度');
+    expect(wrapper.text()).not.toContain('有效期 30 天');
+    expect(wrapper.text()).not.toContain('支持全部模型');
+    expect(wrapper.attributes('title')).not.toContain('有效期 30 天');
     expect(details.findAll('[role="listitem"]')).toHaveLength(1);
     expect(wrapper.find('.plan-card-meta').exists()).toBe(false);
     expect(wrapper.get('[data-testid="plan-bonus"]').text()).toContain('10%');

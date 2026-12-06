@@ -388,7 +388,6 @@ export default {
     purchaseNotes: {
       title: '购买与使用须知',
       invoiceTitle: '如需开具发票，请联系商家',
-      copyQQ: '复制商家 QQ 号',
       invoiceHint: '请提供订单号、发票抬头及所需开票信息，由商家协助办理。',
       balance: '订阅完成后，充值额度与赠送额度合并计入余额；多次充值可累计使用，每次充值按对应充值时间开始计算期限。',
       validity: '充值及赠送额度设有使用期限，未使用余额因时间推移而到期或清零。',

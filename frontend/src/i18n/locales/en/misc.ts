@@ -364,7 +364,6 @@ export default {
     purchaseNotes: {
       title: 'Purchase and usage notes',
       invoiceTitle: 'Need an invoice? Contact the merchant',
-      copyQQ: 'Copy merchant QQ number',
       invoiceHint: 'Provide your order number, billing name, and required invoice details for assistance.',
       balance: 'After subscribing, purchased and bonus credit are added to your balance. Multiple top-ups accumulate, and each top-up’s validity period starts at its own payment time.',
       validity: 'Purchased and bonus credit have a validity period. Unused balance expires or is cleared when that period ends.',

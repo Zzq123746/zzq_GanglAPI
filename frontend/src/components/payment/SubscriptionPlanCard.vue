@@ -48,7 +48,7 @@ import type { UserSubscription } from '@/types'
 import { planValiditySuffix } from './validity'
 import { currencySymbol, formatPaymentAmount } from '@/components/payment/currency'
 import { formatRechargeBonusNumber } from '@/utils/rechargeBonus'
-import { subscriptionCredit } from './subscriptionCredit'
+import { subscriptionCredit, subscriptionFeatures } from './subscriptionCredit'
 import SubscriptionPlanDetails from './SubscriptionPlanDetails.vue'
 
 const props = defineProps<{
@@ -81,7 +81,7 @@ const modelScopeLabels = computed(() => {
   if (platform.value !== 'antigravity') return []
   return (props.plan.supported_model_scopes || []).map(scope => MODEL_SCOPE_LABELS[scope] || scope)
 })
-const featureSummary = computed(() => [...props.plan.features, ...modelScopeLabels.value].filter(Boolean).join(' · '))
+const featureSummary = computed(() => [...subscriptionFeatures(props.plan), ...modelScopeLabels.value].filter(Boolean).join(' · '))
 </script>
 
 <style scoped src="./checkoutOptions.css"></style>

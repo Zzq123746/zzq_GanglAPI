@@ -51,9 +51,10 @@ export function subscriptionCredit(plan: Pick<SubscriptionPlan, 'features'>): Su
   }
 }
 
-/** Credit declarations already have their own amount display; retain other merchant benefits verbatim. */
+/** Omit the removed validity/all-models checklist lines; keep credit and other benefits intact. */
 export function subscriptionFeatures(plan: Pick<SubscriptionPlan, 'features'>): string[] {
   const credit = subscriptionCredit(plan)
   return [...new Set(plan.features.map(feature => feature.trim()).filter(Boolean))]
     .filter(feature => !credit || (!totalPattern.test(feature) && !bonusPattern.test(feature)))
+    .filter(feature => !/^(?:有效期\s*\d+\s*(?:天|周|个月|月|年)|支持全部模型)[。！!]?$/u.test(feature))
 }
