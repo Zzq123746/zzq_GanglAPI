@@ -3,7 +3,7 @@
     <header class="faq-header">
       <RouterLink to="/home" class="faq-brand"><BrandMark :src="siteLogo" /><span class="brand-wordmark">{{ siteName }}</span></RouterLink>
       <div class="faq-controls">
-        <RouterLink to="/docs/quickstart">{{ t('experience.apiDocs') }}</RouterLink>
+        <RouterLink to="/docs/quickstart" class="faq-doc-link">{{ t('experience.apiDocs') }}</RouterLink>
         <LocaleSwitcher text-only />
         <button class="experience-theme-toggle" :aria-label="t(isDark ? 'home.switchToLight' : 'home.switchToDark')" @click="toggleTheme"><Icon :name="isDark ? 'sun' : 'moon'" size="md" /></button>
       </div>
@@ -86,7 +86,24 @@ onMounted(loadContent)
 .faq-brand { font-size: 24px; }.faq-brand .brand-mark { width: 36px; height: 36px; }
 .faq-controls { gap: 18px; font-size: 14px; color: var(--experience-muted); }
 .faq-content { flex: 1; width: min(100%, 1040px); margin-inline: auto; padding: 36px 32px 88px; }
-.faq-back { min-height: 36px; margin-bottom: 36px; font-size: 14px; color: var(--experience-muted); }
+.faq-back { margin-bottom: 36px; }
+.faq-back, .faq-doc-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  font-family: var(--experience-caption-font);
+  font-size: 16px;
+  font-weight: 650;
+  font-style: normal;
+  letter-spacing: 0;
+  line-height: 1.5;
+  color: #254f90;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+.dark .faq-back, .dark .faq-doc-link { color: #d8e6ff; }
+.faq-back svg { width: 18px; height: 18px; stroke-width: 1.8; }
+.faq-back:hover, .faq-doc-link:hover { color: var(--experience-ink); text-decoration-line: underline; }
 .faq-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 28px; margin-bottom: 42px; }
 h1 { font-size: clamp(32px, 4.2vw, 48px); font-weight: 550; letter-spacing: -.035em; line-height: 1.3; }
 .faq-heading p { margin-top: 14px; color: var(--experience-muted); font-size: 15px; line-height: 1.8; }
