@@ -1,4 +1,7 @@
 export default {
+  "remarkTitle": "Add your order number to the transfer note",
+  "remarkBeforePay": "Activation or renewal follows receipt verification.",
+  "remarkAtPayment": "Credit or subscription activation follows receipt verification.",
   "expiredHint": "If you already paid, contact the administrator with your order number. They can confirm the receipt and fulfill this order. Do not pay twice.",
   "providerName": "Personal QR (manual confirmation)",
   "uploadHint": "Upload your original PNG, JPEG or WebP collection QR image (up to 2 MB). An administrator verifies transfers.",
