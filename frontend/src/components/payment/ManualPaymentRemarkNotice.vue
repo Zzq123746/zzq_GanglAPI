@@ -4,9 +4,8 @@
       <p class="text-xs">{{ t('manualPayment.remarkTitle') }}</p>
       <p class="mt-1.5 select-all break-all font-mono text-base text-slate-100">{{ orderNumber }}</p>
     </div>
-    <button type="button" class="manual-copy inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white"
+    <button type="button" class="manual-copy rounded-xl px-4 py-2.5 text-sm font-medium text-white"
       @click="copyToClipboard(orderNumber)">
-      <slot />
       {{ copied ? t('common.copied') : t('manualPayment.copyOrderNumber') }}
     </button>
   </div>
@@ -23,7 +22,7 @@ const { copied, copyToClipboard } = useClipboard()
 
 <style scoped>
 .manual-copy {
-  background: var(--manual-button-bg);
+  background: var(--manual-accent);
 }
-.manual-copy:hover { background: color-mix(in srgb, var(--manual-button-bg) 90%, white); }
+.manual-copy:hover { background: color-mix(in srgb, var(--manual-accent) 90%, white); }
 </style>
