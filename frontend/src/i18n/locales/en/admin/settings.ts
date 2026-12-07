@@ -42,8 +42,8 @@ export default {
           title: 'Available Channels',
           description: 'Show logged-in users an aggregate view of the channels, models and pricing they can access. Disabled by default.',
           configureLink: 'Configure model pricing in Channel Management > Channel Pricing',
-          enabled: 'Enable Available Channels',
-          enabledHint: 'When off, the sidebar entry is hidden and the endpoint returns an empty list.',
+          enabled: 'Show Available Channels in the user console',
+          enabledHint: 'Turn this off to hide the sidebar entry and redirect direct links to the dashboard.',
         },
         siteBillingMode: {
           title: 'Site Billing Mode',

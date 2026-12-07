@@ -16,12 +16,46 @@ const { t } = useI18n()
 </script>
 
 <style scoped>
-.manual-remark-notice { display: flex; align-items: flex-start; gap: 9px; padding: 12px 13px; border: 1px solid #e3d5bb; border-radius: 8px; background: #fff9ed; text-align: left; font-family: var(--experience-caption-font, sans-serif); }
-.manual-remark-notice > svg { flex-shrink: 0; margin-top: 3px; color: #97631c; }
-.manual-remark-notice > div { min-width: 0; }
-.manual-remark-notice h4 { margin: 0; color: #71491a; font-size: 13px; line-height: 1.6; font-weight: 650; }
-.manual-remark-description { margin: 4px 0 0; color: #695337; font-size: 11px; line-height: 1.7; }
-.dark .manual-remark-notice { border-color: #544a3b; background: #1c2637; }
+.manual-remark-notice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-inline-start: 2px solid #c38c42;
+  border-radius: 6px;
+  background: #fff8eb;
+  text-align: start;
+  font-family: var(--experience-caption-font, sans-serif);
+}
+
+.manual-remark-notice > svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: #97631c;
+}
+
+.manual-remark-notice h4 {
+  margin: 0;
+  color: #71491a;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.manual-remark-description {
+  margin: 2px 0 0;
+  color: #695337;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dark .manual-remark-notice {
+  border-color: #94734d;
+  background: #1c2637;
+}
+
 .dark .manual-remark-notice > svg { color: #d5b78e; }
 .dark .manual-remark-notice h4 { color: #f1d1a0; }
 .dark .manual-remark-description { color: #b8c5d7; }

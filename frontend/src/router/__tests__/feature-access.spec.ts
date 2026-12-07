@@ -29,6 +29,7 @@ const appStore = vi.hoisted(() => ({
     model_plaza_enabled?: boolean
     model_plaza_admin_only?: boolean
     model_plaza_require_auth?: boolean
+    available_channels_enabled?: boolean
     custom_menu_items?: []
   },
   fetchPublicSettings: vi.fn(),
@@ -206,6 +207,7 @@ describe('feature route guard', () => {
       '/admin/settings',
     ],
     ['subscription', { requiresSubscription: true }, { subscription_enabled: false }, '/dashboard'],
+    ['available channels', { requiresAvailableChannels: true }, { available_channels_enabled: false }, '/dashboard'],
   ])('redirects when loaded settings explicitly disable %s', async (_name, meta, settings, target) => {
     authStore.isAdmin = meta.requiresRiskControl === true
     appStore.cachedPublicSettings = settings
@@ -217,6 +219,22 @@ describe('feature route guard', () => {
     expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledOnce()
     expect(next).toHaveBeenCalledWith(target)
+  })
+
+  it.each([
+    [true, undefined],
+    [false, '/dashboard'],
+  ])('uses the fetched Available Channels switch on direct navigation when set to %s', async (enabled, redirect) => {
+    appStore.fetchPublicSettings.mockImplementation(async () => {
+      appStore.cachedPublicSettings = { available_channels_enabled: enabled }
+      appStore.publicSettingsLoaded = true
+    })
+
+    const { navigation, next } = runGuard({ requiresAvailableChannels: true }, '/available-channels')
+    await navigation
+
+    expect(appStore.fetchPublicSettings).toHaveBeenCalledOnce()
+    expect(next.mock.calls).toEqual([redirect ? [redirect] : []])
   })
 })
 

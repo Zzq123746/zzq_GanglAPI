@@ -61,6 +61,9 @@ declare module 'vue-router' {
      */
     requiresSubscription?: boolean
 
+    /** Whether this route requires the Available Channels feature to be enabled */
+    requiresAvailableChannels?: boolean
+
     /**
      * i18n key for the page title
      */
