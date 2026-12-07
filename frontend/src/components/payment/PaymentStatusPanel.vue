@@ -75,7 +75,7 @@
     <!-- ═══ Active States: QR or Popup waiting ═══ -->
 
     <template v-else-if="paymentMode === 'manual'">
-      <section class="manual-checkout">
+      <section class="manual-checkout" :class="{ 'manual-checkout-wxpay': isWxpay }">
         <figure class="manual-code">
           <div class="manual-code-frame">
             <img v-if="manualQRImage" :src="manualQRImage" :alt="scanTitle" class="h-full w-full object-contain"
@@ -97,7 +97,7 @@
           <ManualPaymentRemarkNotice class="mt-6" :order-number="displayOrderNumber" />
           <ol class="manual-steps">
             <li>{{ t(isAlipay ? 'manualPayment.scanAlipayStep' : 'manualPayment.scanStep') }}</li>
-            <li><span>{{ t('manualPayment.enterAmount') }} <strong class="text-blue-400">{{ displayPaymentAmount }}</strong></span></li>
+            <li><span>{{ t('manualPayment.enterAmount') }} <strong class="text-[color:var(--manual-highlight)]">{{ displayPaymentAmount }}</strong></span></li>
             <li>{{ t('manualPayment.transferStep') }}</li>
           </ol>
           <p class="manual-waiting">{{ t('manualPayment.waiting') }}</p>
@@ -106,7 +106,7 @@
           </p>
           <div v-if="authStore.isAdmin" class="mt-4 space-y-2" data-testid="manual-receipt-admin-help">
             <p class="text-xs leading-5">{{ t('manualPayment.adminReceiptHint') }}</p>
-            <a href="/admin/orders" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 text-sm text-blue-300 underline">
+            <a href="/admin/orders" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 text-sm text-[color:var(--manual-highlight)] underline">
               {{ t('manualPayment.openOrderManagement') }}<Icon name="externalLink" size="sm" aria-hidden="true" />
             </a>
           </div>
@@ -546,6 +546,10 @@ onUnmounted(() => cleanup())
 
 <style scoped>
 .manual-checkout {
+  --manual-accent: #1677ff;
+  --manual-highlight: #60a5fa;
+  --manual-button-text: white;
+  --manual-progress-fill: linear-gradient(90deg, var(--manual-accent), var(--manual-highlight));
   display: grid;
   grid-template-columns: minmax(0, 340fr) minmax(0, 482fr);
   align-items: start;
@@ -557,6 +561,13 @@ onUnmounted(() => cleanup())
   color: #a0aec2;
   box-shadow: 0 20px 60px #0003;
 }
+.manual-checkout-wxpay {
+  --manual-accent: #09bb07;
+  --manual-highlight: var(--manual-accent);
+  --manual-button-text: #062706;
+  --billing-accent: var(--manual-accent);
+  --experience-accent: var(--manual-accent);
+}
 .manual-code-frame {
   display: grid;
   place-items: center;
@@ -565,7 +576,8 @@ onUnmounted(() => cleanup())
   padding: 6%;
   border-radius: 20px;
   background: white;
-  box-shadow: 0 0 0 6px #162d50, 0 0 42px #1677ff24;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--manual-accent) 22%, #151c27),
+    0 0 42px color-mix(in srgb, var(--manual-accent) 14%, transparent);
   text-align: center;
 }
 /* Frame the printed QR area of the bundled poster. Uploaded images use the full frame. */
@@ -604,8 +616,8 @@ onUnmounted(() => cleanup())
   background: #222c3b;
 }
 .manual-progress::-webkit-progress-bar { background: #222c3b; }
-.manual-progress::-webkit-progress-value { background: linear-gradient(90deg, #1677ff, #60a5fa); }
-.manual-progress::-moz-progress-bar { background: linear-gradient(90deg, #1677ff, #60a5fa); }
+.manual-progress::-webkit-progress-value { background: var(--manual-progress-fill); }
+.manual-progress::-moz-progress-bar { background: var(--manual-progress-fill); }
 .manual-steps {
   display: grid;
   gap: 14px;
@@ -623,8 +635,8 @@ onUnmounted(() => cleanup())
   content: counter(step);
   flex: 0 0 28px;
   border-radius: 50%;
-  background: #1d2c44;
-  color: #77b3ff;
+  background: color-mix(in srgb, var(--manual-accent) 14%, #151c27);
+  color: var(--manual-highlight);
   text-align: center;
   font: 600 14px/28px ui-monospace, monospace;
 }
