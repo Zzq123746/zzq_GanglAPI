@@ -1,5 +1,5 @@
 export default {
-  "remarkTitle": "Add your order number to the transfer note",
+  "remarkTitle": "Order number (required in transfer note)",
   "expiredHint": "If you already paid, contact the administrator with your order number. They can confirm the receipt and fulfill this order. Do not pay twice.",
   "providerName": "Personal QR (manual confirmation)",
   "uploadHint": "Upload your original PNG, JPEG or WebP collection QR image (up to 2 MB). An administrator verifies transfers.",
@@ -7,8 +7,7 @@ export default {
   "alipayQRCode": "Alipay collection QR",
   "wxpayQRCode": "WeChat collection QR",
   "scanTitle": "Scan to pay",
-  "instructions": "Scan the code below with the matching payment app, enter the amount shown above and use this order number as the transfer note.",
-  "waiting": "After paying, wait for an administrator to verify receipt. Confirmation will credit your balance, activate your subscription or renew it. Do not pay twice.",
+  "waiting": "After paying, wait for an administrator to verify receipt. The system will then credit your balance, activate your subscription or renew it.",
   "adminReceiptHint": "Administrator: check the receipt in WeChat or Alipay, then find the order number above in Order Management and select Verify receipt.",
   "openOrderManagement": "Open Order Management to verify receipt",
   "imageUnavailable": "Collection QR unavailable. Contact the administrator.",
@@ -18,5 +17,12 @@ export default {
   "tradeNo": "Receipt transaction number",
   "receivedAmount": "Amount received (CNY)",
   "confirmed": "Receipt confirmed. Order fulfillment has started.",
-  "confirmAction": "Receipt verified — fulfill order"
+  "confirmAction": "Receipt verified — fulfill order",
+  "copyOrderNumber": "Copy order number",
+  "scanAlipayCaption": "Scan with Alipay",
+  "scanAlipayStep": "Open Alipay and scan the collection code",
+  "scanStep": "Scan the collection code",
+  "enterAmount": "Enter the amount",
+  "transferStep": "Paste your order number into the transfer note and complete payment",
+  "duplicateWarning": "Do not pay twice"
 }

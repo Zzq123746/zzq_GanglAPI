@@ -75,22 +75,45 @@
     <!-- ═══ Active States: QR or Popup waiting ═══ -->
 
     <template v-else-if="paymentMode === 'manual'">
-      <div class="card p-6 text-center">
-        <h3 class="text-lg font-semibold">{{ t('manualPayment.scanTitle') }}</h3>
-        <p class="mt-3 text-3xl font-bold">{{ displayPaymentAmount }}</p>
-        <ManualPaymentRemarkNotice class="mx-auto mt-4 max-w-sm" :order-number="displayOrderNumber" />
-        <img v-if="manualQRImage" :src="manualQRImage" :alt="scanTitle" class="mx-auto my-5 max-h-[520px] w-full max-w-sm rounded-xl object-contain" />
-        <p v-else class="my-5 text-red-500">{{ t('manualPayment.imageUnavailable') }}</p>
-        <p class="mt-4 text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.waiting') }}</p>
-        <div v-if="authStore.isAdmin" class="mt-3 space-y-2" data-testid="manual-receipt-admin-help">
-          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('manualPayment.adminReceiptHint') }}</p>
-          <a href="/admin/orders" target="_blank" rel="noopener noreferrer" class="btn btn-secondary inline-flex items-center gap-2 text-sm">
-            {{ t('manualPayment.openOrderManagement') }}<Icon name="externalLink" size="sm" aria-hidden="true" />
-          </a>
+      <section class="manual-checkout">
+        <figure class="manual-code">
+          <div class="manual-code-frame">
+            <img v-if="manualQRImage" :src="manualQRImage" :alt="scanTitle" class="h-full w-full object-contain"
+              :class="{ 'bundled-alipay-code': manualQRImage === '/payment-qr/alipay-collection.jpg' }" />
+            <p v-else class="px-4 text-sm text-red-700">{{ t('manualPayment.imageUnavailable') }}</p>
+          </div>
+          <figcaption v-if="manualQRImage" class="mt-4 flex items-center justify-center gap-2 text-sm">
+            <img :src="qrLogoIcon" alt="" class="h-6 w-6" />
+            {{ isAlipay ? t('manualPayment.scanAlipayCaption') : scanTitle }}
+          </figcaption>
+        </figure>
+        <div class="min-w-0">
+          <header class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-lg font-semibold">{{ t('manualPayment.scanTitle') }}</h3>
+            <p class="manual-timer">{{ t('payment.qr.expiresIn') }} <strong>{{ countdownDisplay }}</strong></p>
+          </header>
+          <p class="manual-amount"><small>{{ amountPrefix }}</small>{{ displayPaymentAmount.slice(amountPrefix.length) }}</p>
+          <progress class="manual-progress" :value="remainingSeconds" :max="countdownDuration" :aria-label="t('payment.qr.expiresIn')" />
+          <ManualPaymentRemarkNotice class="mt-6" :order-number="displayOrderNumber" />
+          <ol class="manual-steps">
+            <li>{{ t(isAlipay ? 'manualPayment.scanAlipayStep' : 'manualPayment.scanStep') }}</li>
+            <li><span>{{ t('manualPayment.enterAmount') }} <strong class="text-blue-400">{{ displayPaymentAmount }}</strong></span></li>
+            <li>{{ t('manualPayment.transferStep') }}</li>
+          </ol>
+          <p class="manual-waiting">{{ t('manualPayment.waiting') }}</p>
+          <p class="mt-2 flex items-center gap-2 text-sm text-amber-400">
+            <Icon name="exclamationCircle" size="sm" aria-hidden="true" />{{ t('manualPayment.duplicateWarning') }}
+          </p>
+          <div v-if="authStore.isAdmin" class="mt-4 space-y-2" data-testid="manual-receipt-admin-help">
+            <p class="text-xs leading-5">{{ t('manualPayment.adminReceiptHint') }}</p>
+            <a href="/admin/orders" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 text-sm text-blue-300 underline">
+              {{ t('manualPayment.openOrderManagement') }}<Icon name="externalLink" size="sm" aria-hidden="true" />
+            </a>
+          </div>
+          <button type="button" class="mt-5 text-sm underline underline-offset-4 hover:text-white disabled:opacity-50"
+            :disabled="cancelling" @click="handleCancel">{{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}</button>
         </div>
-        <p class="mt-3 font-mono text-xl">{{ countdownDisplay }}</p>
-      </div>
-      <button class="btn btn-secondary w-full" :disabled="cancelling" @click="handleCancel">{{ t('payment.qr.cancelOrder') }}</button>
+      </section>
     </template>
 
     <!-- Mobile Alipay app handoff. The QR fallback stays hidden until launch timeout. -->
@@ -261,6 +284,7 @@ const props = defineProps<{
   amount?: number
   payAmount?: number
   qrCode: string
+  createdAt?: number
   expiresAt: string
   paymentType: string
   payUrl?: string
@@ -358,6 +382,7 @@ const countdownDisplay = computed(() => {
 })
 
 const displayPaymentAmount = computed(() => formatGatewayAmount(props.payAmount || props.amount || 0))
+const amountPrefix = computed(() => displayPaymentAmount.value.match(/^\D+/)?.[0] || '')
 const displayOrderNumber = computed(() => props.outTradeNo || `#${props.orderId}`)
 
 function formatGatewayAmount(value: number, currency?: string | null): string {
@@ -498,6 +523,7 @@ let seconds = 30 * 60
 if (props.expiresAt) {
   seconds = Math.floor((new Date(props.expiresAt).getTime() - Date.now()) / 1000)
 }
+const countdownDuration = Math.max(1, (Date.parse(props.expiresAt) - (props.createdAt || Date.now())) / 1000 || seconds)
 startCountdown(seconds)
 pollTimer = setInterval(pollStatus, 3000)
 renderQR()
@@ -517,3 +543,104 @@ onMounted(() => {
 })
 onUnmounted(() => cleanup())
 </script>
+
+<style scoped>
+.manual-checkout {
+  display: grid;
+  grid-template-columns: minmax(0, 340fr) minmax(0, 482fr);
+  align-items: start;
+  gap: clamp(24px, 4vw, 48px);
+  padding: clamp(24px, 3.5vw, 40px) clamp(20px, 3.75vw, 44px);
+  border: 1px solid #253043;
+  border-radius: 24px;
+  background: #151c27;
+  color: #a0aec2;
+  box-shadow: 0 20px 60px #0003;
+}
+.manual-code-frame {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  padding: 6%;
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 0 0 6px #162d50, 0 0 42px #1677ff24;
+  text-align: center;
+}
+/* Frame the printed QR area of the bundled poster. Uploaded images use the full frame. */
+.bundled-alipay-code { object-view-box: inset(35% 16% 19.5%); }
+.manual-timer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 14px;
+  border: 1px solid #263042;
+  border-radius: 99px;
+  background: #1d2635;
+  font-size: 14px;
+}
+.manual-timer strong { color: #edf2fa; font-family: ui-monospace, monospace; }
+.manual-amount {
+  margin-top: 32px;
+  color: #e9eef6;
+  font-size: clamp(42px, 5vw, 64px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.manual-amount small { margin-right: 3px; color: #a0aec2; font-size: .46em; }
+.manual-progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin-top: 14px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: #222c3b;
+}
+.manual-progress::-webkit-progress-bar { background: #222c3b; }
+.manual-progress::-webkit-progress-value { background: linear-gradient(90deg, #1677ff, #60a5fa); }
+.manual-progress::-moz-progress-bar { background: linear-gradient(90deg, #1677ff, #60a5fa); }
+.manual-steps {
+  display: grid;
+  gap: 14px;
+  margin: 24px 0;
+  color: #e9eef6;
+  counter-reset: step;
+}
+.manual-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  counter-increment: step;
+}
+.manual-steps li::before {
+  content: counter(step);
+  flex: 0 0 28px;
+  border-radius: 50%;
+  background: #1d2c44;
+  color: #77b3ff;
+  text-align: center;
+  font: 600 14px/28px ui-monospace, monospace;
+}
+.manual-waiting { display: flex; gap: 10px; font-size: 14px; line-height: 1.65; }
+.manual-waiting::before {
+  content: '';
+  flex: 0 0 9px;
+  height: 9px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: #f6b946;
+  box-shadow: 0 0 0 4px #423a2e;
+}
+@container (max-width: 680px) {
+  .manual-checkout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .manual-code { width: min(100%, 280px); justify-self: center; }
+  .manual-amount { margin-top: 18px; }
+}
+</style>

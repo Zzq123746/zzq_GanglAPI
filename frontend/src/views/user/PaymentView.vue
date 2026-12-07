@@ -1,6 +1,6 @@
 <template>
-  <AppLayout class="billing-workspace">
-    <div class="billing-page mx-auto" :class="{ 'billing-page-compact': paymentPhase === 'paying' }">
+  <AppLayout class="billing-workspace" :class="{ 'manual-payment-workspace': isManualCheckout }">
+    <div class="billing-page mx-auto" :class="{ 'billing-page-compact': paymentPhase === 'paying', 'billing-page-manual': isManualCheckout }">
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
@@ -44,6 +44,7 @@
             :pay-amount="paymentState.payAmount"
             :qr-code="paymentState.qrCode"
             :payment-mode="paymentState.paymentMode"
+            :created-at="paymentState.createdAt"
             :expires-at="paymentState.expiresAt"
             :payment-type="paymentState.paymentType"
             :pay-url="paymentState.payUrl"
@@ -475,6 +476,7 @@ async function invokeWechatJsapiPayment(payload: Record<string, unknown>): Promi
 }
 
 const paymentState = ref<PaymentRecoverySnapshot>(emptyPaymentState())
+const isManualCheckout = computed(() => paymentPhase.value === 'paying' && paymentState.value.paymentMode === 'manual')
 
 function persistRecoverySnapshot(snapshot: PaymentRecoverySnapshot) {
   if (typeof window === 'undefined' || !snapshot.orderId) return
@@ -1295,7 +1297,12 @@ onMounted(async () => {
   --billing-receipt: #111f34;
   --billing-tint: #203956;
 }
+.billing-workspace.manual-payment-workspace {
+  background: radial-gradient(ellipse at top, #131e30, transparent 64%), #0d1118;
+}
+.manual-payment-workspace :deep(.workspace-backdrop) { visibility: hidden; }
 .billing-page-compact { max-width: 56rem; }
+.billing-page-manual { max-width: 960px; container-type: inline-size; align-content: center; min-height: 80vh; }
 .billing-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 30px; }
 .billing-heading h2 { font-size: 32px; font-weight: 600; line-height: 1.3; letter-spacing: -.035em; }
 .billing-heading p { margin-top: 10px; color: var(--billing-muted); font-size: 14px; line-height: 1.7; }

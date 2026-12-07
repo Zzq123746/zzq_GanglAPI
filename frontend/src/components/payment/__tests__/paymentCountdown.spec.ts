@@ -15,6 +15,7 @@ vi.mock('@/stores/payment', () => ({
   usePaymentStore: () => ({ pollOrderStatus: vi.fn().mockResolvedValue(null) }),
 }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: false }) }))
 vi.mock('@/api/payment', () => ({ paymentAPI: {} }))
 vi.mock('qrcode', () => ({ default: { toCanvas: vi.fn() } }))
 vi.mock('vue-router', () => ({

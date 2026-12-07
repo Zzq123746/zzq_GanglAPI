@@ -6,9 +6,8 @@ export default {
   "alipayQRCode": "支付宝收款码",
   "wxpayQRCode": "微信收款码",
   "scanTitle": "扫码付款",
-  "instructions": "请用对应的支付应用扫描下方收款码，输入上方金额，把此订单号填入转账备注。",
-  "remarkTitle": "付款请备注订单号",
-  "waiting": "付款后请等待管理员核实到账。确认后系统会自动充值、开通或续订。请勿重复付款。",
+  "remarkTitle": "订单号（转账备注必填）",
+  "waiting": "付款后请等待管理员核实到账。确认后系统会自动充值、开通或续订。",
   "adminReceiptHint": "管理员：请先在微信或支付宝账单核实收款，再到订单管理找到上方订单号，点击「核实到账」。",
   "openOrderManagement": "前往订单管理核实到账",
   "imageUnavailable": "收款码暂不可用，请联系管理员。",
@@ -18,5 +17,12 @@ export default {
   "tradeNo": "收款交易单号",
   "receivedAmount": "实际收到金额（CNY）",
   "confirmed": "到账已确认，订单开始处理",
-  "confirmAction": "已核实到账，处理订单"
+  "confirmAction": "已核实到账，处理订单",
+  "copyOrderNumber": "复制订单号",
+  "scanAlipayCaption": "请使用支付宝扫码",
+  "scanAlipayStep": "打开支付宝，扫描收款码",
+  "scanStep": "扫描收款码",
+  "enterAmount": "输入金额",
+  "transferStep": "把订单号粘贴到转账备注，完成付款",
+  "duplicateWarning": "请勿重复付款"
 }

@@ -6,6 +6,8 @@ const cancelOrder = vi.hoisted(() => vi.fn())
 const verifyOrder = vi.hoisted(() => vi.fn())
 const showError = vi.hoisted(() => vi.fn())
 const toCanvas = vi.hoisted(() => vi.fn())
+const copyToClipboard = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: false, copyToClipboard }) }))
 const authState = vi.hoisted(() => ({ isAdmin: false }))
 
 vi.mock('vue-i18n', async () => {
@@ -88,6 +90,9 @@ describe('PaymentStatusPanel', () => {
     expect(wrapper.get('img').attributes('src')).toBe(image)
     expect(wrapper.find('canvas').exists()).toBe(false)
     expect(wrapper.find('a[download]').exists()).toBe(false)
+    expect(wrapper.get('ol li').text()).toBe('manualPayment.scanStep')
+    await wrapper.get('.manual-checkout button').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith('sub2_manual_42')
     expect(wrapper.text()).toContain('manualPayment.remarkTitle')
     expect(wrapper.text()).toContain('manualPayment.waiting')
     expect(wrapper.find('[data-testid="manual-receipt-admin-help"]').exists()).toBe(false)
@@ -111,6 +116,7 @@ describe('PaymentStatusPanel', () => {
       global: { stubs: { Icon: true } },
     })
     await flushPromises()
+    expect(wrapper.get('ol li').text()).toBe('manualPayment.scanAlipayStep')
     const help = wrapper.get('[data-testid="manual-receipt-admin-help"]')
     expect(help.text()).toContain('manualPayment.adminReceiptHint')
     expect(help.get('a').attributes('href')).toBe('/admin/orders')
