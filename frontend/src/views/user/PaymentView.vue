@@ -263,22 +263,6 @@
           </template>
         </template>
         <section class="billing-purchase-notes" :aria-label="t('payment.purchaseNotes.title')">
-          <div class="billing-invoice" data-testid="payment-invoice-notice">
-            <div class="billing-invoice-intro">
-              <Icon name="document" size="md" aria-hidden="true" />
-              <div>
-                <h3>{{ t('payment.purchaseNotes.invoiceTitle') }}</h3>
-                <p>{{ t('payment.purchaseNotes.invoiceHint') }}</p>
-              </div>
-            </div>
-            <div class="billing-invoice-contact">
-              <!-- QQ silhouette from Ant Design Icons (MIT), matching the approved preview. -->
-              <svg class="billing-contact-icon" viewBox="64 64 896 896" fill="currentColor" aria-hidden="true">
-                <path d="M824.8 613.2c-16-51.4-34.4-94.6-62.7-165.3C766.5 262.2 689.3 112 511.5 112 331.7 112 256.2 265.2 261 447.9c-28.4 70.8-46.7 113.7-62.7 165.3-34 109.5-23 154.8-14.6 155.8 18 2.2 70.1-82.4 70.1-82.4 0 49 25.2 112.9 79.8 159-26.4 8.1-85.7 29.9-71.6 53.8 11.4 19.3 196.2 12.3 249.5 6.3 53.3 6 238.1 13 249.5-6.3 14.1-23.8-45.3-45.7-71.6-53.8 54.6-46.2 79.8-110.1 79.8-159 0 0 52.1 84.6 70.1 82.4 8.5-1.1 19.5-46.4-14.5-155.8z" />
-              </svg>
-              <strong>{{ merchantQQ }}</strong>
-            </div>
-          </div>
           <details v-if="paymentPhase === 'select' && (activeTab === 'subscription' || !checkout.balance_disabled)" :key="activeTab" open data-testid="purchase-usage-notes">
             <summary>{{ t('payment.purchaseNotes.title') }}<Icon name="chevronDown" size="sm" aria-hidden="true" /></summary>
             <ul>
@@ -289,6 +273,25 @@
               <li>{{ t('payment.purchaseNotes.order') }}</li>
             </ul>
           </details>
+          <div class="billing-invoice" data-testid="payment-invoice-notice">
+            <div class="billing-invoice-intro">
+              <Icon name="document" size="md" aria-hidden="true" />
+              <div>
+                <h3>{{ t('payment.purchaseNotes.invoiceTitle') }}</h3>
+                <p>{{ t('payment.purchaseNotes.invoiceHint') }}</p>
+              </div>
+            </div>
+            <div class="billing-invoice-contact">
+              <svg class="billing-contact-icon" viewBox="0 0 48 54" fill="none" stroke="currentColor"
+                stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11 23C10 11.5 16.8 2.8 25 2.6c6.7-.2 10.7 4 12.2 9.4 2.2 0 4 .6 5.3 1.7-1.1 1.6-2.8 2.6-5.1 3.5-.7 2-.6 5.2.2 7.3 4.3 13.8-1.1 24-13.5 24-12.2 0-17.7-9.8-13.1-25.5Z" />
+                <path d="M11 22.8c5 2.9 16.8 2.2 26-2.1M10.7 23.4C6.9 27.5 2.1 35.4 3.4 38.3c.9 2.1 3.6.9 5.6-1.3M37.8 24c3.7 4.4 8.1 11 7.2 14.4-.5 2-3.1 1.5-5.7-1.1M14.9 46.5c-3 .8-6 2.6-5.7 4.2.3 1 2.7.8 5.6.8 2.9 0 3.1-1.1 4.2-3.2M32.7 46.6c3.2 1.1 6.5 2.8 6.1 4.1-.3 1.2-3 .8-5.4.8-3.1 0-3.4-1.4-4.1-3.4" />
+                <circle cx="30.3" cy="12" r="1.9" fill="currentColor" stroke="none" />
+              </svg>
+              <span class="sr-only">QQ</span>
+              <strong>{{ merchantQQ }}</strong>
+            </div>
+          </div>
         </section>
         <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select'" class="card p-4">
           <div class="flex flex-col items-center gap-3">
@@ -1390,16 +1393,23 @@ onMounted(async () => {
 @container (max-width: 580px) {
   .billing-plan-options { grid-template-columns: minmax(0, 1fr); }
 }
-.billing-purchase-notes { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(0, 1.5fr); margin-top: 28px; padding: 24px 0; }
-.billing-invoice { display: flex; flex-direction: column; justify-content: space-between; gap: 28px; min-width: 0; padding: 0 26px 4px 0; }
-.billing-invoice-intro { display: flex; align-items: flex-start; gap: 12px; }
+.billing-purchase-notes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 27%);
+  margin-top: 28px;
+  padding: 26px 0;
+}
+.billing-invoice { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.billing-purchase-notes details + .billing-invoice { border-inline-start: 1px solid var(--billing-border); padding-inline-start: 18px; }
+.billing-invoice:only-child { grid-column: 1 / -1; }
+.billing-invoice-intro { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; }
 .billing-invoice-intro > svg { flex-shrink: 0; margin-top: 3px; color: var(--billing-accent); }
 .billing-invoice h3 { color: var(--billing-ink); font-size: 13px; line-height: 1.7; font-weight: 500; }
 .billing-invoice p { margin-top: 5px; color: var(--billing-muted); font-size: 12px; line-height: 1.9; }
-.billing-invoice-contact { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 18px; }
-.billing-contact-icon { width: 1em; height: 1em; flex-shrink: 0; color: var(--billing-accent); }
+.billing-invoice-contact { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; }
+.billing-contact-icon { width: 20px; height: 21px; flex-shrink: 0; color: #82b1de; }
 .billing-invoice-contact strong { color: var(--billing-ink); font-family: 'Gangl Contact Number', var(--experience-ui-font, sans-serif); font-size: inherit; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; letter-spacing: .02em; user-select: all; }
-.billing-purchase-notes details { padding-left: 26px; border-left: 1px solid var(--billing-border); }
+.billing-purchase-notes details { min-width: 0; padding-inline-end: 16px; }
 .billing-purchase-notes summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; color: var(--billing-ink); font-size: 13px; font-weight: 500; }
 .billing-purchase-notes summary::-webkit-details-marker { display: none; }
 .billing-purchase-notes summary > svg { flex-shrink: 0; color: var(--billing-muted); transition: transform .2s; }
@@ -1440,8 +1450,8 @@ onMounted(async () => {
   .billing-methods { margin-top: 24px; }
   .billing-total { margin-top: 24px; }
   .billing-purchase-notes { grid-template-columns: minmax(0, 1fr); margin-top: 24px; padding: 20px 0; }
-  .billing-invoice { min-height: 0; gap: 24px; padding: 0 0 22px; }
-  .billing-purchase-notes details { border-left: 0; border-top: 1px solid var(--billing-border); padding: 18px 0 0; }
+  .billing-purchase-notes details { padding-inline-end: 0; }
+  .billing-purchase-notes details + .billing-invoice { margin-top: 18px; border-inline-start: 0; border-top: 1px solid var(--billing-border); padding: 18px 0 0; }
   .billing-subscription-grid { gap: 16px; }
   .billing-subscription-grid > .billing-plan-panel, .billing-subscription-grid > .billing-checkout { padding: 20px 16px; }
 }

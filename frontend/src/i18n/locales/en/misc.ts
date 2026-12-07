@@ -364,7 +364,7 @@ export default {
     purchaseNotes: {
       title: 'Purchase and usage notes',
       invoiceTitle: 'Need an invoice? Contact the merchant',
-      invoiceHint: 'Provide your order number, billing name, and required invoice details for assistance.',
+      invoiceHint: 'Provide your order number, billing name, and required invoice details.',
       balance: 'After subscribing, purchased and bonus credit are added to your balance. Multiple top-ups accumulate, and each top-up’s validity period starts at its own payment time.',
       validity: 'Purchased and bonus credit have a validity period. Unused balance expires or is cleared when that period ends.',
       usage: 'Usage is deducted at the rates in effect when you make a request. Available models and permissions depend on your account and group.',
