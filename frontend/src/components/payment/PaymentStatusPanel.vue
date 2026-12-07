@@ -94,7 +94,9 @@
           </header>
           <p class="manual-amount"><small>{{ amountPrefix }}</small>{{ displayPaymentAmount.slice(amountPrefix.length) }}</p>
           <progress class="manual-progress" :value="remainingSeconds" :max="countdownDuration" :aria-label="t('payment.qr.expiresIn')" />
-          <ManualPaymentRemarkNotice class="mt-6" :order-number="displayOrderNumber" />
+          <ManualPaymentRemarkNotice class="mt-6" :order-number="displayOrderNumber">
+            <img v-if="isWxpay" :src="wxpayIcon" alt="" class="h-5 w-5 shrink-0" />
+          </ManualPaymentRemarkNotice>
           <ol class="manual-steps">
             <li>{{ t(isAlipay ? 'manualPayment.scanAlipayStep' : 'manualPayment.scanStep') }}</li>
             <li><span>{{ t('manualPayment.enterAmount') }} <strong class="text-[color:var(--manual-highlight)]">{{ displayPaymentAmount }}</strong></span></li>
@@ -548,7 +550,7 @@ onUnmounted(() => cleanup())
 .manual-checkout {
   --manual-accent: #1677ff;
   --manual-highlight: #60a5fa;
-  --manual-button-text: white;
+  --manual-button-bg: var(--manual-accent);
   --manual-progress-fill: linear-gradient(90deg, var(--manual-accent), var(--manual-highlight));
   display: grid;
   grid-template-columns: minmax(0, 340fr) minmax(0, 482fr);
@@ -564,7 +566,7 @@ onUnmounted(() => cleanup())
 .manual-checkout-wxpay {
   --manual-accent: #09bb07;
   --manual-highlight: var(--manual-accent);
-  --manual-button-text: #062706;
+  --manual-button-bg: #132139;
   --billing-accent: var(--manual-accent);
   --experience-accent: var(--manual-accent);
 }
