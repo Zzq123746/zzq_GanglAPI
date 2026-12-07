@@ -226,10 +226,6 @@
                     <span>{{ t('payment.actualPay') }}</span>
                     <strong>{{ selectedPlan ? formatSelectedPaymentAmount(subTotalAmount) : '—' }}<small>{{ selectedCurrency }}</small></strong>
                   </div>
-                  <ManualPaymentRemarkNotice
-                    v-if="['alipay', 'wxpay'].includes(normalizeVisibleMethod(selectedMethod))"
-                    checkout class="billing-remark-notice" data-testid="subscription-payment-remark"
-                  />
                   <button class="billing-pay-button" type="button" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
                     <span v-if="submitting" class="flex items-center justify-center gap-2">
                       <span class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
@@ -368,7 +364,6 @@ import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import SubscriptionPlanDetails from '@/components/payment/SubscriptionPlanDetails.vue'
 import { subscriptionCredit } from '@/components/payment/subscriptionCredit'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
-import ManualPaymentRemarkNotice from '@/components/payment/ManualPaymentRemarkNotice.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
@@ -1384,7 +1379,6 @@ onMounted(async () => {
 .billing-subscription-grid .billing-total { margin-top: 18px; padding-top: 16px; }
 .billing-subscription-grid .billing-pay-button { margin-top: 14px; }
 .billing-subscription-grid .billing-receipt-note { margin-top: 10px; }
-.billing-remark-notice { margin-top: 16px; }
 .billing-active-subscriptions { margin-top: 26px; }
 @container (max-width: 580px) {
   .billing-plan-options { grid-template-columns: minmax(0, 1fr); }

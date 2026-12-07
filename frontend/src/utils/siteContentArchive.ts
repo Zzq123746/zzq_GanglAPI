@@ -1,4 +1,5 @@
 import { marked, type Token, type Tokens } from 'marked'
+import { cleanSiteHTML, isSiteHTML } from './siteHTML'
 import DOMPurify from 'dompurify'
 
 export const MAX_SITE_ARCHIVE_BYTES = 20 * 1024 * 1024
@@ -22,6 +23,12 @@ export function siteArchiveReferences(content: string): SiteArchiveReferences {
   const external = new Set<string>()
   let attachments = 0
   const image = (value: string) => { if (localReference(value)) images.add(value); else if (/^https?:\/\//i.test(value)) external.add(value) }
+  if (isSiteHTML(content)) {
+    const container = cleanSiteHTML(content)
+    container.querySelectorAll('img[src]').forEach(img => image(img.getAttribute('src') || ''))
+    attachments = [...container.querySelectorAll('a[href]')].filter(link => localReference(link.getAttribute('href') || '') && !link.querySelector('img')).length
+    return { images: [...images], externalImages: external.size, attachments }
+  }
   marked.walkTokens(marked.lexer(content), token => {
     if (token.type === 'image') image(token.href)
     if (token.type === 'link' && localReference(token.href)) attachments++
@@ -39,6 +46,17 @@ export function siteArchiveReferences(content: string): SiteArchiveReferences {
  * No global text replacement: a filename mentioned inside code stays literal.
  */
 export function rewriteSiteArchiveImages(content: string, images: Record<string, string>): string {
+  if (isSiteHTML(content)) {
+    const container = cleanSiteHTML(content)
+    for (const img of container.querySelectorAll('img[src]')) {
+      const src = img.getAttribute('src') || ''
+      if (!Object.prototype.hasOwnProperty.call(images, src)) continue
+      img.setAttribute('src', images[src])
+      const link = img.closest('a')
+      if (link?.getAttribute('href') === src) link.setAttribute('href', images[src])
+    }
+    return container.innerHTML
+  }
   const tokens = marked.lexer(content)
   const replacements = new Map<Token, string>()
   marked.walkTokens(tokens, token => {

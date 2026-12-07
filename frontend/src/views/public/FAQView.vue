@@ -31,7 +31,8 @@
         </div>
         <div v-else class="faq-state"><p>{{ t('experience.faqNoResults') }}</p><button type="button" @click="query = ''">{{ t('experience.faqClearSearch') }}</button></div>
       </template>
-      <p class="faq-feedback">{{ t('siteContent.faqFeedback') }}</p>
+      <SiteMarkdown v-if="footer" class="mt-6" :content="footer" />
+      <p v-else class="faq-feedback">{{ t('siteContent.faqFeedback') }}</p>
     </main>
     <footer class="faq-footer">{{ siteName }} / {{ t('experience.footerSlogan') }}</footer>
   </div>
@@ -45,7 +46,7 @@ import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
 import { resolveSiteName } from '@/constants/branding'
 import { sanitizeUrl } from '@/utils/url'
-import { resolveSiteFAQs } from '@/utils/siteContent'
+import { resolveSiteFAQs, siteFAQFooter } from '@/utils/siteContent'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SiteMarkdown from '@/components/common/SiteMarkdown.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -59,6 +60,7 @@ const query = ref('')
 const loading = ref(true)
 const loadError = ref(false)
 const faqs = computed(() => resolveSiteFAQs(appStore.cachedPublicSettings?.faq_content || '', t).map((item, index) => ({ ...item, index })))
+const footer = computed(() => siteFAQFooter(appStore.cachedPublicSettings?.faq_content || ''))
 const filteredFAQs = computed(() => {
   const terms = query.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   return faqs.value.filter(item => terms.every(term => `${item.question} ${item.answer}`.toLocaleLowerCase().includes(term)))

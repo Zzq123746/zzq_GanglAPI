@@ -44,7 +44,7 @@ func TestSiteArchiveImportKeepsImagesAndDocuments(t *testing.T) {
 	t.Setenv("DATA_DIR", root)
 	img := sitePNGFixture(t)
 	content := "# Doc\n\n![图](API%20Guide/picture%201.png)"
-	raw := siteArchiveFixture(t, map[string][]byte{"API Guide.md": []byte(content), "API Guide/picture 1.png": img, "Other.md": []byte("# Other")})
+	raw := siteArchiveFixture(t, map[string][]byte{"API Guide.md": []byte(content), "API Guide/picture 1.png": img, "Other.html": []byte("<h1>Other</h1>")})
 	svc := &SettingService{}
 	preview, err := svc.ImportSiteContentArchive(context.Background(), raw, "docs", "", nil)
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestSiteArchiveValidationBeforeImageWrites(t *testing.T) {
 		"absolute":                  {"/bad.md": []byte("# bad")},
 		"windows":                   {"C:\\bad.md": []byte("# bad")},
 		"duplicate normalized path": {"a.md": []byte("one"), "./a.md": []byte("two")},
-		"no markdown":               {"index.html": []byte("<h1>HTML</h1>")},
+		"no documents":              {"data.csv": []byte("A,B")},
 		"invalid UTF8":              {"a.md": {0xff, 0xfe}},
 		"large document":            {"a.md": bytes.Repeat([]byte("a"), MaxAPIDocsContentBytes+1)},
 	} {

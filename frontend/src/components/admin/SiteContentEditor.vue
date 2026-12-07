@@ -6,7 +6,7 @@
     </div>
     <div class="content-editor-tools">
       <button type="button" class="btn btn-secondary btn-sm" :disabled="importing" @click="fileInput?.click()">{{ t(importing ? 'common.loading' : 'siteContent.import') }}</button>
-      <input ref="fileInput" type="file" :disabled="importing" accept=".zip,.md,.markdown,.txt,application/zip,text/markdown,text/plain" class="hidden" :aria-label="t('siteContent.import')" @change="importFile" />
+      <input ref="fileInput" type="file" :disabled="importing" accept=".zip,.html,.htm,.md,.markdown,.txt,application/zip,text/markdown,text/plain" class="hidden" :aria-label="t('siteContent.import')" @change="importFile" />
       <span>{{ t('siteContent.fileHint', { size: SITE_CONTENT_LIMITS[kind] / 1024 }) }}</span>
       <button v-if="modelValue" type="button" class="content-editor-link" :disabled="importing" @click="clearDraft">{{ t('siteContent.clear') }}</button>
     </div>
@@ -30,6 +30,7 @@
       <p v-if="!modelValue?.trim()" class="text-sm text-gray-500">{{ t('siteContent.emptyPreview') }}</p>
       <template v-else-if="kind === 'faq'">
         <details v-for="(item, index) in faqs" :key="index" open><summary>{{ item.question }}</summary><SiteMarkdown :content="item.answer" /></details>
+        <SiteMarkdown v-if="faqFooter" :content="faqFooter" />
       </template>
       <SiteMarkdown v-else :content="modelValue" />
     </div>
@@ -41,7 +42,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SiteMarkdown from '@/components/common/SiteMarkdown.vue'
-import { normalizeSiteFAQImport, parseSiteFAQs, readSiteContentFile, siteContentError, SITE_CONTENT_LIMITS, type SiteContentKind } from '@/utils/siteContent'
+import { siteFAQFooter, prepareSiteImport, parseSiteFAQs, readSiteContentFile, siteContentError, SITE_CONTENT_LIMITS, type SiteContentKind } from '@/utils/siteContent'
 import { importSiteArchive, type SiteArchiveDocument } from '@/api/admin/siteContent'
 import { MAX_SITE_ARCHIVE_BYTES, rewriteSiteArchiveImages, siteArchiveReferences } from '@/utils/siteContentArchive'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -65,6 +66,7 @@ const validationError = computed(() => {
   return key ? t(`siteContent.${key}`, { size: SITE_CONTENT_LIMITS[props.kind] / 1024 }) : ''
 })
 const faqs = computed(() => parseSiteFAQs(props.modelValue || ''))
+const faqFooter = computed(() => siteFAQFooter(props.modelValue || ''))
 function resetArchive() { archive.value = null; documents.value = []; selectedDocument.value = '' }
 function clearDraft() { resetArchive(); warning.value = ''; importMessage.value = ''; error.value = ''; emit('update:modelValue', '') }
 function showImportError(err: unknown) {
@@ -90,14 +92,14 @@ async function importSelectedPage() {
   const request = new AbortController()
   controller = request
   try {
-    const source = props.kind === 'faq' ? normalizeSiteFAQImport(document.content) : document.content
+    const source = prepareSiteImport(document.content, document.path, props.kind)
     const validation = siteContentError(source, props.kind)
     if (validation) throw new Error(validation)
     const refs = siteArchiveReferences(source)
     const result = await importSiteArchive(file, props.kind, { document: document.path, imageRefs: refs.images, signal: request.signal })
     if (request.signal.aborted) return
     const received = result.content ?? document.content
-    const content = rewriteSiteArchiveImages(props.kind === 'faq' ? normalizeSiteFAQImport(received) : received, result.images || {})
+    const content = rewriteSiteArchiveImages(prepareSiteImport(received, document.path, props.kind), result.images || {})
     if (siteArchiveReferences(content).images.length) throw new Error('rewriteFailed')
     const rewrittenError = siteContentError(content, props.kind)
     if (rewrittenError) throw new Error(rewrittenError)

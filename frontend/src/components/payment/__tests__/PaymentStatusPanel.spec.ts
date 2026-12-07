@@ -88,6 +88,7 @@ describe('PaymentStatusPanel', () => {
     expect(wrapper.get('img').attributes('src')).toBe(image)
     expect(wrapper.find('canvas').exists()).toBe(false)
     expect(wrapper.find('a[download]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('manualPayment.remarkTitle')
     expect(wrapper.text()).toContain('manualPayment.waiting')
     expect(wrapper.find('[data-testid="manual-receipt-admin-help"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('sub2_manual_42')

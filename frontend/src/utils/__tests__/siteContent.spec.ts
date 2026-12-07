@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeSiteFAQImport, parseSiteFAQs, readSiteContentFile, renderSiteMarkdown, siteContentError, SITE_CONTENT_LIMITS } from '../siteContent'
+import { siteFAQFooter, prepareSiteImport, normalizeSiteFAQImport, parseSiteFAQs, readSiteContentFile, renderSiteMarkdown, siteContentError, SITE_CONTENT_LIMITS } from '../siteContent'
 
 describe('imported site content', () => {
   it('preserves tables and code while removing scripts, event handlers and unsafe URLs', () => {
@@ -101,4 +101,18 @@ describe('imported site content', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe('FAQ/image.png')
     expect(normalized.startsWith('## 第一问')).toBe(true)
   })
+})
+
+it('retains Notion text colors, the contact footer and images through HTML archive import', async () => {
+  const { siteArchiveReferences, rewriteSiteArchiveImages } = await import('../siteContentArchive')
+  const raw = '<html><head><style>.hidden{display:none}</style></head><body><article><details><summary>问题</summary><blockquote><strong><mark class="highlight-red hidden">重点</mark></strong></blockquote><img src="FAQ/a.png"></details><blockquote class="block-color-red">联系商家<br>QQ: 123</blockquote></article></body></html>'
+  const source = prepareSiteImport(raw, 'FAQ.html', 'faq')
+  expect(siteArchiveReferences(source).images).toEqual(['FAQ/a.png'])
+  const saved = rewriteSiteArchiveImages(source, { 'FAQ/a.png': '/images/a.png' })
+  const [faq] = parseSiteFAQs(saved)
+  expect(faq.question).toBe('问题')
+  expect(renderSiteMarkdown(faq.answer)).toContain('<mark class="highlight-red">重点</mark>')
+  expect(renderSiteMarkdown(faq.answer)).toContain('src="/images/a.png"')
+  expect(renderSiteMarkdown(siteFAQFooter(saved))).toContain('<blockquote class="highlight-red">联系商家<br>QQ: 123</blockquote>')
+  expect(saved).not.toMatch(/hidden|<style/)
 })

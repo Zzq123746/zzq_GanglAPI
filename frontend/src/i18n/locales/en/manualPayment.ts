@@ -1,7 +1,5 @@
 export default {
   "remarkTitle": "Add your order number to the transfer note",
-  "remarkBeforePay": "Activation or renewal follows receipt verification.",
-  "remarkAtPayment": "Credit or subscription activation follows receipt verification.",
   "expiredHint": "If you already paid, contact the administrator with your order number. They can confirm the receipt and fulfill this order. Do not pay twice.",
   "providerName": "Personal QR (manual confirmation)",
   "uploadHint": "Upload your original PNG, JPEG or WebP collection QR image (up to 2 MB). An administrator verifies transfers.",
@@ -9,7 +7,7 @@ export default {
   "alipayQRCode": "Alipay collection QR",
   "wxpayQRCode": "WeChat collection QR",
   "scanTitle": "Scan to pay",
-  "instructions": "Scan with the matching payment app, enter the amount above, and include the order number below in the transfer note.",
+  "instructions": "Scan the code below with the matching payment app, enter the amount shown above and use this order number as the transfer note.",
   "waiting": "After paying, wait for an administrator to verify receipt. Confirmation will credit your balance, activate your subscription or renew it. Do not pay twice.",
   "adminReceiptHint": "Administrator: check the receipt in WeChat or Alipay, then find the order number above in Order Management and select Verify receipt.",
   "openOrderManagement": "Open Order Management to verify receipt",

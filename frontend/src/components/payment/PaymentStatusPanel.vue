@@ -78,11 +78,9 @@
       <div class="card p-6 text-center">
         <h3 class="text-lg font-semibold">{{ t('manualPayment.scanTitle') }}</h3>
         <p class="mt-3 text-3xl font-bold">{{ displayPaymentAmount }}</p>
-        <p class="mt-3 text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.instructions') }}</p>
+        <ManualPaymentRemarkNotice class="mx-auto mt-4 max-w-sm" :order-number="displayOrderNumber" />
         <img v-if="manualQRImage" :src="manualQRImage" :alt="scanTitle" class="mx-auto my-5 max-h-[520px] w-full max-w-sm rounded-xl object-contain" />
         <p v-else class="my-5 text-red-500">{{ t('manualPayment.imageUnavailable') }}</p>
-        <p class="text-sm">{{ t('payment.orders.orderNo') }}</p>
-        <p class="mt-1 break-all font-mono text-sm select-all">{{ displayOrderNumber }}</p>
         <p class="mt-4 text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.waiting') }}</p>
         <div v-if="authStore.isAdmin" class="mt-3 space-y-2" data-testid="manual-receipt-admin-help">
           <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('manualPayment.adminReceiptHint') }}</p>
@@ -247,6 +245,7 @@ import { getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } 
 import { currencySymbol, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import type { PaymentOrder } from '@/types/payment'
 import Icon from '@/components/icons/Icon.vue'
+import ManualPaymentRemarkNotice from './ManualPaymentRemarkNotice.vue'
 import QRCode from 'qrcode'
 import alipayIcon from '@/assets/icons/alipay.svg'
 import wxpayIcon from '@/assets/icons/wxpay.svg'

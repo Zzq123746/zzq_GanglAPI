@@ -1,3 +1,4 @@
+import { cleanSiteHTML, importSiteHTML, isSiteHTML, wrapSiteHTML } from './siteHTML'
 import DOMPurify from 'dompurify'
 import { marked, type Tokens, type TokensList } from 'marked'
 
@@ -19,13 +20,7 @@ export function resolveSiteFAQs(content: string, translate: (key: string) => str
 }
 
 export function renderSiteMarkdown(content: string): string {
-  const html = DOMPurify.sanitize(marked.parse(content, { async: false, gfm: true }), {
-    ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'strong', 'em', 'del', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-    ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'start', 'align'],
-    ALLOW_DATA_ATTR: false,
-  })
-  const container = document.createElement('div')
-  container.innerHTML = html
+  const container = cleanSiteHTML(isSiteHTML(content) ? content : marked.parse(content, { async: false, gfm: true }))
   for (const table of container.querySelectorAll('table')) {
     const scroller = document.createElement('div')
     scroller.className = 'site-table-scroll'
@@ -33,6 +28,20 @@ export function renderSiteMarkdown(content: string): string {
     scroller.append(table)
   }
   return container.innerHTML
+}
+
+/** Notion toggle FAQs can end with a separate contact note after the last question. */
+export function siteFAQFooter(content: string): string {
+  if (!isSiteHTML(content)) return ''
+  const container = cleanSiteHTML(content)
+  const lastToggle = [...container.querySelectorAll('details')].filter(node => !node.parentElement?.closest('details')).pop()
+  if (!lastToggle) return ''
+  const range = document.createRange()
+  range.selectNodeContents(container)
+  range.setStartAfter(lastToggle)
+  const footer = document.createElement('div')
+  footer.append(range.cloneContents())
+  return footer.textContent?.trim() || footer.querySelector('img') ? wrapSiteHTML(footer.innerHTML) : ''
 }
 
 function questionText(text: string): string {
@@ -55,6 +64,27 @@ function withReferences(answer: string, tokens: TokensList): string {
  * Parsing code examples as questions is deliberately avoided.
  */
 export function parseSiteFAQs(content: string): SiteFAQ[] {
+  if (isSiteHTML(content)) {
+    const container = cleanSiteHTML(content)
+    const toggles = [...container.querySelectorAll('details')].filter(node => !node.parentElement?.closest('details'))
+    if (toggles.length) return toggles.map(toggle => {
+      const summary = toggle.querySelector(':scope > summary')
+      const question = summary?.textContent?.trim() || ''
+      summary?.remove()
+      const answer = toggle.innerHTML.trim()
+      return { question, answer: answer ? wrapSiteHTML(answer) : '' }
+    })
+    const headings = [...container.querySelectorAll('h2')]
+    return headings.map((heading, index) => {
+      const range = document.createRange()
+      range.selectNodeContents(container)
+      range.setStartAfter(heading)
+      if (headings[index + 1]) range.setEndBefore(headings[index + 1])
+      const answer = document.createElement('div')
+      answer.append(range.cloneContents())
+      return { question: heading.textContent?.trim() || '', answer: answer.textContent?.trim() || answer.querySelector('img') ? wrapSiteHTML(answer.innerHTML) : '' }
+    })
+  }
   const tokens = marked.lexer(content)
   const hasHeadings = tokens.some(token => token.type === 'heading' && token.depth === 2)
   if (!hasHeadings) {
@@ -122,11 +152,16 @@ export function siteContentError(content: string, kind: SiteContentKind): string
   return null
 }
 
+export function prepareSiteImport(raw: string, name: string, kind: SiteContentKind): string {
+  if (/\.html?$/i.test(name)) return importSiteHTML(raw)
+  return kind === 'faq' ? normalizeSiteFAQImport(raw) : raw
+}
+
 export async function readSiteContentFile(file: File, kind: SiteContentKind): Promise<string> {
-  if (!/\.(md|markdown|txt)$/i.test(file.name)) throw new Error('invalidFile')
+  if (!/\.(md|markdown|txt|html?)$/i.test(file.name)) throw new Error('invalidFile')
   if (file.size > SITE_CONTENT_LIMITS[kind]) throw new Error('tooLarge')
   const raw = (await file.text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-  const content = kind === 'faq' ? normalizeSiteFAQImport(raw) : raw
+  const content = prepareSiteImport(raw, file.name, kind)
   const error = siteContentError(content, kind)
   if (error) throw new Error(error)
   return content

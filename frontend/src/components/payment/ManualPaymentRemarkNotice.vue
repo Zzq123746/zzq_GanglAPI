@@ -3,7 +3,8 @@
     <Icon name="infoCircle" size="sm" aria-hidden="true" />
     <div>
       <h4>{{ t('manualPayment.remarkTitle') }}</h4>
-      <p class="manual-remark-description">{{ t(checkout ? 'manualPayment.remarkBeforePay' : 'manualPayment.remarkAtPayment') }}</p>
+      <p class="my-1 select-all break-all font-mono text-sm">{{ orderNumber }}</p>
+      <p class="manual-remark-description">{{ t('manualPayment.instructions') }}</p>
     </div>
   </aside>
 </template>
@@ -11,7 +12,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-defineProps<{ checkout?: boolean }>()
+defineProps<{ orderNumber: string }>()
 const { t } = useI18n()
 </script>
 

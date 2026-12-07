@@ -60,7 +60,7 @@ func (s *SettingService) ImportSiteContentArchive(ctx context.Context, raw []byt
 	}
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return nil, siteArchiveError("无法读取 ZIP，请选择 Notion 导出的 Markdown & CSV 压缩包")
+		return nil, siteArchiveError("无法读取 ZIP，请选择 Notion 导出的 HTML 或 Markdown 压缩包")
 	}
 	if len(zr.File) > maxSiteArchiveEntries {
 		return nil, siteArchiveError("ZIP 内文件过多，请只导出需要的页面")
@@ -114,7 +114,7 @@ func (s *SettingService) ImportSiteContentArchive(ctx context.Context, raw []byt
 			result.Documents = append(result.Documents, SiteArchiveDocument{Path: name, Content: content})
 		}
 		if len(result.Documents) == 0 {
-			return nil, siteArchiveError("未找到 Markdown 文档，请从 Notion 选择 Markdown & CSV 格式导出")
+			return nil, siteArchiveError("未找到文档，请从 Notion 选择 HTML 或 Markdown 格式导出")
 		}
 		sort.Slice(result.Documents, func(i, j int) bool { return result.Documents[i].Path < result.Documents[j].Path })
 		return result, nil
@@ -190,7 +190,7 @@ func (s *SettingService) ImportSiteContentArchive(ctx context.Context, raw []byt
 
 func isSiteDocument(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".md", ".markdown", ".txt":
+	case ".md", ".markdown", ".txt", ".html", ".htm":
 		return true
 	}
 	return false
