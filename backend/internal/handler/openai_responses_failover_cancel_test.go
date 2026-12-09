@@ -144,6 +144,41 @@ func newOpenAIResponsesFailoverTestContext(t *testing.T, ctx context.Context) (*
 	return c, rec
 }
 
+func TestResponsesChannelProbeStopsOnLongOverloadHint(t *testing.T) {
+	for _, tc := range []struct {
+		name, contentType, payload string
+		status                     int
+		probe                      bool
+	}{
+		{"probe HTTP 503", "application/json", `{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded.","headers":{"retry-after":"316"}}}`, 503, true},
+		{"probe stream error", "text/event-stream", "data: " + `{"type":"response.failed","response":{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded.","headers":{"retry-after-ms":"374000"}}}}` + "\n\n", 200, true},
+		{"ordinary request recovers", "application/json", `{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded.","headers":{"retry-after":"316"}}}`, 503, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := newAstraProCapturedUpstream(&http.Response{
+				StatusCode: tc.status,
+				Header:     http.Header{"Content-Type": {tc.contentType}},
+				Body:       io.NopCloser(bytes.NewBufferString(tc.payload)),
+			}, astra200())
+			h := newOpenAIResponsesFailoverTestHandler(t, upstream)
+			c, rec := newOpenAIResponsesFailoverTestContext(t, nil)
+			if tc.probe {
+				c.Request.Header.Set(service.ChannelMonitorProbeHeader, "1")
+			}
+			h.Responses(c)
+			_, accounts, _ := upstream.snapshot()
+			if tc.probe {
+				require.Len(t, accounts, 1)
+				require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+				require.Contains(t, rec.Body.String(), "overloaded")
+			} else {
+				require.Len(t, accounts, 2)
+				require.Equal(t, http.StatusOK, rec.Code)
+			}
+		})
+	}
+}
+
 // TestOpenAIGatewayHandlerResponses_FailoverAbortsWhenClientDisconnected 复现
 // #4257：客户端在上游请求在途期间断开，上游随后返回可 failover 的 520。
 // 期望：不再用已取消的 context 重新选号（不触达账号 2）、不把取消误报成
