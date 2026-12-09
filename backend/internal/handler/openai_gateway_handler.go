@@ -662,6 +662,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
+	var overloadedAccount *service.Account
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	var passthroughFailoverState openAIPassthroughFailoverState
 
@@ -686,6 +687,25 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	pricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
 	c.Request = c.Request.WithContext(pricingCtx)
 
+	waitForSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
+		sameAccountRetryCount[account.ID]++
+		count := sameAccountRetryCount[account.ID]
+		delay := sameAccountRetryDelayFor(failoverErr, count)
+		reqLog.Warn("openai.pool_mode_same_account_retry",
+			zap.Int64("account_id", account.ID),
+			zap.Int("upstream_status", failoverErr.StatusCode),
+			zap.Int("retry_limit", effectiveSameAccountRetryLimit(failoverErr, account)),
+			zap.Int("retry_count", count),
+			zap.Duration("retry_delay", delay),
+		)
+		select {
+		case <-c.Request.Context().Done():
+			return false
+		case <-time.After(delay):
+			return true
+		}
+	}
+
 	for {
 		// Streaming Forward intentionally detaches the upstream request so usage can
 		// be drained after a disconnect. Re-check the client context before every
@@ -709,6 +729,30 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
+		if previous := overloadedAccount; previous != nil {
+			overloadedAccount = nil
+			switch {
+			case err == nil && selection != nil && selection.Account != nil:
+				switchCount++
+				h.gatewayService.RecordOpenAIAccountSwitch()
+				reqLog.Warn("openai.upstream_failover_switching",
+					zap.Int64("account_id", previous.ID),
+					zap.Int64("next_account_id", selection.Account.ID),
+					zap.Int("upstream_status", lastFailoverErr.StatusCode),
+					zap.Int("switch_count", switchCount),
+					zap.Int("max_switches", maxAccountSwitches),
+				)
+			case err == nil || errors.Is(err, service.ErrNoAvailableAccounts) || errors.Is(err, service.ErrNoAvailableCompactAccounts):
+				// No alternative passed the scheduler. Restore only this account
+				// and use the existing bounded backoff before selecting it again.
+				delete(failedAccountIDs, previous.ID)
+				if !waitForSameAccountRetry(previous, lastFailoverErr) {
+					return
+				}
+				continue
+			}
+		}
+
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("openai.account_select_aborted_client_disconnected", zap.Error(err))
@@ -952,19 +996,17 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					if failoverErr.RetryableOnSameAccount {
 						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
 						if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
-							sameAccountRetryCount[account.ID]++
-							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
-							reqLog.Warn("openai.pool_mode_same_account_retry",
-								zap.Int64("account_id", account.ID),
-								zap.Int("upstream_status", failoverErr.StatusCode),
-								zap.Int("retry_limit", retryLimit),
-								zap.Int("retry_count", sameAccountRetryCount[account.ID]),
-								zap.Duration("retry_delay", retryDelay),
-							)
-							select {
-							case <-c.Request.Context().Done():
+							if account.IsOpenAIOAuth() && failoverErr.StatusCode == http.StatusServiceUnavailable &&
+								failoverErr.IsOpenAICapacityShed() && switchCount < maxAccountSwitches {
+								// Try another eligible account before spending this request's
+								// remaining time on same-account overload backoff.
+								failedAccountIDs[account.ID] = struct{}{}
+								overloadedAccount = account
+								lastFailoverErr = failoverErr
+								continue
+							}
+							if !waitForSameAccountRetry(account, failoverErr) {
 								return
-							case <-time.After(retryDelay):
 							}
 							continue
 						}
