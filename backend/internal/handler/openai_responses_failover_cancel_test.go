@@ -75,11 +75,6 @@ func newOpenAIResponsesFailoverTestHandler(t *testing.T, upstream service.HTTPUp
 			Credentials: map[string]any{"access_token": "token-2"},
 		},
 	}
-	return newOpenAIResponsesFailoverHandlerWithAccounts(t, upstream, accounts)
-}
-
-func newOpenAIResponsesFailoverHandlerWithAccounts(t *testing.T, upstream service.HTTPUpstream, accounts []service.Account) *OpenAIGatewayHandler {
-	t.Helper()
 	accountRepo := openAIImagesFailoverAccountRepo{accounts: accounts}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	gatewayService := service.NewOpenAIGatewayService(
@@ -147,41 +142,6 @@ func newOpenAIResponsesFailoverTestContext(t *testing.T, ctx context.Context) (*
 	})
 	c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 100, Concurrency: 0})
 	return c, rec
-}
-
-func TestResponsesOverloadWithLongRetryHint(t *testing.T) {
-	for _, tc := range []struct {
-		name, contentType, payload string
-		status, poolSize           int
-		probe                      bool
-	}{
-		{"probe HTTP 503", "application/json", `{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded.","headers":{"retry-after":"316"}}}`, 503, 1, true},
-		{"probe stream error", "text/event-stream", "data: " + `{"type":"response.failed","response":{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded.","headers":{"retry-after-ms":"374000"}}}}` + "\n\n", 200, 2, true},
-		{"ordinary request recovers", "application/json", `{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded.","headers":{"retry-after":"316"}}}`, 503, 2, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			upstream := newAstraProCapturedUpstream(&http.Response{
-				StatusCode: tc.status,
-				Header:     http.Header{"Content-Type": {tc.contentType}},
-				Body:       io.NopCloser(bytes.NewBufferString(tc.payload)),
-			}, astra200())
-			h := newOpenAIResponsesFailoverHandlerWithAccounts(t, upstream, overloadTestAccounts(tc.poolSize))
-			c, rec := newOpenAIResponsesFailoverTestContext(t, nil)
-			if tc.probe {
-				c.Request.Header.Set(service.ChannelMonitorProbeHeader, "1")
-			}
-			h.Responses(c)
-			_, accounts, _ := upstream.snapshot()
-			if tc.poolSize == 1 {
-				require.Equal(t, []int64{1}, accounts)
-				require.Equal(t, http.StatusServiceUnavailable, rec.Code)
-				require.Contains(t, rec.Body.String(), "overloaded")
-			} else {
-				require.Equal(t, []int64{1, 2}, accounts)
-				require.Equal(t, http.StatusOK, rec.Code)
-			}
-		})
-	}
 }
 
 // TestOpenAIGatewayHandlerResponses_FailoverAbortsWhenClientDisconnected 复现

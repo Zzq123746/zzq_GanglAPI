@@ -137,29 +137,6 @@ func TestOpenAICapacityShedHonorsRetryAfter(t *testing.T) {
 	}
 }
 
-func TestChannelProbeCapacityRetryBudget(t *testing.T) {
-	for _, tc := range []struct {
-		hint      string
-		elapsed   time.Duration
-		wantDelay time.Duration
-		wantRetry bool
-	}{
-		{"316", 6 * time.Second, 316 * time.Second, false},
-		{"374", time.Second, 374 * time.Second, false},
-		{"12", 5 * time.Second, 12 * time.Second, true},
-		{"12", 18 * time.Second, 12 * time.Second, false},
-		{"", time.Second, 0, true},
-	} {
-		body := []byte(fmt.Sprintf(`{"response":{"error":{"code":"server_is_overloaded","headers":{"retry-after":%q}}}}`, tc.hint))
-		failure := newOpenAIUpstreamFailoverError(http.StatusServiceUnavailable, nil, body, "", false)
-		require.Equal(t, min(tc.wantDelay, openAIRequestScopedRetryMaxDelay), failure.SameAccountRetryDelay)
-		failure.ApplyChannelProbeRetryAfter(tc.elapsed)
-		require.Equal(t, tc.wantDelay, failure.SameAccountRetryDelay)
-		require.Equal(t, tc.wantRetry, failure.RetryableOnSameAccount)
-		require.Equal(t, tc.wantRetry, failure.ShouldRetryNextAccount())
-	}
-}
-
 // 上游降载的真实序列是「event: error → event: response.failed」。error 帧不算
 // 客户端输出：若把它当首输出 flush，clientOutputStarted 被固化，随后的 failed
 // 事件就进不了 pre-output failover 分支，只能把致命错误原样转发给客户端。

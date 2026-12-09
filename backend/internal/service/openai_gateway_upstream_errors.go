@@ -224,6 +224,9 @@ func openAIRequestScopedRetryDelay(responseHeaders http.Header, responseBody []b
 		if !ok || delay <= 0 {
 			continue
 		}
+		if delay > openAIRequestScopedRetryMaxDelay {
+			return openAIRequestScopedRetryMaxDelay
+		}
 		return delay
 	}
 	return 0
@@ -393,7 +396,7 @@ func newOpenAIUpstreamFailoverError(
 		RequestScopedTransient: requestScopedCapacity,
 	}
 	if requestScopedCapacity {
-		failoverErr.SameAccountRetryDelay = min(openAIRequestScopedRetryDelay(responseHeaders, responseBody), openAIRequestScopedRetryMaxDelay)
+		failoverErr.SameAccountRetryDelay = openAIRequestScopedRetryDelay(responseHeaders, responseBody)
 	}
 	if isOpenAIRequestBodyTooLargeError(statusCode, upstreamMsg, responseBody) {
 		failoverErr.RetryableOnSameAccount = false
@@ -535,23 +538,6 @@ func (e *UpstreamFailoverError) IsOpenAIRequestBodyTooLarge() bool {
 // recognized provider overload rather than supplied by an unrelated failure.
 func (e *UpstreamFailoverError) IsOpenAICapacityShed() bool {
 	return e != nil && e.RequestScopedTransient && isOpenAIRequestScopedCapacityShed("", e.ResponseBody)
-}
-
-// ApplyChannelProbeRetryAfter honors the provider's original delay within the
-// synchronous probe's response-header deadline. A longer hint ends this probe.
-func (e *UpstreamFailoverError) ApplyChannelProbeRetryAfter(elapsed time.Duration) {
-	if !e.IsOpenAICapacityShed() || !e.RetryableOnSameAccount || !e.ShouldRetryNextAccount() {
-		return
-	}
-	delay := openAIRequestScopedRetryDelay(e.ResponseHeaders, e.ResponseBody)
-	if delay <= 0 {
-		return
-	}
-	e.SameAccountRetryDelay = delay
-	if delay >= monitorResponseHeaderTimeout-elapsed {
-		e.RetryableOnSameAccount = false
-		e.NextAccountAction = NextAccountStop
-	}
 }
 
 func marshalOpenAIUpstreamJSON(v any) ([]byte, error) {

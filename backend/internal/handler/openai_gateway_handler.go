@@ -662,7 +662,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
-	var overloadedAccount *service.Account
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	var passthroughFailoverState openAIPassthroughFailoverState
 
@@ -687,33 +686,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	pricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
 	c.Request = c.Request.WithContext(pricingCtx)
 
-	probeRetryBudget := !reqStream && c.GetHeader(service.ChannelMonitorProbeHeader) == "1"
-	waitForSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
-		if probeRetryBudget {
-			failoverErr.ApplyChannelProbeRetryAfter(time.Since(requestStart))
-		}
-		limit := effectiveSameAccountRetryLimit(failoverErr, account)
-		if !sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], limit) {
-			return false
-		}
-		sameAccountRetryCount[account.ID]++
-		count := sameAccountRetryCount[account.ID]
-		delay := sameAccountRetryDelayFor(failoverErr, count)
-		reqLog.Warn("openai.pool_mode_same_account_retry",
-			zap.Int64("account_id", account.ID),
-			zap.Int("upstream_status", failoverErr.StatusCode),
-			zap.Int("retry_limit", limit),
-			zap.Int("retry_count", count),
-			zap.Duration("retry_delay", delay),
-		)
-		select {
-		case <-c.Request.Context().Done():
-			return false
-		case <-time.After(delay):
-			return true
-		}
-	}
-
 	for {
 		// Streaming Forward intentionally detaches the upstream request so usage can
 		// be drained after a disconnect. Re-check the client context before every
@@ -737,21 +709,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
-		if overloadedAccount != nil && (selection == nil || selection.Account == nil) &&
-			(err == nil || errors.Is(err, service.ErrNoAvailableAccounts) || errors.Is(err, service.ErrNoAvailableCompactAccounts)) {
-			if switchCount == 0 && waitForSameAccountRetry(overloadedAccount, lastFailoverErr) {
-				// The first account was the only eligible one. Let the scheduler
-				// check it again after backoff, including changes in availability.
-				delete(failedAccountIDs, overloadedAccount.ID)
-				overloadedAccount = nil
-				continue
-			}
-			if !failoverClientGone(c) {
-				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
-			}
-			return
-		}
-
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("openai.account_select_aborted_client_disconnected", zap.Error(err))
@@ -852,19 +809,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		if slotResult != openAISlotAcquireOK {
 			return
-		}
-
-		if overloadedAccount != nil {
-			switchCount++
-			h.gatewayService.RecordOpenAIAccountSwitch()
-			reqLog.Warn("openai.upstream_failover_switching",
-				zap.Int64("account_id", overloadedAccount.ID),
-				zap.Int64("next_account_id", account.ID),
-				zap.Int("upstream_status", http.StatusServiceUnavailable),
-				zap.Int("switch_count", switchCount),
-				zap.Int("max_switches", maxAccountSwitches),
-			)
-			overloadedAccount = nil
 		}
 
 		// Forward request
@@ -1004,27 +948,26 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
-					if account.IsOpenAIOAuth() && failoverErr.StatusCode == http.StatusServiceUnavailable && failoverErr.IsOpenAICapacityShed() {
-						if switchCount < maxAccountSwitches {
-							failedAccountIDs[account.ID] = struct{}{}
-							overloadedAccount = account
-							lastFailoverErr = failoverErr
+					// 池模式：同账号重试
+					if failoverErr.RetryableOnSameAccount {
+						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
+						if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
+							sameAccountRetryCount[account.ID]++
+							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
+							reqLog.Warn("openai.pool_mode_same_account_retry",
+								zap.Int64("account_id", account.ID),
+								zap.Int("upstream_status", failoverErr.StatusCode),
+								zap.Int("retry_limit", retryLimit),
+								zap.Int("retry_count", sameAccountRetryCount[account.ID]),
+								zap.Duration("retry_delay", retryDelay),
+							)
+							select {
+							case <-c.Request.Context().Done():
+								return
+							case <-time.After(retryDelay):
+							}
 							continue
 						}
-						if switchCount > 0 {
-							h.handleFailoverExhausted(c, failoverErr, streamStarted)
-							return
-						}
-					}
-					if waitForSameAccountRetry(account, failoverErr) {
-						continue
-					}
-					if failoverClientGone(c) {
-						return
-					}
-					if !failoverErr.ShouldRetryNextAccount() {
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
-						return
 					}
 					h.gatewayService.RecordOpenAIAccountSwitch()
 					failedAccountIDs[account.ID] = struct{}{}
