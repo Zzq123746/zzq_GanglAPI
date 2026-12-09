@@ -42,7 +42,7 @@ type channelMonitorCreateRequest struct {
 	SpeedTestIntervalSeconds    int               `json:"speed_test_interval_seconds" binding:"omitempty,oneof=600 1800 3600 10800"`
 	SpeedTestEnabled            bool              `json:"speed_test_enabled"`
 	Name                        string            `json:"name" binding:"required,max=100"`
-	Provider                    string            `json:"provider" binding:"required,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go"`
+	Provider                    string            `json:"provider" binding:"required,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go ollama_cloud"`
 	APIMode                     string            `json:"api_mode" binding:"omitempty,oneof=chat_completions responses"`
 	Endpoint                    string            `json:"endpoint" binding:"omitempty,max=500"`
 	APIKey                      string            `json:"api_key" binding:"omitempty,max=2000"`
@@ -70,7 +70,7 @@ type channelMonitorUpdateRequest struct {
 	SpeedTestIntervalSeconds    *int               `json:"speed_test_interval_seconds" binding:"omitempty,oneof=600 1800 3600 10800"`
 	SpeedTestEnabled            *bool              `json:"speed_test_enabled"`
 	Name                        *string            `json:"name" binding:"omitempty,max=100"`
-	Provider                    *string            `json:"provider" binding:"omitempty,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go"`
+	Provider                    *string            `json:"provider" binding:"omitempty,oneof=openai anthropic gemini grok antigravity kimi zhipu deepseek minimax opencode_go ollama_cloud"`
 	APIMode                     *string            `json:"api_mode" binding:"omitempty,oneof=chat_completions responses"`
 	Endpoint                    *string            `json:"endpoint" binding:"omitempty,max=500"`
 	APIKey                      *string            `json:"api_key" binding:"omitempty,max=2000"`
