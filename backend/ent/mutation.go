@@ -2309,6 +2309,7 @@ type AccountMutation struct {
 	last_used_at                *time.Time
 	expires_at                  *time.Time
 	auto_pause_on_expired       *bool
+	overload_probe_state        *string
 	schedulable                 *bool
 	rate_limited_at             *time.Time
 	rate_limit_reset_at         *time.Time
@@ -3362,6 +3363,42 @@ func (m *AccountMutation) ResetAutoPauseOnExpired() {
 	m.auto_pause_on_expired = nil
 }
 
+// SetOverloadProbeState sets the "overload_probe_state" field.
+func (m *AccountMutation) SetOverloadProbeState(s string) {
+	m.overload_probe_state = &s
+}
+
+// OverloadProbeState returns the value of the "overload_probe_state" field in the mutation.
+func (m *AccountMutation) OverloadProbeState() (r string, exists bool) {
+	v := m.overload_probe_state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOverloadProbeState returns the old "overload_probe_state" field's value of the Account entity.
+// If the Account object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AccountMutation) OldOverloadProbeState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOverloadProbeState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOverloadProbeState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOverloadProbeState: %w", err)
+	}
+	return oldValue.OverloadProbeState, nil
+}
+
+// ResetOverloadProbeState resets all changes to the "overload_probe_state" field.
+func (m *AccountMutation) ResetOverloadProbeState() {
+	m.overload_probe_state = nil
+}
+
 // SetSchedulable sets the "schedulable" field.
 func (m *AccountMutation) SetSchedulable(b bool) {
 	m.schedulable = &b
@@ -4138,7 +4175,7 @@ func (m *AccountMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AccountMutation) Fields() []string {
-	fields := make([]string, 0, 31)
+	fields := make([]string, 0, 32)
 	if m.created_at != nil {
 		fields = append(fields, account.FieldCreatedAt)
 	}
@@ -4198,6 +4235,9 @@ func (m *AccountMutation) Fields() []string {
 	}
 	if m.auto_pause_on_expired != nil {
 		fields = append(fields, account.FieldAutoPauseOnExpired)
+	}
+	if m.overload_probe_state != nil {
+		fields = append(fields, account.FieldOverloadProbeState)
 	}
 	if m.schedulable != nil {
 		fields = append(fields, account.FieldSchedulable)
@@ -4280,6 +4320,8 @@ func (m *AccountMutation) Field(name string) (ent.Value, bool) {
 		return m.ExpiresAt()
 	case account.FieldAutoPauseOnExpired:
 		return m.AutoPauseOnExpired()
+	case account.FieldOverloadProbeState:
+		return m.OverloadProbeState()
 	case account.FieldSchedulable:
 		return m.Schedulable()
 	case account.FieldRateLimitedAt:
@@ -4351,6 +4393,8 @@ func (m *AccountMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldExpiresAt(ctx)
 	case account.FieldAutoPauseOnExpired:
 		return m.OldAutoPauseOnExpired(ctx)
+	case account.FieldOverloadProbeState:
+		return m.OldOverloadProbeState(ctx)
 	case account.FieldSchedulable:
 		return m.OldSchedulable(ctx)
 	case account.FieldRateLimitedAt:
@@ -4521,6 +4565,13 @@ func (m *AccountMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAutoPauseOnExpired(v)
+		return nil
+	case account.FieldOverloadProbeState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOverloadProbeState(v)
 		return nil
 	case account.FieldSchedulable:
 		v, ok := value.(bool)
@@ -4875,6 +4926,9 @@ func (m *AccountMutation) ResetField(name string) error {
 		return nil
 	case account.FieldAutoPauseOnExpired:
 		m.ResetAutoPauseOnExpired()
+		return nil
+	case account.FieldOverloadProbeState:
+		m.ResetOverloadProbeState()
 		return nil
 	case account.FieldSchedulable:
 		m.ResetSchedulable()

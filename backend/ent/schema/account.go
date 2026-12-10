@@ -143,6 +143,9 @@ func (Account) Fields() []ent.Field {
 		// ========== 调度和速率限制相关字段 ==========
 		// 这些字段在 migrations/005_schema_parity.sql 中添加
 
+		// Independent of the administrator-controlled schedulable switch.
+		field.String("overload_probe_state").Default(""),
+
 		// schedulable: 是否可被调度器选中
 		// false 表示账户暂时不参与请求分配（如正在刷新 token）
 		field.Bool("schedulable").

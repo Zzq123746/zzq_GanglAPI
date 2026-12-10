@@ -160,6 +160,7 @@
               <div class="min-w-0">
                 <div class="text-sm font-medium text-gray-900 dark:text-gray-100">
                   {{ plan.model_id }}
+                  <span v-if="plan.overload_managed" class="text-xs text-primary-600">{{ t('admin.scheduledTests.probeManaged') }}</span>
                 </div>
                 <div class="mt-0.5 font-mono text-xs text-gray-500 dark:text-gray-400">
                   {{ plan.cron_expression }}
@@ -169,6 +170,7 @@
               <!-- Enabled Toggle -->
               <div class="flex items-center gap-1.5" @click.stop>
                 <Toggle
+                  :disabled="plan.overload_managed"
                   :model-value="plan.enabled"
                   @update:model-value="(val: boolean) => handleToggleEnabled(plan, val)"
                 />
@@ -194,7 +196,7 @@
               </div>
 
               <!-- Next Run -->
-              <div v-if="plan.next_run_at" class="hidden text-right text-xs text-gray-500 dark:text-gray-400 sm:block">
+              <div v-if="plan.next_run_at && (!plan.overload_managed || recoveryActive)" class="hidden text-right text-xs text-gray-500 dark:text-gray-400 sm:block">
                 <div>{{ t('admin.scheduledTests.nextRun') }}</div>
                 <div>{{ formatDateTime(plan.next_run_at) }}</div>
               </div>
@@ -209,6 +211,7 @@
                   <Icon name="edit" size="sm" :stroke-width="2" />
                 </button>
                 <button
+                  v-if="!plan.overload_managed"
                   @click="confirmDeletePlan(plan)"
                   class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
                   :title="t('admin.scheduledTests.deletePlan')"
@@ -302,14 +305,14 @@
               </div>
               <div class="flex items-end">
                 <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <Toggle v-model="editForm.enabled" />
+                  <Toggle v-model="editForm.enabled" :disabled="plan.overload_managed" />
                   {{ t('admin.scheduledTests.enabled') }}
                 </label>
               </div>
               <div class="flex items-end">
                 <div>
                   <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                    <Toggle v-model="editForm.auto_recover" />
+                    <Toggle :model-value="plan.overload_managed || editForm.auto_recover" :disabled="plan.overload_managed" @update:model-value="editForm.auto_recover = $event" />
                     {{ t('admin.scheduledTests.autoRecover') }}
                   </label>
                   <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
@@ -482,6 +485,7 @@ const appStore = useAppStore()
 
 const props = defineProps<{
   show: boolean
+  recoveryActive?: boolean
   accountId: number | null
   modelOptions: SelectOption[]
 }>()

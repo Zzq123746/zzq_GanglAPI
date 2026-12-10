@@ -101,7 +101,7 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 		"Concurrency": {}, "Priority": {}, "RateMultiplier": {}, "LoadFactor": {},
 		"Status": {}, "ErrorMessage": {}, "LastUsedAt": {}, "ExpiresAt": {},
 		"AutoPauseOnExpired": {}, "CreatedAt": {}, "UpdatedAt": {}, "Schedulable": {},
-		"RateLimitedAt": {}, "RateLimitResetAt": {}, "OverloadUntil": {},
+		"RateLimitedAt": {}, "RateLimitResetAt": {}, "OverloadUntil": {}, "OverloadProbeState": {},
 		"TempUnschedulableUntil": {}, "TempUnschedulableReason": {},
 		"SessionWindowStart": {}, "SessionWindowEnd": {}, "SessionWindowStatus": {},
 		"ParentAccountID": {}, "QuotaDimension": {}, "GroupIDs": {},

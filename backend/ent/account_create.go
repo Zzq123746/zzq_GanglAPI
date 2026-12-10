@@ -265,6 +265,20 @@ func (_c *AccountCreate) SetNillableAutoPauseOnExpired(v *bool) *AccountCreate {
 	return _c
 }
 
+// SetOverloadProbeState sets the "overload_probe_state" field.
+func (_c *AccountCreate) SetOverloadProbeState(v string) *AccountCreate {
+	_c.mutation.SetOverloadProbeState(v)
+	return _c
+}
+
+// SetNillableOverloadProbeState sets the "overload_probe_state" field if the given value is not nil.
+func (_c *AccountCreate) SetNillableOverloadProbeState(v *string) *AccountCreate {
+	if v != nil {
+		_c.SetOverloadProbeState(*v)
+	}
+	return _c
+}
+
 // SetSchedulable sets the "schedulable" field.
 func (_c *AccountCreate) SetSchedulable(v bool) *AccountCreate {
 	_c.mutation.SetSchedulable(v)
@@ -573,6 +587,10 @@ func (_c *AccountCreate) defaults() error {
 		v := account.DefaultAutoPauseOnExpired
 		_c.mutation.SetAutoPauseOnExpired(v)
 	}
+	if _, ok := _c.mutation.OverloadProbeState(); !ok {
+		v := account.DefaultOverloadProbeState
+		_c.mutation.SetOverloadProbeState(v)
+	}
 	if _, ok := _c.mutation.Schedulable(); !ok {
 		v := account.DefaultSchedulable
 		_c.mutation.SetSchedulable(v)
@@ -641,6 +659,9 @@ func (_c *AccountCreate) check() error {
 	}
 	if _, ok := _c.mutation.AutoPauseOnExpired(); !ok {
 		return &ValidationError{Name: "auto_pause_on_expired", err: errors.New(`ent: missing required field "Account.auto_pause_on_expired"`)}
+	}
+	if _, ok := _c.mutation.OverloadProbeState(); !ok {
+		return &ValidationError{Name: "overload_probe_state", err: errors.New(`ent: missing required field "Account.overload_probe_state"`)}
 	}
 	if _, ok := _c.mutation.Schedulable(); !ok {
 		return &ValidationError{Name: "schedulable", err: errors.New(`ent: missing required field "Account.schedulable"`)}
@@ -760,6 +781,10 @@ func (_c *AccountCreate) createSpec() (*Account, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AutoPauseOnExpired(); ok {
 		_spec.SetField(account.FieldAutoPauseOnExpired, field.TypeBool, value)
 		_node.AutoPauseOnExpired = value
+	}
+	if value, ok := _c.mutation.OverloadProbeState(); ok {
+		_spec.SetField(account.FieldOverloadProbeState, field.TypeString, value)
+		_node.OverloadProbeState = value
 	}
 	if value, ok := _c.mutation.Schedulable(); ok {
 		_spec.SetField(account.FieldSchedulable, field.TypeBool, value)
@@ -1242,6 +1267,18 @@ func (u *AccountUpsert) SetAutoPauseOnExpired(v bool) *AccountUpsert {
 // UpdateAutoPauseOnExpired sets the "auto_pause_on_expired" field to the value that was provided on create.
 func (u *AccountUpsert) UpdateAutoPauseOnExpired() *AccountUpsert {
 	u.SetExcluded(account.FieldAutoPauseOnExpired)
+	return u
+}
+
+// SetOverloadProbeState sets the "overload_probe_state" field.
+func (u *AccountUpsert) SetOverloadProbeState(v string) *AccountUpsert {
+	u.Set(account.FieldOverloadProbeState, v)
+	return u
+}
+
+// UpdateOverloadProbeState sets the "overload_probe_state" field to the value that was provided on create.
+func (u *AccountUpsert) UpdateOverloadProbeState() *AccountUpsert {
+	u.SetExcluded(account.FieldOverloadProbeState)
 	return u
 }
 
@@ -1830,6 +1867,20 @@ func (u *AccountUpsertOne) SetAutoPauseOnExpired(v bool) *AccountUpsertOne {
 func (u *AccountUpsertOne) UpdateAutoPauseOnExpired() *AccountUpsertOne {
 	return u.Update(func(s *AccountUpsert) {
 		s.UpdateAutoPauseOnExpired()
+	})
+}
+
+// SetOverloadProbeState sets the "overload_probe_state" field.
+func (u *AccountUpsertOne) SetOverloadProbeState(v string) *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetOverloadProbeState(v)
+	})
+}
+
+// UpdateOverloadProbeState sets the "overload_probe_state" field to the value that was provided on create.
+func (u *AccountUpsertOne) UpdateOverloadProbeState() *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateOverloadProbeState()
 	})
 }
 
@@ -2615,6 +2666,20 @@ func (u *AccountUpsertBulk) SetAutoPauseOnExpired(v bool) *AccountUpsertBulk {
 func (u *AccountUpsertBulk) UpdateAutoPauseOnExpired() *AccountUpsertBulk {
 	return u.Update(func(s *AccountUpsert) {
 		s.UpdateAutoPauseOnExpired()
+	})
+}
+
+// SetOverloadProbeState sets the "overload_probe_state" field.
+func (u *AccountUpsertBulk) SetOverloadProbeState(v string) *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetOverloadProbeState(v)
+	})
+}
+
+// UpdateOverloadProbeState sets the "overload_probe_state" field to the value that was provided on create.
+func (u *AccountUpsertBulk) UpdateOverloadProbeState() *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateOverloadProbeState()
 	})
 }
 

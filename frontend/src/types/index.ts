@@ -1282,6 +1282,7 @@ export interface GrokModelDiagnostics {
 }
 
 export interface Account {
+  overload_probe_state?: '' | 'new' | 'pending' | 'protected' | 'paused'
   id: number
   name: string
   notes?: string | null
@@ -2552,6 +2553,7 @@ export interface TotpLogin2FARequest {
 // ==================== Scheduled Test Types ====================
 
 export interface ScheduledTestPlan {
+  overload_managed?: boolean
   id: number
   account_id: number
   model_id: string

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"net/http"
 	"strconv"
 
@@ -11,12 +12,38 @@ import (
 
 // ScheduledTestHandler handles admin scheduled-test-plan management.
 type ScheduledTestHandler struct {
+	probes           *service.OverloadProbeService
 	scheduledTestSvc *service.ScheduledTestService
 }
 
 // NewScheduledTestHandler creates a new ScheduledTestHandler.
-func NewScheduledTestHandler(scheduledTestSvc *service.ScheduledTestService) *ScheduledTestHandler {
-	return &ScheduledTestHandler{scheduledTestSvc: scheduledTestSvc}
+func NewScheduledTestHandler(scheduledTestSvc *service.ScheduledTestService, probes *service.OverloadProbeService) *ScheduledTestHandler {
+	return &ScheduledTestHandler{probes: probes, scheduledTestSvc: scheduledTestSvc}
+}
+
+func (h *ScheduledTestHandler) ProbeSettings(c *gin.Context) {
+	ctx := c.Request.Context()
+	if adminaccess.RestrictedFromContext(ctx) != nil {
+		response.Forbidden(c, "Administrator access required")
+		return
+	}
+	if c.Request.Method == http.MethodPut {
+		var v service.OverloadProbeSettings
+		if err := c.ShouldBindJSON(&v); err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		if err := h.probes.Configure(ctx, v); err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+	}
+	v, err := h.probes.Settings(ctx)
+	if err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, v)
 }
 
 type createScheduledTestPlanRequest struct {

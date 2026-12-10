@@ -70,8 +70,10 @@ type channelMonitorRuntimeReader interface {
 
 // ChannelMonitorService 渠道监控管理服务。
 type ChannelMonitorService struct {
-	repo      ChannelMonitorRepository
-	encryptor SecretEncryptor
+	probeSigningKey string
+	probes          *OverloadProbeService
+	repo            ChannelMonitorRepository
+	encryptor       SecretEncryptor
 	// settings is optional; when nil, RunCheck fails closed for active probes
 	// (mode defaults to v2 / retired) so tests without settings never hit upstream.
 	settings channelMonitorRuntimeReader
@@ -721,12 +723,21 @@ func (s *ChannelMonitorService) runChecksConcurrent(ctx context.Context, m *Chan
 		BodyOverride:     m.BodyOverride,
 	}
 
+	rotate := false
+	if s.probes != nil && m.Provider == MonitorProviderOpenAI {
+		cfg, err := s.probes.Settings(ctx)
+		rotate = err == nil && cfg.Enabled
+	}
 	var eg errgroup.Group
 	var mu sync.Mutex
 	for i, model := range models {
 		i, model := i, model
 		eg.Go(func() error {
-			r := runCheckForModel(ctx, m.Provider, m.Endpoint, m.APIKey, model, opts)
+			options := *opts
+			if rotate {
+				options.ExtraHeaders = s.rotationHeaders(m, model)
+			}
+			r := runCheckForModel(ctx, m.Provider, m.Endpoint, m.APIKey, model, &options)
 			r.PingLatencyMs = pingMs
 			mu.Lock()
 			results[i] = r

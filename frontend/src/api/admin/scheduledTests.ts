@@ -83,3 +83,17 @@ export const scheduledTestsAPI = {
 }
 
 export default scheduledTestsAPI
+
+interface OverloadProbeSettings {
+  enabled: boolean
+  recovery_cron: string
+}
+
+export async function getProbeSettings() {
+  const { data } = await apiClient.get<OverloadProbeSettings>('/admin/overload-probe-settings')
+  return data
+}
+
+export async function saveProbeSettings(settings: OverloadProbeSettings) {
+  await apiClient.put('/admin/overload-probe-settings', settings)
+}

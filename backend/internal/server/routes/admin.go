@@ -738,6 +738,8 @@ func registerUserAttributeRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerScheduledTestRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	admin.GET("/overload-probe-settings", h.Admin.ScheduledTest.ProbeSettings)
+	admin.PUT("/overload-probe-settings", h.Admin.ScheduledTest.ProbeSettings)
 	plans := admin.Group("/scheduled-test-plans")
 	{
 		plans.POST("", h.Admin.ScheduledTest.Create)

@@ -1,0 +1,92 @@
+//go:build integration
+
+package repository
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/stretchr/testify/require"
+)
+
+func TestOverloadProbeAccountLifecycle(t *testing.T) {
+	ctx := context.Background()
+	s := service.NewOverloadProbeService(integrationDB, nil, nil)
+	cfg, err := s.Settings(ctx)
+	require.NoError(t, err)
+	require.False(t, cfg.Enabled)
+	var group int64
+	require.NoError(t, integrationDB.QueryRow("INSERT INTO groups(name,platform) VALUES('probe-lifecycle-test','openai') RETURNING id").Scan(&group))
+	t.Cleanup(func() { _, _ = integrationDB.Exec("DELETE FROM groups WHERE id=$1", group) })
+	create := func() *service.Account {
+		a := &service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true}
+		require.NoError(t, integrationDB.QueryRow("INSERT INTO accounts(name,platform,type) VALUES('probe-test','openai','oauth') RETURNING id,overload_probe_state").Scan(&a.ID, &a.OverloadProbeState))
+		t.Cleanup(func() { _, _ = integrationDB.Exec("DELETE FROM accounts WHERE id=$1", a.ID) })
+		_, err := integrationDB.Exec("INSERT INTO account_groups(account_id,group_id) VALUES($1,$2)", a.ID, group)
+		require.NoError(t, err)
+		return a
+	}
+	a, b := create(), create()
+	require.NoError(t, s.Configure(ctx, service.OverloadProbeSettings{Enabled: true, RecoveryCron: "*/30 * * * *"}))
+	t.Cleanup(func() { require.NoError(t, s.Configure(ctx, cfg)) })
+	newcomer := create()
+	require.Equal(t, "new", newcomer.OverloadProbeState)
+	plans := NewScheduledTestPlanRepository(integrationDB)
+	due, err := plans.ListDue(ctx, time.Now())
+	require.NoError(t, err)
+	require.True(t, hasManagedPlan(due, newcomer.ID))
+	fail := &service.UpstreamFailoverError{StatusCode: 503, ResponseBody: []byte(`{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}`)}
+	report := func(a *service.Account, start time.Time) { s.ObserveAttempt(ctx, a, "gpt-6-sol", start, nil, fail) }
+	state := func(a *service.Account) string {
+		var v string
+		require.NoError(t, integrationDB.QueryRow("SELECT overload_probe_state FROM accounts WHERE id=$1", a.ID).Scan(&v))
+		return v
+	}
+	start := time.Now()
+	report(a, start)
+	report(a, start)
+	require.Equal(t, "pending", state(a))
+	report(b, time.Now())
+	var wg sync.WaitGroup
+	for _, candidate := range []*service.Account{a, b} {
+		wg.Add(1)
+		go func() { defer wg.Done(); report(candidate, time.Now()) }()
+	}
+	wg.Wait()
+	require.ElementsMatch(t, []string{"paused", "protected"}, []string{state(a), state(b)})
+	paused := a
+	if state(b) == "paused" {
+		paused = b
+	}
+	managed, err := plans.ListByAccountID(ctx, paused.ID)
+	require.NoError(t, err)
+	require.True(t, hasManagedPlan(managed, paused.ID))
+	plan := managed[0]
+	plan.CronExpression = "*/10 * * * *"
+	_, err = plans.Update(ctx, plan)
+	require.NoError(t, err)
+	require.NoError(t, s.Configure(ctx, service.OverloadProbeSettings{Enabled: true, RecoveryCron: "*/15 * * * *"}))
+	plan, err = plans.GetByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Equal(t, "*/10 * * * *", plan.CronExpression)
+	_, err = integrationDB.Exec("UPDATE accounts SET schedulable=false,rate_limit_reset_at=now()+interval '1 hour' WHERE id=$1", paused.ID)
+	require.NoError(t, err)
+	require.NoError(t, s.Configure(ctx, cfg))
+	var manual, limited bool
+	require.NoError(t, integrationDB.QueryRow("SELECT schedulable,rate_limit_reset_at>now() FROM accounts WHERE id=$1", paused.ID).Scan(&manual, &limited))
+	require.False(t, manual)
+	require.True(t, limited)
+	require.Empty(t, state(paused))
+	require.Empty(t, state(newcomer))
+}
+func hasManagedPlan(plans []*service.ScheduledTestPlan, id int64) bool {
+	for _, p := range plans {
+		if p.OverloadManaged && p.AccountID == id {
+			return true
+		}
+	}
+	return false
+}

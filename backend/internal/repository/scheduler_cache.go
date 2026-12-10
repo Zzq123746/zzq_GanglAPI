@@ -1545,6 +1545,7 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		ExpiresAt:               account.ExpiresAt,
 		AutoPauseOnExpired:      account.AutoPauseOnExpired,
 		Schedulable:             account.Schedulable,
+		OverloadProbeState:      account.OverloadProbeState,
 		RateLimitedAt:           account.RateLimitedAt,
 		RateLimitResetAt:        account.RateLimitResetAt,
 		OverloadUntil:           account.OverloadUntil,

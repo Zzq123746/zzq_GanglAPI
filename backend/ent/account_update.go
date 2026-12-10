@@ -356,6 +356,20 @@ func (_u *AccountUpdate) SetNillableAutoPauseOnExpired(v *bool) *AccountUpdate {
 	return _u
 }
 
+// SetOverloadProbeState sets the "overload_probe_state" field.
+func (_u *AccountUpdate) SetOverloadProbeState(v string) *AccountUpdate {
+	_u.mutation.SetOverloadProbeState(v)
+	return _u
+}
+
+// SetNillableOverloadProbeState sets the "overload_probe_state" field if the given value is not nil.
+func (_u *AccountUpdate) SetNillableOverloadProbeState(v *string) *AccountUpdate {
+	if v != nil {
+		_u.SetOverloadProbeState(*v)
+	}
+	return _u
+}
+
 // SetSchedulable sets the "schedulable" field.
 func (_u *AccountUpdate) SetSchedulable(v bool) *AccountUpdate {
 	_u.mutation.SetSchedulable(v)
@@ -891,6 +905,9 @@ func (_u *AccountUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AutoPauseOnExpired(); ok {
 		_spec.SetField(account.FieldAutoPauseOnExpired, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OverloadProbeState(); ok {
+		_spec.SetField(account.FieldOverloadProbeState, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Schedulable(); ok {
 		_spec.SetField(account.FieldSchedulable, field.TypeBool, value)
@@ -1496,6 +1513,20 @@ func (_u *AccountUpdateOne) SetNillableAutoPauseOnExpired(v *bool) *AccountUpdat
 	return _u
 }
 
+// SetOverloadProbeState sets the "overload_probe_state" field.
+func (_u *AccountUpdateOne) SetOverloadProbeState(v string) *AccountUpdateOne {
+	_u.mutation.SetOverloadProbeState(v)
+	return _u
+}
+
+// SetNillableOverloadProbeState sets the "overload_probe_state" field if the given value is not nil.
+func (_u *AccountUpdateOne) SetNillableOverloadProbeState(v *string) *AccountUpdateOne {
+	if v != nil {
+		_u.SetOverloadProbeState(*v)
+	}
+	return _u
+}
+
 // SetSchedulable sets the "schedulable" field.
 func (_u *AccountUpdateOne) SetSchedulable(v bool) *AccountUpdateOne {
 	_u.mutation.SetSchedulable(v)
@@ -2061,6 +2092,9 @@ func (_u *AccountUpdateOne) sqlSave(ctx context.Context) (_node *Account, err er
 	}
 	if value, ok := _u.mutation.AutoPauseOnExpired(); ok {
 		_spec.SetField(account.FieldAutoPauseOnExpired, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OverloadProbeState(); ok {
+		_spec.SetField(account.FieldOverloadProbeState, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Schedulable(); ok {
 		_spec.SetField(account.FieldSchedulable, field.TypeBool, value)

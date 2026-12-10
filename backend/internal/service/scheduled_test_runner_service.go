@@ -14,6 +14,7 @@ const scheduledTestDefaultMaxWorkers = 10
 
 // ScheduledTestRunnerService periodically scans due test plans and executes them.
 type ScheduledTestRunnerService struct {
+	probes         *OverloadProbeService
 	planRepo       ScheduledTestPlanRepository
 	scheduledSvc   *ScheduledTestService
 	accountTestSvc *AccountTestService
@@ -120,6 +121,31 @@ func (s *ScheduledTestRunnerService) runScheduled() {
 }
 
 func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *ScheduledTestPlan) {
+	if plan.NextRunAt == nil {
+		return
+	}
+	lease := time.Now().Add(6 * time.Minute)
+	claimed, err := s.planRepo.ClaimDue(ctx, plan.ID, *plan.NextRunAt, lease)
+	if err != nil {
+		logger.LegacyPrintf("service.scheduled_test_runner", "plan %d claim: %v", plan.ID, err)
+		return
+	}
+	if !claimed {
+		return
+	}
+	var account *Account
+	if s.probes != nil {
+		var run bool
+		account, run, err = s.probes.canRunScheduled(ctx, plan)
+		if err != nil {
+			logger.LegacyPrintf("service.scheduled_test_runner", "plan %d eligibility: %v", plan.ID, err)
+			return
+		}
+		if !run {
+			s.finishPlan(ctx, plan, lease)
+			return
+		}
+	}
 	result, err := s.accountTestSvc.RunTestBackground(ctx, plan.AccountID, plan.ModelID)
 	if err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d RunTestBackground error: %v", plan.ID, err)
@@ -131,17 +157,24 @@ func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *Sched
 	}
 
 	// Auto-recover account if test succeeded and auto_recover is enabled.
-	if result.Status == "success" && plan.AutoRecover {
+	if account != nil && overloadProbeAccount(account) && (result.overload503 || result.Status == "success" && account.OverloadProbeState != "") {
+		s.probes.observe(ctx, account.ID, plan.ModelID, result.StartedAt, result.overload503, true)
+	}
+	if result.Status == "success" && plan.AutoRecover && !plan.OverloadManaged && (account == nil || account.OverloadProbeState == "") {
 		s.tryRecoverAccount(ctx, plan.AccountID, plan.ID)
 	}
 
+	s.finishPlan(ctx, plan, lease)
+}
+
+func (s *ScheduledTestRunnerService) finishPlan(ctx context.Context, plan *ScheduledTestPlan, lease time.Time) {
 	nextRun, err := computeNextRun(plan.CronExpression, time.Now())
 	if err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d computeNextRun error: %v", plan.ID, err)
 		return
 	}
 
-	if err := s.planRepo.UpdateAfterRun(ctx, plan.ID, time.Now(), nextRun); err != nil {
+	if err := s.planRepo.UpdateAfterRun(ctx, plan.ID, lease, time.Now(), nextRun); err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d UpdateAfterRun error: %v", plan.ID, err)
 	}
 }

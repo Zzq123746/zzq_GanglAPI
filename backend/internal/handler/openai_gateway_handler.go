@@ -38,6 +38,7 @@ import (
 
 // OpenAIGatewayHandler handles OpenAI API gateway requests
 type OpenAIGatewayHandler struct {
+	overloadProbe              *service.OverloadProbeService
 	compositeResolver          *service.CompositeRouteResolver
 	gatewayService             *service.OpenAIGatewayService
 	billingCacheService        *service.BillingCacheService
@@ -739,7 +740,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// 原请求 ctx 的候选池 immutable，不把选中账号写回。非池请求恒不生效。
 	poolDenials := newCompositePoolPlatformDenials()
 	var lastPolicyFailure compositePoolAttemptPolicyFailure
-	selectionCtx := c.Request.Context()
+	selectionCtx := h.gatewayService.WithProbeRotation(c.Request.Context(), c.GetHeader(service.ProbeRotationHeader), apiKey.Key, reqModel)
+	c.Request.Header.Del(service.ProbeRotationHeader)
+	observedAccounts := make(map[int64]bool)
 	var (
 		requestPayloadHashComputed bool
 		requestPayloadHashValue    string
@@ -994,6 +997,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			return h.gatewayService.Forward(forwardCtx, c, account, attemptBody)
 		}()
+		if !observedAccounts[account.ID] {
+			observedAccounts[account.ID] = h.overloadProbe.ObserveAttempt(c.Request.Context(), account, forwardModel, forwardStart, result, err)
+		}
 		if h.handleForwardRequestBodyMemoryOverload(c, err, streamStarted) {
 			return
 		}
@@ -1518,7 +1524,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	// 原请求 ctx 的候选池 immutable，不把选中账号写回。非池请求恒不生效。
 	poolDenials := newCompositePoolPlatformDenials()
 	var lastPolicyFailure compositePoolAttemptPolicyFailure
-	selectionCtx := c.Request.Context()
+	selectionCtx := h.gatewayService.WithProbeRotation(c.Request.Context(), c.GetHeader(service.ProbeRotationHeader), apiKey.Key, reqModel)
+	c.Request.Header.Del(service.ProbeRotationHeader)
+	observedAccounts := make(map[int64]bool)
 
 	for {
 		if failoverClientGone(c) {
@@ -1660,6 +1668,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			}
 			return h.gatewayService.ForwardAsAnthropic(forwardCtx, c, account, forwardBody, promptCacheKey, defaultMappedModel)
 		}()
+		if !observedAccounts[account.ID] {
+			observedAccounts[account.ID] = h.overloadProbe.ObserveAttempt(c.Request.Context(), account, currentRoutingModel, forwardStart, result, err)
+		}
 		var cyberBlockBodyMsg []byte
 		if service.GetOpsCyberPolicy(c) != nil {
 			cyberBlockBodyMsg = body
@@ -3264,7 +3275,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	var lastFailoverErr *service.UpstreamFailoverError
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	wsAttemptMessage := append([]byte(nil), firstMessage...)
+	// A replay can reconnect a turn on a different account. Keep its original observations.
+	wsOverloadSeen := make(map[int64]bool)
+	wsOverloadStart := time.Now()
 	waitForWSSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
+		if account != nil && !wsOverloadSeen[account.ID] {
+			wsOverloadSeen[account.ID] = h.overloadProbe.ObserveAttempt(ctx, account, wsForwardModel, wsOverloadStart, nil, failoverErr)
+		}
 		if account == nil || !wsSameAccountRetryAllowed(account, failoverErr, sameAccountRetryCount[account.ID]) {
 			return false
 		}
@@ -3712,6 +3729,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				if result != nil {
 					turnUpstreamModel = strings.TrimSpace(result.UpstreamModel)
+				}
+				if turn > 1 || !wsOverloadSeen[account.ID] {
+					observed := h.overloadProbe.ObserveAttempt(ctx, account, turnRequestedModel, turnStart, result, turnErr)
+					if turn == 1 && observed {
+						wsOverloadSeen[account.ID] = true
+					}
 				}
 				var turnMapping service.ChannelMappingResult
 				if snapshot := turnChannelMapping.Load(); snapshot != nil && snapshot.turn == turn {

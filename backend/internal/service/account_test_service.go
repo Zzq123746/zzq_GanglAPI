@@ -1022,6 +1022,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode == http.StatusServiceUnavailable && isOpenAIRequestScopedCapacityShed("", body) {
+			c.Set("account_test_overload_503", true)
+		}
 		body = redactAgentIdentitySensitiveBodyForAccount(ctx, s.accountRepo, credentialAccount, body)
 		if !agentIdentityTaskRecoveryWasTried(ctx) && credentialAccount.IsOpenAIAgentIdentity() && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, body) {
 			expectedTaskID := credentialAccount.GetCredential("task_id")
@@ -3063,6 +3066,9 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 			s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 			return nil
 		case "response.failed":
+			if isOpenAIUpstreamCapacityShedEvent([]byte(jsonStr)) {
+				c.Set("account_test_overload_503", true)
+			}
 			errorMsg := "OpenAI response failed"
 			if responseData, ok := data["response"].(map[string]any); ok {
 				if errData, ok := responseData["error"].(map[string]any); ok {
@@ -3073,6 +3079,9 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 			}
 			return s.sendErrorAndEnd(c, errorMsg)
 		case "error":
+			if isOpenAIUpstreamCapacityShedEvent([]byte(jsonStr)) {
+				c.Set("account_test_overload_503", true)
+			}
 			errorMsg := "Unknown error"
 			if errData, ok := data["error"].(map[string]any); ok {
 				if msg, ok := errData["message"].(string); ok {
@@ -3385,6 +3394,7 @@ func (s *AccountTestService) RunTestBackground(ctx context.Context, accountID in
 	}
 
 	return &ScheduledTestResult{
+		overload503:  ginCtx.GetBool("account_test_overload_503"),
 		Status:       status,
 		ResponseText: responseText,
 		ErrorMessage: errMsg,

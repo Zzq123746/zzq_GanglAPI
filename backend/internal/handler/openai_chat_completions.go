@@ -184,7 +184,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	// 原请求 ctx 的候选池 immutable，不把选中账号写回。非池请求恒不生效。
 	poolDenials := newCompositePoolPlatformDenials()
 	var lastPolicyFailure compositePoolAttemptPolicyFailure
-	selectionCtx := c.Request.Context()
+	selectionCtx := h.gatewayService.WithProbeRotation(c.Request.Context(), c.GetHeader(service.ProbeRotationHeader), apiKey.Key, reqModel)
+	c.Request.Header.Del(service.ProbeRotationHeader)
+	observedAccounts := make(map[int64]bool)
 
 	for {
 		if failoverClientGone(c) {
@@ -342,6 +344,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 			return h.gatewayService.ForwardAsChatCompletions(forwardCtx, c, account, forwardBody, promptCacheKey, "")
 		}()
+		if !observedAccounts[account.ID] {
+			observedAccounts[account.ID] = h.overloadProbe.ObserveAttempt(c.Request.Context(), account, forwardModel, forwardStart, result, err)
+		}
 		var cyberBlockBodyChat []byte
 		if service.GetOpsCyberPolicy(c) != nil {
 			cyberBlockBodyChat = body

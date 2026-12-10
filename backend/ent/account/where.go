@@ -145,6 +145,11 @@ func AutoPauseOnExpired(v bool) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldAutoPauseOnExpired, v))
 }
 
+// OverloadProbeState applies equality check predicate on the "overload_probe_state" field. It's identical to OverloadProbeStateEQ.
+func OverloadProbeState(v string) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldOverloadProbeState, v))
+}
+
 // Schedulable applies equality check predicate on the "schedulable" field. It's identical to SchedulableEQ.
 func Schedulable(v bool) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldSchedulable, v))
@@ -1093,6 +1098,71 @@ func AutoPauseOnExpiredEQ(v bool) predicate.Account {
 // AutoPauseOnExpiredNEQ applies the NEQ predicate on the "auto_pause_on_expired" field.
 func AutoPauseOnExpiredNEQ(v bool) predicate.Account {
 	return predicate.Account(sql.FieldNEQ(FieldAutoPauseOnExpired, v))
+}
+
+// OverloadProbeStateEQ applies the EQ predicate on the "overload_probe_state" field.
+func OverloadProbeStateEQ(v string) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateNEQ applies the NEQ predicate on the "overload_probe_state" field.
+func OverloadProbeStateNEQ(v string) predicate.Account {
+	return predicate.Account(sql.FieldNEQ(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateIn applies the In predicate on the "overload_probe_state" field.
+func OverloadProbeStateIn(vs ...string) predicate.Account {
+	return predicate.Account(sql.FieldIn(FieldOverloadProbeState, vs...))
+}
+
+// OverloadProbeStateNotIn applies the NotIn predicate on the "overload_probe_state" field.
+func OverloadProbeStateNotIn(vs ...string) predicate.Account {
+	return predicate.Account(sql.FieldNotIn(FieldOverloadProbeState, vs...))
+}
+
+// OverloadProbeStateGT applies the GT predicate on the "overload_probe_state" field.
+func OverloadProbeStateGT(v string) predicate.Account {
+	return predicate.Account(sql.FieldGT(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateGTE applies the GTE predicate on the "overload_probe_state" field.
+func OverloadProbeStateGTE(v string) predicate.Account {
+	return predicate.Account(sql.FieldGTE(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateLT applies the LT predicate on the "overload_probe_state" field.
+func OverloadProbeStateLT(v string) predicate.Account {
+	return predicate.Account(sql.FieldLT(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateLTE applies the LTE predicate on the "overload_probe_state" field.
+func OverloadProbeStateLTE(v string) predicate.Account {
+	return predicate.Account(sql.FieldLTE(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateContains applies the Contains predicate on the "overload_probe_state" field.
+func OverloadProbeStateContains(v string) predicate.Account {
+	return predicate.Account(sql.FieldContains(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateHasPrefix applies the HasPrefix predicate on the "overload_probe_state" field.
+func OverloadProbeStateHasPrefix(v string) predicate.Account {
+	return predicate.Account(sql.FieldHasPrefix(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateHasSuffix applies the HasSuffix predicate on the "overload_probe_state" field.
+func OverloadProbeStateHasSuffix(v string) predicate.Account {
+	return predicate.Account(sql.FieldHasSuffix(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateEqualFold applies the EqualFold predicate on the "overload_probe_state" field.
+func OverloadProbeStateEqualFold(v string) predicate.Account {
+	return predicate.Account(sql.FieldEqualFold(FieldOverloadProbeState, v))
+}
+
+// OverloadProbeStateContainsFold applies the ContainsFold predicate on the "overload_probe_state" field.
+func OverloadProbeStateContainsFold(v string) predicate.Account {
+	return predicate.Account(sql.FieldContainsFold(FieldOverloadProbeState, v))
 }
 
 // SchedulableEQ applies the EQ predicate on the "schedulable" field.
