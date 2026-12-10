@@ -54,10 +54,9 @@ func (r *scheduledTestPlanRepository) ListDue(ctx context.Context, now time.Time
 		FROM scheduled_test_plans
 		WHERE enabled = true AND next_run_at <= $1
         AND (NOT overload_managed OR EXISTS (SELECT 1 FROM accounts a WHERE a.id=account_id
-             AND a.deleted_at IS NULL AND (a.overload_probe_state='new' OR
-                (a.overload_probe_state='paused' AND NOT EXISTS (
+             AND a.deleted_at IS NULL AND a.overload_probe_state='paused' AND NOT EXISTS (
                     SELECT 1 FROM scheduled_test_plans manual WHERE manual.account_id=a.id AND manual.enabled
-                    AND NOT manual.overload_managed AND manual.model_id=scheduled_test_plans.model_id)))))
+                    AND NOT manual.overload_managed AND manual.model_id=scheduled_test_plans.model_id)))
 		ORDER BY next_run_at ASC
 	`, now)
 	if err != nil {

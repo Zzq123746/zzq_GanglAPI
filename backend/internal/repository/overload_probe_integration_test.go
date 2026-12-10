@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,6 +19,7 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	cfg, err := s.Settings(ctx)
 	require.NoError(t, err)
 	require.False(t, cfg.Enabled)
+	require.Equal(t, 5, cfg.RecoverySuccesses)
 	var group int64
 	require.NoError(t, integrationDB.QueryRow("INSERT INTO groups(name,platform) VALUES('probe-lifecycle-test','openai') RETURNING id").Scan(&group))
 	t.Cleanup(func() { _, _ = integrationDB.Exec("DELETE FROM groups WHERE id=$1", group) })
@@ -30,14 +32,18 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 		return a
 	}
 	a, b := create(), create()
-	require.NoError(t, s.Configure(ctx, service.OverloadProbeSettings{Enabled: true, RecoveryCron: "*/30 * * * *"}))
+	require.NoError(t, s.Configure(ctx, service.OverloadProbeSettings{Enabled: true, RecoverySuccesses: 5, RecoveryCron: "*/30 * * * *"}))
 	t.Cleanup(func() { require.NoError(t, s.Configure(ctx, cfg)) })
 	newcomer := create()
-	require.Equal(t, "new", newcomer.OverloadProbeState)
+	require.Empty(t, newcomer.OverloadProbeState)
 	plans := NewScheduledTestPlanRepository(integrationDB)
 	due, err := plans.ListDue(ctx, time.Now())
 	require.NoError(t, err)
-	require.True(t, hasManagedPlan(due, newcomer.ID))
+	require.False(t, hasManagedPlan(due, newcomer.ID))
+	require.True(t, newcomer.IsSchedulable())
+	// Take the newcomer out of the two-peer last-account scenario.
+	_, err = integrationDB.Exec("UPDATE accounts SET schedulable=false WHERE id=$1", newcomer.ID)
+	require.NoError(t, err)
 	fail := &service.UpstreamFailoverError{StatusCode: 503, ResponseBody: []byte(`{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}`)}
 	report := func(a *service.Account, start time.Time) { s.ObserveAttempt(ctx, a, "gpt-6-sol", start, nil, fail) }
 	state := func(a *service.Account) string {
@@ -57,6 +63,12 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	}
 	wg.Wait()
 	require.ElementsMatch(t, []string{"paused", "protected"}, []string{state(a), state(b)})
+	repo := NewAdminAccountRepository(integrationEntClient, integrationDB, nil)
+	_, err = integrationDB.Exec("UPDATE accounts SET rate_limit_reset_at=now()+interval '1 hour',schedulable=true WHERE id=$1", newcomer.ID)
+	require.NoError(t, err)
+	counts, err := repo.CountAvailability(ctx, "openai", "", "", "", group, "")
+	require.NoError(t, err)
+	require.Equal(t, service.AccountAvailabilityCounts{Available: 1, Paused503: 1, RateLimited: 1, Total: 3}, counts)
 	paused := a
 	if state(b) == "paused" {
 		paused = b
@@ -68,7 +80,7 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	plan.CronExpression = "*/10 * * * *"
 	_, err = plans.Update(ctx, plan)
 	require.NoError(t, err)
-	require.NoError(t, s.Configure(ctx, service.OverloadProbeSettings{Enabled: true, RecoveryCron: "*/15 * * * *"}))
+	require.NoError(t, s.Configure(ctx, service.OverloadProbeSettings{Enabled: true, RecoverySuccesses: 3, RecoveryCron: "*/15 * * * *"}))
 	plan, err = plans.GetByID(ctx, plan.ID)
 	require.NoError(t, err)
 	require.Equal(t, "*/10 * * * *", plan.CronExpression)
@@ -80,17 +92,15 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 		result := &service.ScheduledTestResult{Status: status, StartedAt: start, FinishedAt: start}
 		require.NoError(t, scheduled.SaveResult(ctx, plan.ID, 1, result))
 	}
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 2; i++ {
 		recordTest(time.Now(), "success")
 	}
 	require.Equal(t, "paused", state(paused))
 	recordTest(time.Now(), "failed")
-	for i := 0; i < 3; i++ {
-		recordTest(time.Now(), "success")
-	}
-	fourth := time.Now()
-	recordTest(fourth, "success")
-	recordTest(fourth, "success")
+	recordTest(time.Now(), "success")
+	second := time.Now()
+	recordTest(second, "success")
+	recordTest(second, "success")
 	recordTest(start, "success") // result from before this pause
 	require.Equal(t, "paused", state(paused))
 	_, err = integrationDB.Exec("UPDATE accounts SET schedulable=false,rate_limit_reset_at=now()+interval '1 hour' WHERE id=$1", paused.ID)
@@ -108,6 +118,27 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	require.Empty(t, state(paused))
 	require.Empty(t, state(newcomer))
 }
+func TestOverloadProbeUpgradeReleasesWaitingAccounts(t *testing.T) {
+	tx, err := integrationDB.Begin()
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	var id int64
+	require.NoError(t, tx.QueryRow(`INSERT INTO accounts(name,platform,type,overload_probe_state) VALUES ('upgrade-waiting','openai','oauth','new') RETURNING id`).Scan(&id))
+	_, err = tx.Exec(`INSERT INTO scheduled_test_plans(account_id,overload_managed) VALUES ($1,true), ($1,false)`, id)
+	require.NoError(t, err)
+	migration, err := migrations.FS.ReadFile("258_gangl_overload_recovery_settings.sql")
+	require.NoError(t, err)
+	_, err = tx.Exec(string(migration))
+	require.NoError(t, err)
+	var state string
+	var managed, manual int
+	require.NoError(t, tx.QueryRow("SELECT overload_probe_state FROM accounts WHERE id=$1", id).Scan(&state))
+	require.Empty(t, state)
+	require.NoError(t, tx.QueryRow("SELECT count(*) FILTER (WHERE overload_managed), count(*) FILTER (WHERE NOT overload_managed) FROM scheduled_test_plans WHERE account_id=$1", id).Scan(&managed, &manual))
+	require.Zero(t, managed)
+	require.Equal(t, 1, manual)
+}
+
 func hasManagedPlan(plans []*service.ScheduledTestPlan, id int64) bool {
 	for _, p := range plans {
 		if p.OverloadManaged && p.AccountID == id {

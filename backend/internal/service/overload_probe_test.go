@@ -12,25 +12,22 @@ import (
 
 func TestOverloadProbeTransitions(t *testing.T) {
 	cases := []struct {
-		from                  string
-		failure, pinned, peer bool
-		want                  string
+		from          string
+		failure, peer bool
+		want          string
 	}{
-		{"", true, false, true, "pending"},
-		{"pending", false, false, false, ""},
-		{"pending", true, false, true, "paused"},
-		{"pending", true, false, false, "protected"},
-		{"protected", true, false, true, "paused"},
-		{"paused", false, false, true, "paused"},
-		{"paused", true, true, true, "paused"},
-		{"paused", false, true, true, "paused"},
-		{"new", false, false, false, "new"},
-		{"new", false, true, false, ""},
+		{"", true, true, "pending"},
+		{"pending", false, false, ""},
+		{"pending", true, true, "paused"},
+		{"pending", true, false, "protected"},
+		{"protected", true, true, "paused"},
+		{"paused", false, true, "paused"},
+		{"paused", true, true, "paused"},
 	}
 	for _, c := range cases {
-		require.Equal(t, c.want, nextOverloadState(c.from, c.failure, c.pinned, c.peer))
+		require.Equal(t, c.want, nextOverloadState(c.from, c.failure, c.peer))
 	}
-	for _, state := range []string{"new", "paused", ""} {
+	for _, state := range []string{"paused", ""} {
 		a := &Account{Status: StatusActive, Schedulable: true, OverloadProbeState: state}
 		require.Equal(t, state == "", a.IsSchedulable())
 		reset := time.Now().Add(time.Hour)

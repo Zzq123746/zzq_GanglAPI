@@ -213,7 +213,7 @@ func (a *Account) EffectiveLoadFactor() int {
 }
 
 func (a *Account) IsSchedulable() bool {
-	if !a.IsActive() || !a.Schedulable || a.OverloadProbeState == "new" || a.OverloadProbeState == "paused" {
+	if !a.IsActive() || !a.Schedulable || a.OverloadProbeState == "paused" {
 		return false
 	}
 	now := time.Now()

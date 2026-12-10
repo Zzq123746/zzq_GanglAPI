@@ -87,6 +87,7 @@ export default scheduledTestsAPI
 interface OverloadProbeSettings {
   enabled: boolean
   recovery_cron: string
+  recovery_successes: number
 }
 
 export async function getProbeSettings() {

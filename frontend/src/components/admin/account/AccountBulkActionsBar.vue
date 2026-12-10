@@ -1,5 +1,5 @@
 <template>
-  <div class="mb-4 flex items-center justify-between rounded-lg bg-primary-50 p-3 dark:bg-primary-900/20">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-50 p-3 dark:bg-primary-900/20">
     <div class="flex flex-wrap items-center gap-2">
       <span v-if="allResultsSelected" class="text-sm font-medium text-primary-900 dark:text-primary-100">
         {{ t('admin.accounts.bulkActions.selectedAll', { count: selectedIds.length }) }}
@@ -42,7 +42,13 @@
         </button>
       </template>
     </div>
-    <div class="flex gap-2">
+    <dl v-if="availability" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
+      <div v-for="key in availabilityKeys" :key="key" class="flex items-baseline gap-1">
+        <dt>{{ t('admin.accounts.availability.' + key) }}</dt>
+        <dd class="font-semibold tabular-nums">{{ availability[key] }}</dd>
+      </div>
+    </dl>
+    <div class="flex flex-wrap gap-2">
       <template v-if="selectedIds.length > 0">
         <button @click="$emit('delete')" class="btn btn-danger btn-sm">{{ t('admin.accounts.bulkActions.delete') }}</button>
         <button @click="$emit('reset-status')" class="btn btn-secondary btn-sm">{{ t('admin.accounts.bulkActions.resetStatus') }}</button>
@@ -61,8 +67,12 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import type { AccountAvailability } from '@/api/admin/accounts'
+
+const availabilityKeys = ['available', 'paused_503', 'rate_limited', 'total'] as const
 
 defineProps<{
+  availability?: AccountAvailability | null
   selectedIds: number[]
   totalResults: number
   selectingAll: boolean

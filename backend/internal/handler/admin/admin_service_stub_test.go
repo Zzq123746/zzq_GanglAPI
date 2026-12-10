@@ -461,6 +461,10 @@ func (s *stubAdminService) ListAccounts(ctx context.Context, page, pageSize int,
 	return accounts[start:end], int64(total), nil
 }
 
+func (s *stubAdminService) CountAvailability(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) (service.AccountAvailabilityCounts, error) {
+	return service.AccountAvailabilityCounts{}, nil
+}
+
 func (s *stubAdminService) ListAccountsForSchedulerScoreFilter(_ context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, error) {
 	s.schedulerScoreFilterCalls++
 	if s.accountSchedulerScoreFilterAccounts != nil {

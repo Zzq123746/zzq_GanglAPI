@@ -20,6 +20,34 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
 
+type AccountAvailabilityCounts struct {
+	Available   int `json:"available"`
+	Paused503   int `json:"paused_503"`
+	RateLimited int `json:"rate_limited"`
+	Total       int `json:"total"`
+}
+
+func (v *AccountAvailabilityCounts) Count(a *Account) {
+	v.Total++
+	switch {
+	case a.OverloadProbeState == "paused":
+		v.Paused503++
+	case a.IsRateLimited():
+		v.RateLimited++
+	case a.IsSchedulable():
+		v.Available++
+	}
+}
+
+func (s *adminServiceImpl) CountAvailability(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) (AccountAvailabilityCounts, error) {
+	if groupID > 0 {
+		if err := s.ValidateAccountGroupBindings(ctx, []int64{groupID}); err != nil {
+			return AccountAvailabilityCounts{}, err
+		}
+	}
+	return s.availabilityRepo.CountAvailability(ctx, platform, accountType, status, search, groupID, privacyMode)
+}
+
 // Account management implementations
 func (s *adminServiceImpl) ListAccounts(ctx context.Context, page, pageSize int, platform, accountType, status, search string, groupID int64, privacyMode string, sortBy, sortOrder string) ([]Account, int64, error) {
 	if groupID > 0 {

@@ -35,6 +35,15 @@ import type {
   OpenCodeGoUsageState
 } from '@/types'
 
+export interface AccountAvailability {
+  available: number
+  paused_503: number
+  rate_limited: number
+  total: number
+}
+
+type AccountListPage = PaginatedResponse<AccountListItem> & { availability?: AccountAvailability }
+
 /**
  * List all accounts with pagination
  * @param page - Page number (default: 1)
@@ -53,6 +62,7 @@ export async function list(
     search?: string
     privacy_mode?: string
     lite?: string
+    include_availability?: string
     include_scheduler_score?: string
     sort_by?: string
     sort_order?: 'asc' | 'desc'
@@ -60,8 +70,8 @@ export async function list(
   options?: {
     signal?: AbortSignal
   }
-): Promise<PaginatedResponse<AccountListItem>> {
-  const { data } = await apiClient.get<PaginatedResponse<AccountListItem>>('/admin/accounts', {
+): Promise<AccountListPage> {
+  const { data } = await apiClient.get<AccountListPage>('/admin/accounts', {
     params: {
       page,
       page_size: pageSize,
@@ -75,7 +85,7 @@ export async function list(
 export interface AccountListWithEtagResult {
   notModified: boolean
   etag: string | null
-  data: PaginatedResponse<AccountListItem> | null
+  data: AccountListPage | null
 }
 
 export interface AccountUpstreamBillingRatesWithEtagResult {
@@ -128,6 +138,7 @@ export async function listWithEtag(
     search?: string
     privacy_mode?: string
     lite?: string
+    include_availability?: string
     include_scheduler_score?: string
     sort_by?: string
     sort_order?: 'asc' | 'desc'
@@ -142,7 +153,7 @@ export async function listWithEtag(
     headers['If-None-Match'] = options.etag
   }
 
-  const response = await apiClient.get<PaginatedResponse<AccountListItem>>('/admin/accounts', {
+  const response = await apiClient.get<AccountListPage>('/admin/accounts', {
     params: {
       page,
       page_size: pageSize,

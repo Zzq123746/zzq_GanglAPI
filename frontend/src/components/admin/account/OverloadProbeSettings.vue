@@ -10,6 +10,11 @@
         {{ t('admin.scheduledTests.probeCron') }}
         <input v-model.trim="settings.recovery_cron" class="input mt-1 font-mono" required maxlength="100" :disabled="!loaded || saving" />
       </label>
+      <label class="block text-sm">
+        {{ t('admin.scheduledTests.recoverySuccesses') }}
+        <input v-model.number="settings.recovery_successes" type="number" min="1" max="100" step="1"
+          class="input mt-1" required :disabled="!loaded || saving" />
+      </label>
       <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       <div class="flex justify-end gap-2">
         <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
@@ -28,7 +33,7 @@ import { getProbeSettings, saveProbeSettings } from '@/api/admin/scheduledTests'
 
 const { t } = useI18n()
 const emit = defineEmits<{ close: []; saved: [] }>()
-const settings = ref({ enabled: false, recovery_cron: '*/30 * * * *' })
+const settings = ref({ enabled: false, recovery_cron: '*/30 * * * *', recovery_successes: 5 })
 const loaded = ref(false)
 const saving = ref(false)
 const error = ref('')

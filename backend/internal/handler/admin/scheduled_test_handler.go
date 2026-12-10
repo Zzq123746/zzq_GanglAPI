@@ -28,12 +28,20 @@ func (h *ScheduledTestHandler) ProbeSettings(c *gin.Context) {
 		return
 	}
 	if c.Request.Method == http.MethodPut {
-		var v service.OverloadProbeSettings
+		var v struct {
+			Enabled           bool   `json:"enabled"`
+			RecoveryCron      string `json:"recovery_cron"`
+			RecoverySuccesses *int   `json:"recovery_successes" binding:"omitempty,min=1,max=100"`
+		}
 		if err := c.ShouldBindJSON(&v); err != nil {
 			response.BadRequest(c, err.Error())
 			return
 		}
-		if err := h.probes.Configure(ctx, v); err != nil {
+		settings := service.OverloadProbeSettings{Enabled: v.Enabled, RecoveryCron: v.RecoveryCron}
+		if v.RecoverySuccesses != nil {
+			settings.RecoverySuccesses = *v.RecoverySuccesses
+		}
+		if err := h.probes.Configure(ctx, settings); err != nil {
 			response.BadRequest(c, err.Error())
 			return
 		}

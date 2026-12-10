@@ -1923,6 +1923,10 @@ func (s *stubAccountRepo) Update(ctx context.Context, account *service.Account) 
 	return errors.New("not implemented")
 }
 
+func (s *stubAccountRepo) CountAvailability(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) (service.AccountAvailabilityCounts, error) {
+	return service.AccountAvailabilityCounts{}, nil
+}
+
 func (s *stubAccountRepo) UpdateWithAccountBillingSettings(
 	ctx context.Context,
 	account *service.Account,

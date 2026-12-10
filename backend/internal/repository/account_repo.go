@@ -1155,6 +1155,22 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 	return outAccounts, paginationResultFromTotal(int64(total), params), nil
 }
 
+func (r *accountRepository) CountAvailability(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) (service.AccountAvailabilityCounts, error) {
+	var summary service.AccountAvailabilityCounts
+	accounts, err := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode).Select(
+		dbaccount.FieldType, dbaccount.FieldExtra, dbaccount.FieldStatus, dbaccount.FieldSchedulable,
+		dbaccount.FieldOverloadProbeState, dbaccount.FieldAutoPauseOnExpired, dbaccount.FieldExpiresAt,
+		dbaccount.FieldOverloadUntil, dbaccount.FieldRateLimitResetAt, dbaccount.FieldTempUnschedulableUntil,
+	).All(ctx)
+	if err != nil {
+		return summary, err
+	}
+	for _, account := range accounts {
+		summary.Count(accountEntityToService(account))
+	}
+	return summary, nil
+}
+
 func (r *accountRepository) ListAllWithFilters(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, error) {
 	accounts, err := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode).All(ctx)
 	if err != nil {
@@ -2173,7 +2189,7 @@ func (r *accountRepository) ListSchedulableCapacityByGroupIDs(ctx context.Contex
 			AND a.deleted_at IS NULL
 			AND a.status = $2
 			AND a.schedulable = TRUE
-			AND a.overload_probe_state NOT IN ('new', 'paused')
+			AND a.overload_probe_state <> 'paused'
             AND (a.temp_unschedulable_until IS NULL OR a.temp_unschedulable_until <= $3)
 			AND (a.expires_at IS NULL OR a.expires_at > $3 OR a.auto_pause_on_expired = FALSE)
 			AND (a.overload_until IS NULL OR a.overload_until <= $3)
@@ -3596,7 +3612,7 @@ func (r *accountRepository) accountsToService(ctx context.Context, accounts []*d
 
 func tempUnschedulablePredicate() dbpredicate.Account {
 	return dbpredicate.Account(func(s *entsql.Selector) {
-		s.Where(entsql.NotIn(s.C(dbaccount.FieldOverloadProbeState), "new", "paused"))
+		s.Where(entsql.NEQ(s.C(dbaccount.FieldOverloadProbeState), "paused"))
 		col := s.C("temp_unschedulable_until")
 		s.Where(entsql.Or(
 			entsql.IsNull(col),

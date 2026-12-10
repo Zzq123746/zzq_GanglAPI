@@ -15,8 +15,9 @@ import (
 )
 
 type OverloadProbeSettings struct {
-	Enabled      bool   `json:"enabled"`
-	RecoveryCron string `json:"recovery_cron"`
+	Enabled           bool   `json:"enabled"`
+	RecoverySuccesses int    `json:"recovery_successes"`
+	RecoveryCron      string `json:"recovery_cron"`
 }
 
 // The singleton settings row serializes pause decisions across gateway replicas.
@@ -38,11 +39,14 @@ func NewOverloadProbeService(db *sql.DB, accounts AccountRepository, settings *S
 }
 
 func (s *OverloadProbeService) Settings(ctx context.Context) (v OverloadProbeSettings, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT enabled,recovery_cron FROM overload_probe_settings WHERE singleton").Scan(&v.Enabled, &v.RecoveryCron)
+	err = s.db.QueryRowContext(ctx, "SELECT enabled,recovery_cron,recovery_successes FROM overload_probe_settings WHERE singleton").Scan(&v.Enabled, &v.RecoveryCron, &v.RecoverySuccesses)
 	return
 }
 
 func (s *OverloadProbeService) Configure(ctx context.Context, v OverloadProbeSettings) error {
+	if v.RecoverySuccesses < 0 || v.RecoverySuccesses > 100 {
+		return errors.New("recovery successes must be between 1 and 100")
+	}
 	v.RecoveryCron = strings.TrimSpace(v.RecoveryCron)
 	next, err := computeNextRun(v.RecoveryCron, time.Now())
 	if err != nil || next.IsZero() || len(v.RecoveryCron) > 100 {
@@ -57,7 +61,7 @@ func (s *OverloadProbeService) Configure(ctx context.Context, v OverloadProbeSet
 	if err = tx.QueryRowContext(ctx, "SELECT enabled,recovery_cron FROM overload_probe_settings WHERE singleton FOR UPDATE").Scan(&old.Enabled, &old.RecoveryCron); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE overload_probe_settings SET enabled=$1,recovery_cron=$2,changed_at=CASE WHEN enabled<>$1 THEN clock_timestamp() ELSE changed_at END`, v.Enabled, v.RecoveryCron); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE overload_probe_settings SET enabled=$1,recovery_cron=$2,recovery_successes=COALESCE(NULLIF($3::integer,0),recovery_successes),changed_at=CASE WHEN enabled<>$1 THEN clock_timestamp() ELSE changed_at END`, v.Enabled, v.RecoveryCron, v.RecoverySuccesses); err != nil {
 		return err
 	}
 	if old.RecoveryCron != v.RecoveryCron {
@@ -115,30 +119,23 @@ func (s *OverloadProbeService) ObserveAttempt(ctx context.Context, a *Account, m
 	if !overloaded && !success {
 		return false
 	}
-	s.observe(ctx, a.ID, model, started, overloaded, false)
+	s.observe(ctx, a.ID, model, started, overloaded)
 	return true
 }
 
-func (s *OverloadProbeService) observe(ctx context.Context, id int64, model string, started time.Time, overload, pinned bool) {
+func (s *OverloadProbeService) observe(ctx context.Context, id int64, model string, started time.Time, overload bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if !s.enabled(ctx) {
 		return
 	}
-	if err := s.transition(ctx, id, model, started, overload, pinned); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := s.transition(ctx, id, model, started, overload); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		slog.Warn("overload probe transition failed", "account_id", id, "error", err)
 	}
 }
 
-func nextOverloadState(state string, overload, pinned, hasPeer bool) string {
+func nextOverloadState(state string, overload, hasPeer bool) string {
 	switch state {
-	case "paused":
-		// Saving the fifth consecutive successful scheduled test releases the account.
-		return state
-	case "new":
-		if pinned && !overload {
-			return ""
-		}
 	case "pending", "protected":
 		if !overload {
 			return ""
@@ -155,8 +152,8 @@ func nextOverloadState(state string, overload, pinned, hasPeer bool) string {
 	return state
 }
 
-func (s *OverloadProbeService) transition(ctx context.Context, id int64, model string, started time.Time, overload, pinned bool) error {
-	if !overload && !pinned {
+func (s *OverloadProbeService) transition(ctx context.Context, id int64, model string, started time.Time, overload bool) error {
+	if !overload {
 		// The scheduler snapshot can lag behind a concurrent request. Clear a
 		// confirmed pending mark directly in the database, without serializing
 		// successful requests for unrelated accounts on the settings row.
@@ -207,7 +204,7 @@ func (s *OverloadProbeService) transition(ctx context.Context, id int64, model s
 			return err
 		}
 	}
-	next := nextOverloadState(state, overload, pinned, hasPeer)
+	next := nextOverloadState(state, overload, hasPeer)
 	if next == state {
 		return nil
 	}
@@ -255,7 +252,7 @@ func hasOverloadReplacement(ctx context.Context, tx *sql.Tx, source *Account, mo
         LEFT JOIN account_groups peers ON peers.group_id=mine.group_id AND peers.account_id<>mine.account_id
         LEFT JOIN accounts a ON a.id=peers.account_id AND a.platform='openai' AND a.deleted_at IS NULL
           AND a.parent_account_id IS NULL AND a.schedulable AND a.status='active'
-          AND a.overload_probe_state NOT IN ('paused','new') AND (NOT g.require_oauth_only OR a.type='oauth')
+          AND a.overload_probe_state <> 'paused' AND (NOT g.require_oauth_only OR a.type='oauth')
           AND (NOT a.auto_pause_on_expired OR a.expires_at IS NULL OR a.expires_at>now())
           AND (a.overload_until IS NULL OR a.overload_until<=now())
           AND (a.temp_unschedulable_until IS NULL OR a.temp_unschedulable_until<=now())
@@ -345,7 +342,7 @@ func (s *OverloadProbeService) canRunScheduled(ctx context.Context, plan *Schedu
 	if !cfg.Enabled {
 		return nil, !plan.OverloadManaged, nil
 	}
-	blocked := account.OverloadProbeState == "new" || account.OverloadProbeState == "paused"
+	blocked := account.OverloadProbeState == "paused"
 	if !plan.OverloadManaged && !blocked {
 		return account, true, nil
 	}

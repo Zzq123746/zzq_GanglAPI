@@ -184,6 +184,7 @@
       <template #table>
         <AccountBulkActionsBar
           :selected-ids="selIds"
+          :availability="availability"
           :total-results="pagination.total"
           :selecting-all="selectingAllResults"
           :all-results-selected="allResultsSelected"
@@ -481,7 +482,7 @@
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <OverloadProbeSettings v-if="showOverloadProbeSettings" @close="showOverloadProbeSettings = false" @saved="handleManualRefresh" />
-    <ScheduledTestsPanel :recovery-active="scheduleAcc?.overload_probe_state === 'new' || scheduleAcc?.overload_probe_state === 'paused'" :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
+    <ScheduledTestsPanel :recovery-active="scheduleAcc?.overload_probe_state === 'paused'" :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
@@ -533,6 +534,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
+import type { AccountAvailability } from '@/api/admin/accounts'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
@@ -1175,6 +1177,8 @@ const syncAccountListDerivedParams = () => {
   requestParams.include_scheduler_score = shouldIncludeSchedulerScore() ? '1' : '0'
 }
 
+const availability = ref<AccountAvailability | null>(null)
+
 const {
   items: accounts,
   loading,
@@ -1186,7 +1190,11 @@ const {
   handlePageChange: baseHandlePageChange,
   handlePageSizeChange: baseHandlePageSizeChange
 } = useTableLoader<AccountListItem, any>({
-  fetchFn: adminAPI.accounts.list,
+  fetchFn: async (page, pageSize, filters, options) => {
+    const data = await adminAPI.accounts.list(page, pageSize, { ...filters, include_availability: '1' }, options)
+    if (!options?.signal?.aborted) availability.value = data.availability ?? null
+    return data
+  },
   initialParams: {
     ...loadInitialAccountFilterValues(),
     type: '',
@@ -1564,7 +1572,7 @@ const refreshAccountsIncrementally = async () => {
     const result = await adminAPI.accounts.listWithEtag(
       pagination.page,
       pagination.page_size,
-      toRaw(params) as {
+      { ...toRaw(params), include_availability: '1' } as {
         platform?: string
         type?: string
         status?: string
@@ -1582,6 +1590,7 @@ const refreshAccountsIncrementally = async () => {
       autoRefreshETag.value = result.etag
     }
     if (!result.notModified && result.data) {
+      availability.value = result.data.availability ?? null
       pagination.total = result.data.total || 0
       pagination.pages = result.data.pages || 0
       mergeAccountsIncrementally(result.data.items || [])

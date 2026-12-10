@@ -159,7 +159,7 @@ func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *Sched
 	// Auto-recover account if test succeeded and auto_recover is enabled.
 	// For paused accounts SaveResult advances recovery in the result transaction.
 	if overloadProbeAccount(account) && account.OverloadProbeState != "paused" && (result.overload503 || result.Status == "success" && account.OverloadProbeState != "") {
-		s.probes.observe(ctx, account.ID, plan.ModelID, result.StartedAt, result.overload503, true)
+		s.probes.observe(ctx, account.ID, plan.ModelID, result.StartedAt, result.overload503)
 	}
 	if result.Status == "success" && plan.AutoRecover && !plan.OverloadManaged && (account == nil || account.OverloadProbeState == "") {
 		s.tryRecoverAccount(ctx, plan.AccountID, plan.ID)

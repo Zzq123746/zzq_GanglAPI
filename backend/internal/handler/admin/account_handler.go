@@ -858,7 +858,26 @@ func (h *AccountHandler) List(c *gin.Context) {
 				CurrentRPM:         item.CurrentRPM,
 			}
 		}
-		etag := buildAccountsListETag(compact, total, page, pageSize, platform, accountType, status, search, true)
+		payload := struct {
+			response.PaginatedData
+			Availability *service.AccountAvailabilityCounts `json:"availability,omitempty"`
+		}{PaginatedData: response.NewPaginatedData(compact, total, page, pageSize)}
+		if parseBoolQueryWithDefault(c.Query("include_availability"), false) {
+			var summary service.AccountAvailabilityCounts
+			if int64(len(accounts)) == total {
+				for i := range accounts {
+					summary.Count(&accounts[i])
+				}
+			} else {
+				summary, err = h.adminService.CountAvailability(c.Request.Context(), platform, accountType, status, search, groupID, privacyMode)
+				if err != nil {
+					response.ErrorFrom(c, err)
+					return
+				}
+			}
+			payload.Availability = &summary
+		}
+		etag := buildAccountsListETag(payload, total, page, pageSize, platform, accountType, status, search, true)
 		if etag != "" {
 			c.Header("ETag", etag)
 			c.Header("Vary", "If-None-Match")
@@ -867,7 +886,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 				return
 			}
 		}
-		response.Paginated(c, compact, total, page, pageSize)
+		response.Success(c, payload)
 		return
 	}
 
@@ -884,8 +903,8 @@ func (h *AccountHandler) List(c *gin.Context) {
 	response.Paginated(c, result, total, page, pageSize)
 }
 
-func buildAccountsListETag[T any](
-	items []T,
+func buildAccountsListETag(
+	items any,
 	total int64,
 	page, pageSize int,
 	platform, accountType, status, search string,
@@ -900,7 +919,7 @@ func buildAccountsListETag[T any](
 		Status      string `json:"status"`
 		Search      string `json:"search"`
 		Lite        bool   `json:"lite"`
-		Items       []T    `json:"items"`
+		Items       any    `json:"items"`
 	}{
 		Total:       total,
 		Page:        page,

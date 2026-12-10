@@ -148,9 +148,14 @@ type AccountBillingSettingsRepository interface {
 	UpdateWithAccountBillingSettings(context.Context, *Account, AccountBillingSettingsUpdate) error
 }
 
+type AccountAvailabilityRepository interface {
+	CountAvailability(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) (AccountAvailabilityCounts, error)
+}
+
 // AdminAccountRepository makes the account-duplication write capability an explicit
 // construction dependency without forcing read-only gateway test doubles to implement it.
 type AdminAccountRepository interface {
+	AccountAvailabilityRepository
 	AccountRepository
 	AccountDuplicateRepository
 	AccountBillingSettingsRepository

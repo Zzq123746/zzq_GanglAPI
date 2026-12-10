@@ -17,15 +17,16 @@ function open() {
 }
 
 it('loads the stored settings and saves an edited schedule with the switch', async () => {
-  getProbeSettings.mockResolvedValue({ enabled: false, recovery_cron: '*/30 * * * *' })
+  getProbeSettings.mockResolvedValue({ enabled: false, recovery_cron: '*/30 * * * *', recovery_successes: 5 })
   saveProbeSettings.mockResolvedValue(undefined)
   const wrapper = open()
   await flushPromises()
   await wrapper.get('[role=switch]').trigger('click')
   await wrapper.get('input').setValue('*/15 * * * *')
+  await wrapper.get('input[type=number]').setValue('3')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(saveProbeSettings).toHaveBeenCalledWith({ enabled: true, recovery_cron: '*/15 * * * *' })
+  expect(saveProbeSettings).toHaveBeenCalledWith({ enabled: true, recovery_cron: '*/15 * * * *', recovery_successes: 3 })
   expect(wrapper.emitted('saved')).toHaveLength(1)
 })
 
