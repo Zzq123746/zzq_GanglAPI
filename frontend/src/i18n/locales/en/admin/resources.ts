@@ -2,7 +2,7 @@ export default {
     scheduledTests: {
       probeTitle: 'Account 503 protection',
       probeEnable: 'Enable OpenAI OAuth account protection',
-      probeHelp: 'Channel checks rotate through accounts. Two independent upstream overload responses pause an account. The last eligible account for a model stays available. New accounts must pass their first test.',
+      probeHelp: 'Channel checks rotate through accounts. Two independent upstream overload responses pause an account. A paused account resumes after five consecutive successful scheduled tests. A failed test resets the count. The last eligible account for a model stays available. New accounts must pass their first test.',
       probeCron: 'Recovery test schedule (Cron, every 30 minutes by default)',
       probeManaged: '503 recovery test',
       probeLoadError: 'Could not load settings. Reopen this dialog to retry.',

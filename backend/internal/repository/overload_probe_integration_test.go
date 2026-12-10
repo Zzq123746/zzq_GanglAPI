@@ -72,8 +72,34 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	plan, err = plans.GetByID(ctx, plan.ID)
 	require.NoError(t, err)
 	require.Equal(t, "*/10 * * * *", plan.CronExpression)
+
+	// Use the normal save/prune path, even with just one visible result.
+	// Reconstructing the service between runs also exercises persisted progress.
+	recordTest := func(start time.Time, status string) {
+		scheduled := service.NewScheduledTestService(plans, NewScheduledTestResultRepository(integrationDB))
+		result := &service.ScheduledTestResult{Status: status, StartedAt: start, FinishedAt: start}
+		require.NoError(t, scheduled.SaveResult(ctx, plan.ID, 1, result))
+	}
+	for i := 0; i < 4; i++ {
+		recordTest(time.Now(), "success")
+	}
+	require.Equal(t, "paused", state(paused))
+	recordTest(time.Now(), "failed")
+	for i := 0; i < 3; i++ {
+		recordTest(time.Now(), "success")
+	}
+	fourth := time.Now()
+	recordTest(fourth, "success")
+	recordTest(fourth, "success")
+	recordTest(start, "success") // result from before this pause
+	require.Equal(t, "paused", state(paused))
 	_, err = integrationDB.Exec("UPDATE accounts SET schedulable=false,rate_limit_reset_at=now()+interval '1 hour' WHERE id=$1", paused.ID)
 	require.NoError(t, err)
+	recordTest(time.Now(), "success")
+	require.Empty(t, state(paused))
+	var retained int
+	require.NoError(t, integrationDB.QueryRow("SELECT count(*) FROM overload_recovery_tests WHERE account_id=$1", paused.ID).Scan(&retained))
+	require.Zero(t, retained)
 	require.NoError(t, s.Configure(ctx, cfg))
 	var manual, limited bool
 	require.NoError(t, integrationDB.QueryRow("SELECT schedulable,rate_limit_reset_at>now() FROM accounts WHERE id=$1", paused.ID).Scan(&manual, &limited))

@@ -72,6 +72,9 @@ func (s *OverloadProbeService) Configure(ctx context.Context, v OverloadProbeSet
 		if err != nil {
 			return err
 		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM overload_recovery_tests"); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -129,7 +132,10 @@ func (s *OverloadProbeService) observe(ctx context.Context, id int64, model stri
 
 func nextOverloadState(state string, overload, pinned, hasPeer bool) string {
 	switch state {
-	case "new", "paused":
+	case "paused":
+		// Saving the fifth consecutive successful scheduled test releases the account.
+		return state
+	case "new":
 		if pinned && !overload {
 			return ""
 		}

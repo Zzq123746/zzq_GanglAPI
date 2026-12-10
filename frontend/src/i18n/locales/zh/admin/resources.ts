@@ -2,7 +2,7 @@ export default {
     scheduledTests: {
       probeTitle: '账号 503 保护',
       probeEnable: '启用 OpenAI OAuth 账号保护',
-      probeHelp: '渠道探活轮流检查账号。两笔独立请求均遇到上游过载 503 时暂停该账号，保留分组内能接该模型的最后一个账号。新账号首次测试成功后接单。',
+      probeHelp: '渠道探活轮流检查账号。两笔独立请求均遇到上游过载 503 时暂停该账号，保留分组内能接该模型的最后一个账号。暂停的账号连续 5 次定时测试成功后恢复调度，测试失败一次就重新计数。新账号首次测试成功后接单。',
       probeCron: '恢复测试周期（Cron，默认每 30 分钟）',
       probeManaged: '503 保护测试',
       probeLoadError: '读取设置失败，请重新打开。',

@@ -2221,7 +2221,7 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	if ctx.Value(rotationContextKey{}) == true && len(excludedIDs) == 0 && previousResponseID == "" && NormalizeOpenAICompatiblePlatform(platform) == PlatformOpenAI {
 		if exclusions, ok := s.rotationExclusions(ctx, groupID, requestedModel); ok {
 			selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, exclusions, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
-			if err == nil || !(errors.Is(err, ErrNoAvailableAccounts) || errors.Is(err, ErrNoAvailableCompactAccounts)) {
+			if !errors.Is(err, ErrNoAvailableAccounts) && !errors.Is(err, ErrNoAvailableCompactAccounts) {
 				return selection, decision, err
 			}
 		}

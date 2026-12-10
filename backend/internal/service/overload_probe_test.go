@@ -23,7 +23,7 @@ func TestOverloadProbeTransitions(t *testing.T) {
 		{"protected", true, false, true, "paused"},
 		{"paused", false, false, true, "paused"},
 		{"paused", true, true, true, "paused"},
-		{"paused", false, true, true, ""},
+		{"paused", false, true, true, "paused"},
 		{"new", false, false, false, "new"},
 		{"new", false, true, false, ""},
 	}
