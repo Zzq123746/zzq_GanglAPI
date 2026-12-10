@@ -42,10 +42,10 @@
         </button>
       </template>
     </div>
-    <dl v-if="availability" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
-      <div v-for="key in availabilityKeys" :key="key" class="flex items-baseline gap-1">
+    <dl v-if="availability" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
+      <div v-for="(color, key) in availabilityColors" :key="key" :class="color" class="flex items-baseline gap-1 whitespace-nowrap">
         <dt>{{ t('admin.accounts.availability.' + key) }}</dt>
-        <dd class="font-semibold tabular-nums">{{ availability[key] }}</dd>
+        <dd class="font-bold tabular-nums">{{ availability[key] }}</dd>
       </div>
     </dl>
     <div class="flex flex-wrap gap-2">
@@ -69,7 +69,13 @@
 import { useI18n } from 'vue-i18n'
 import type { AccountAvailability } from '@/api/admin/accounts'
 
-const availabilityKeys = ['available', 'paused_503', 'rate_limited', 'errors', 'total'] as const
+const availabilityColors = {
+  available: 'text-emerald-800 dark:text-emerald-300',
+  paused_503: 'text-violet-800 dark:text-violet-300',
+  rate_limited: 'text-amber-800 dark:text-amber-300',
+  errors: 'text-red-800 dark:text-red-300',
+  total: 'text-sky-800 dark:text-sky-300',
+} satisfies Record<keyof AccountAvailability, string>
 
 defineProps<{
   availability?: AccountAvailability | null
