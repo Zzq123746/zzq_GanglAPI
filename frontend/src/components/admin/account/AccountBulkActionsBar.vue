@@ -69,7 +69,7 @@
 import { useI18n } from 'vue-i18n'
 import type { AccountAvailability } from '@/api/admin/accounts'
 
-const availabilityKeys = ['available', 'paused_503', 'rate_limited', 'total'] as const
+const availabilityKeys = ['available', 'paused_503', 'rate_limited', 'errors', 'total'] as const
 
 defineProps<{
   availability?: AccountAvailability | null

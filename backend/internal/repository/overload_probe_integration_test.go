@@ -66,9 +66,12 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	repo := NewAdminAccountRepository(integrationEntClient, integrationDB, nil)
 	_, err = integrationDB.Exec("UPDATE accounts SET rate_limit_reset_at=now()+interval '1 hour',schedulable=true WHERE id=$1", newcomer.ID)
 	require.NoError(t, err)
+	errAccount := create()
+	_, err = integrationDB.Exec("UPDATE accounts SET status='error' WHERE id=$1", errAccount.ID)
+	require.NoError(t, err)
 	counts, err := repo.CountAvailability(ctx, "openai", "", "", "", group, "")
 	require.NoError(t, err)
-	require.Equal(t, service.AccountAvailabilityCounts{Available: 1, Paused503: 1, RateLimited: 1, Total: 3}, counts)
+	require.Equal(t, service.AccountAvailabilityCounts{Available: 1, Paused503: 1, RateLimited: 1, Errors: 1, Total: 4}, counts)
 	paused := a
 	if state(b) == "paused" {
 		paused = b

@@ -22,6 +22,7 @@ import (
 
 type AccountAvailabilityCounts struct {
 	Available   int `json:"available"`
+	Errors      int `json:"errors"`
 	Paused503   int `json:"paused_503"`
 	RateLimited int `json:"rate_limited"`
 	Total       int `json:"total"`
@@ -29,6 +30,9 @@ type AccountAvailabilityCounts struct {
 
 func (v *AccountAvailabilityCounts) Count(a *Account) {
 	v.Total++
+	if a.Status == StatusError {
+		v.Errors++
+	}
 	switch {
 	case a.OverloadProbeState == "paused":
 		v.Paused503++
