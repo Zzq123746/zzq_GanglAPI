@@ -2554,6 +2554,9 @@ export interface TotpLogin2FARequest {
 
 export interface ScheduledTestPlan {
   overload_managed?: boolean
+  protection_started_at?: string
+  protection_ended_at?: string
+  protection_disabled?: boolean
   id: number
   account_id: number
   model_id: string

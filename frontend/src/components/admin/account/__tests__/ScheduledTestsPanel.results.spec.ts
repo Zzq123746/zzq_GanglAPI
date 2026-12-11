@@ -38,6 +38,18 @@ describe('scheduled test result selection', () => {
     listByAccount.mockResolvedValue([1, 2].map(id => ({ id, model_id: `model-${id}`, enabled: true })))
   })
 
+  it('shows the actual recovery time after an account leaves protection', async () => {
+    listByAccount.mockResolvedValue([{
+      id: 1, model_id: 'model-1', enabled: true, overload_managed: true,
+      protection_started_at: '2026-12-11T07:07:23Z',
+      protection_ended_at: '2026-12-11T08:22:38Z',
+    }])
+    const wrapper = await openPanel()
+    expect(wrapper.text()).toContain('admin.scheduledTests.protectionStarted')
+    expect(wrapper.text()).toContain('admin.scheduledTests.protectionRecovered')
+    expect(wrapper.text()).not.toContain('admin.scheduledTests.nextRun')
+  })
+
   it.each(['resolve', 'reject'] as const)('ignores an old plan request that later %ss', async outcome => {
     const old = deferred<ReturnType<typeof result>[]>()
     listResults.mockReturnValueOnce(old.promise).mockResolvedValueOnce([result(22)])

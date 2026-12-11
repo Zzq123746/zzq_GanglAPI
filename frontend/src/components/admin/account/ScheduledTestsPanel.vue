@@ -196,7 +196,7 @@
               </div>
 
               <!-- Next Run -->
-              <div v-if="plan.next_run_at && (!plan.overload_managed || recoveryActive)" class="hidden text-right text-xs text-gray-500 dark:text-gray-400 sm:block">
+              <div v-if="plan.next_run_at && !plan.overload_managed" class="hidden text-right text-xs text-gray-500 dark:text-gray-400 sm:block">
                 <div>{{ t('admin.scheduledTests.nextRun') }}</div>
                 <div>{{ formatDateTime(plan.next_run_at) }}</div>
               </div>
@@ -231,6 +231,24 @@
               />
             </div>
           </div>
+
+          <dl v-if="plan.overload_managed && plan.protection_started_at"
+            class="flex flex-wrap gap-x-8 gap-y-2 border-t border-gray-200 px-4 py-2 text-xs dark:border-dark-600">
+            <div>
+              <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.scheduledTests.protectionStarted') }}</dt>
+              <dd>{{ formatDateTime(plan.protection_started_at) }}</dd>
+            </div>
+            <div v-if="plan.protection_ended_at">
+              <dt class="text-gray-500 dark:text-gray-400">
+                {{ t(plan.protection_disabled ? 'admin.scheduledTests.protectionDisabled' : 'admin.scheduledTests.protectionRecovered') }}
+              </dt>
+              <dd>{{ formatDateTime(plan.protection_ended_at) }}</dd>
+            </div>
+            <div v-else-if="plan.next_run_at">
+              <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.scheduledTests.nextRun') }}</dt>
+              <dd>{{ formatDateTime(plan.next_run_at) }}</dd>
+            </div>
+          </dl>
 
           <!-- Edit Form -->
           <div
@@ -399,7 +417,7 @@
 
                   <!-- Started At -->
                   <span class="text-xs text-gray-400">
-                    {{ formatDateTime(result.started_at) }}
+                    {{ t('admin.scheduledTests.testStarted') }} {{ formatDateTime(result.started_at) }}
                   </span>
                 </div>
 
@@ -485,7 +503,6 @@ const appStore = useAppStore()
 
 const props = defineProps<{
   show: boolean
-  recoveryActive?: boolean
   accountId: number | null
   modelOptions: SelectOption[]
 }>()

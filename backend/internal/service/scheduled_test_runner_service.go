@@ -21,6 +21,7 @@ type ScheduledTestRunnerService struct {
 	rateLimitSvc   *RateLimitService
 	cfg            *config.Config
 
+	workers   chan struct{}
 	cron      *cron.Cron
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -35,6 +36,7 @@ func NewScheduledTestRunnerService(
 	cfg *config.Config,
 ) *ScheduledTestRunnerService {
 	return &ScheduledTestRunnerService{
+		workers:        make(chan struct{}, scheduledTestDefaultMaxWorkers),
 		planRepo:       planRepo,
 		scheduledSvc:   scheduledSvc,
 		accountTestSvc: accountTestSvc,
@@ -43,7 +45,7 @@ func NewScheduledTestRunnerService(
 	}
 }
 
-// Start begins the cron ticker (every minute).
+// Start begins the cron ticker (every second).
 func (s *ScheduledTestRunnerService) Start() {
 	if s == nil {
 		return
@@ -57,14 +59,10 @@ func (s *ScheduledTestRunnerService) Start() {
 		}
 
 		c := cron.New(cron.WithParser(scheduledTestCronParser), cron.WithLocation(loc))
-		_, err := c.AddFunc("* * * * *", func() { s.runScheduled() })
-		if err != nil {
-			logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] not started (invalid schedule): %v", err)
-			return
-		}
+		c.Schedule(cron.Every(time.Second), cron.FuncJob(s.runScheduled))
 		s.cron = c
 		s.cron.Start()
-		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] started (tick=every minute)")
+		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] started (tick=every second)")
 	})
 }
 
@@ -86,8 +84,9 @@ func (s *ScheduledTestRunnerService) Stop() {
 }
 
 func (s *ScheduledTestRunnerService) runScheduled() {
-	// Delay 10s so execution lands at ~:10 of each minute instead of :00.
-	time.Sleep(10 * time.Second)
+	if len(s.workers) == cap(s.workers) {
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -104,15 +103,19 @@ func (s *ScheduledTestRunnerService) runScheduled() {
 
 	logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] found %d due plans", len(plans))
 
-	sem := make(chan struct{}, scheduledTestDefaultMaxWorkers)
 	var wg sync.WaitGroup
 
+dispatch:
 	for _, plan := range plans {
-		sem <- struct{}{}
+		select {
+		case s.workers <- struct{}{}:
+		default:
+			break dispatch
+		}
 		wg.Add(1)
 		go func(p *ScheduledTestPlan) {
 			defer wg.Done()
-			defer func() { <-sem }()
+			defer func() { <-s.workers }()
 			s.runOnePlan(ctx, p)
 		}(plan)
 	}
@@ -142,7 +145,7 @@ func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *Sched
 			return
 		}
 		if !run {
-			s.finishPlan(ctx, plan, lease)
+			s.finishPlan(ctx, plan, lease, nil)
 			return
 		}
 	}
@@ -165,17 +168,17 @@ func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *Sched
 		s.tryRecoverAccount(ctx, plan.AccountID, plan.ID)
 	}
 
-	s.finishPlan(ctx, plan, lease)
+	s.finishPlan(ctx, plan, lease, &result.FinishedAt)
 }
 
-func (s *ScheduledTestRunnerService) finishPlan(ctx context.Context, plan *ScheduledTestPlan, lease time.Time) {
+func (s *ScheduledTestRunnerService) finishPlan(ctx context.Context, plan *ScheduledTestPlan, lease time.Time, finishedAt *time.Time) {
 	nextRun, err := computeNextRun(plan.CronExpression, time.Now())
 	if err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d computeNextRun error: %v", plan.ID, err)
 		return
 	}
 
-	if err := s.planRepo.UpdateAfterRun(ctx, plan.ID, lease, time.Now(), nextRun); err != nil {
+	if err := s.planRepo.UpdateAfterRun(ctx, plan.ID, lease, *plan.NextRunAt, finishedAt, nextRun); err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d UpdateAfterRun error: %v", plan.ID, err)
 	}
 }

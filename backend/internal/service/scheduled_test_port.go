@@ -7,18 +7,21 @@ import (
 
 // ScheduledTestPlan represents a scheduled test plan domain model.
 type ScheduledTestPlan struct {
-	OverloadManaged bool       `json:"overload_managed,omitempty"`
-	ID              int64      `json:"id"`
-	AccountID       int64      `json:"account_id"`
-	ModelID         string     `json:"model_id"`
-	CronExpression  string     `json:"cron_expression"`
-	Enabled         bool       `json:"enabled"`
-	MaxResults      int        `json:"max_results"`
-	AutoRecover     bool       `json:"auto_recover"`
-	LastRunAt       *time.Time `json:"last_run_at"`
-	NextRunAt       *time.Time `json:"next_run_at"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ProtectionStartedAt *time.Time `json:"protection_started_at,omitempty"`
+	ProtectionEndedAt   *time.Time `json:"protection_ended_at,omitempty"`
+	ProtectionDisabled  bool       `json:"protection_disabled,omitempty"`
+	OverloadManaged     bool       `json:"overload_managed,omitempty"`
+	ID                  int64      `json:"id"`
+	AccountID           int64      `json:"account_id"`
+	ModelID             string     `json:"model_id"`
+	CronExpression      string     `json:"cron_expression"`
+	Enabled             bool       `json:"enabled"`
+	MaxResults          int        `json:"max_results"`
+	AutoRecover         bool       `json:"auto_recover"`
+	LastRunAt           *time.Time `json:"last_run_at"`
+	NextRunAt           *time.Time `json:"next_run_at"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 // ScheduledTestResult represents a single test execution result.
@@ -44,7 +47,7 @@ type ScheduledTestPlanRepository interface {
 	Update(ctx context.Context, plan *ScheduledTestPlan) (*ScheduledTestPlan, error)
 	Delete(ctx context.Context, id int64) error
 	ClaimDue(ctx context.Context, id int64, expected, lease time.Time) (bool, error)
-	UpdateAfterRun(ctx context.Context, id int64, lease time.Time, lastRunAt time.Time, nextRunAt time.Time) error
+	UpdateAfterRun(ctx context.Context, id int64, lease, due time.Time, lastRunAt *time.Time, nextRunAt time.Time) error
 }
 
 // ScheduledTestResultRepository defines the data access interface for test results.

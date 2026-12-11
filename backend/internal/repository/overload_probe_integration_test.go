@@ -94,6 +94,13 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, hasManagedPlan(managed, paused.ID))
 	plan := managed[0]
+	require.NotNil(t, plan.ProtectionStartedAt)
+	require.NotNil(t, plan.NextRunAt)
+	require.Equal(t, 30*time.Minute, plan.NextRunAt.Sub(*plan.ProtectionStartedAt))
+	// A late completion skips elapsed slots, keeping this account's original phase.
+	var next time.Time
+	require.NoError(t, integrationDB.QueryRow(`SELECT overload_next_recovery('*/15 * * * *',$1,NULL,$2,NULL)`, *plan.ProtectionStartedAt, plan.ProtectionStartedAt.Add(37*time.Minute)).Scan(&next))
+	require.Equal(t, 45*time.Minute, next.Sub(*plan.ProtectionStartedAt))
 	plan.CronExpression = "*/10 * * * *"
 	_, err = plans.Update(ctx, plan)
 	require.NoError(t, err)
@@ -101,6 +108,28 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	plan, err = plans.GetByID(ctx, plan.ID)
 	require.NoError(t, err)
 	require.Equal(t, "*/10 * * * *", plan.CronExpression)
+	require.Equal(t, 10*time.Minute, plan.NextRunAt.Sub(*plan.ProtectionStartedAt))
+
+	// Claiming a due test must not display the worker lease as the next test.
+	_, err = integrationDB.Exec(`UPDATE scheduled_test_plans SET next_run_at=now()-interval '1 second' WHERE id=$1`, plan.ID)
+	require.NoError(t, err)
+	plan, err = plans.GetByID(ctx, plan.ID)
+	require.NoError(t, err)
+	lease := time.Now().Add(6 * time.Minute)
+	claimed, err := plans.ClaimDue(ctx, plan.ID, *plan.NextRunAt, lease)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	claimed, err = plans.ClaimDue(ctx, plan.ID, *plan.NextRunAt, lease.Add(time.Second))
+	require.NoError(t, err)
+	require.False(t, claimed)
+	due, err = plans.ListDue(ctx, time.Now())
+	require.NoError(t, err)
+	require.False(t, hasManagedPlan(due, paused.ID))
+	require.NoError(t, plans.UpdateAfterRun(ctx, plan.ID, lease, *plan.NextRunAt, nil, lease))
+	plan, err = plans.GetByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Nil(t, plan.LastRunAt) // Skipping a limited account is not a test.
+	require.Equal(t, 10*time.Minute, plan.NextRunAt.Sub(*plan.ProtectionStartedAt))
 
 	// Use the normal save/prune path, even with just one visible result.
 	// Reconstructing the service between runs also exercises persisted progress.
@@ -124,6 +153,12 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	recordTest(time.Now(), "success")
 	require.Empty(t, state(paused))
+	closed, err := plans.GetByID(ctx, plan.ID)
+	require.NoError(t, err)
+	require.NotNil(t, closed.ProtectionEndedAt)
+	require.True(t, closed.ProtectionEndedAt.After(*plan.ProtectionStartedAt))
+	require.False(t, closed.ProtectionDisabled)
+	require.Nil(t, closed.NextRunAt)
 	var retained int
 	require.NoError(t, integrationDB.QueryRow("SELECT count(*) FROM overload_recovery_tests WHERE account_id=$1", paused.ID).Scan(&retained))
 	require.Zero(t, retained)

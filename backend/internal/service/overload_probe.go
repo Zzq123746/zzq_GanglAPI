@@ -65,7 +65,7 @@ func (s *OverloadProbeService) Configure(ctx context.Context, v OverloadProbeSet
 		return err
 	}
 	if old.RecoveryCron != v.RecoveryCron {
-		_, err = tx.ExecContext(ctx, `UPDATE scheduled_test_plans SET cron_expression=$1,next_run_at=CASE WHEN last_run_at IS NULL AND next_run_at<=now() THEN next_run_at ELSE $2 END,updated_at=now() WHERE overload_managed AND NOT overload_custom_cron`, v.RecoveryCron, next)
+		_, err = tx.ExecContext(ctx, `UPDATE scheduled_test_plans SET cron_expression=$1::text,next_run_at=overload_next_recovery($1,protection_started_at,protection_ended_at,now(),$2),updated_at=now() WHERE overload_managed AND NOT overload_custom_cron`, v.RecoveryCron, next)
 		if err != nil {
 			return err
 		}
@@ -208,13 +208,15 @@ func (s *OverloadProbeService) transition(ctx context.Context, id int64, model s
 	if next == state {
 		return nil
 	}
+	var since time.Time
+	if err = tx.QueryRowContext(ctx, `UPDATE accounts SET overload_probe_state=$2,overload_probe_since=clock_timestamp(),updated_at=now()
+		WHERE id=$1 RETURNING overload_probe_since`, id, next).Scan(&since); err != nil {
+		return err
+	}
 	if next == "paused" {
-		if err = scheduleOverloadRecovery(ctx, tx, id, model, cronExpr); err != nil {
+		if err = scheduleOverloadRecovery(ctx, tx, id, model, cronExpr, since); err != nil {
 			return err
 		}
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE accounts SET overload_probe_state=$2,overload_probe_since=clock_timestamp(),updated_at=now() WHERE id=$1`, id, next); err != nil {
-		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO scheduler_outbox(event_type,account_id) VALUES($1,$2)`, SchedulerOutboxEventAccountChanged, id); err != nil {
 		return err
@@ -226,7 +228,7 @@ func (s *OverloadProbeService) transition(ctx context.Context, id int64, model s
 	return nil
 }
 
-func scheduleOverloadRecovery(ctx context.Context, tx *sql.Tx, id int64, model, defaultCron string) error {
+func scheduleOverloadRecovery(ctx context.Context, tx *sql.Tx, id int64, model, defaultCron string, since time.Time) error {
 	var expr string
 	err := tx.QueryRowContext(ctx, `SELECT cron_expression FROM scheduled_test_plans WHERE overload_managed AND account_id=$1 FOR UPDATE`, id).Scan(&expr)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -234,13 +236,14 @@ func scheduleOverloadRecovery(ctx context.Context, tx *sql.Tx, id int64, model, 
 	} else if err != nil {
 		return err
 	}
-	next, err := computeNextRun(expr, time.Now())
+	next, err := computeNextRun(expr, since)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO scheduled_test_plans(account_id,model_id,cron_expression,next_run_at,overload_managed)
-        VALUES($1,$2,$3,$4,true) ON CONFLICT(account_id) WHERE overload_managed DO UPDATE SET
-            model_id=excluded.model_id,next_run_at=excluded.next_run_at,updated_at=now()`, id, model, expr, next)
+	_, err = tx.ExecContext(ctx, `INSERT INTO scheduled_test_plans(account_id,model_id,cron_expression,next_run_at,overload_managed,protection_started_at)
+        VALUES($1,$2,$3::text,overload_next_recovery($3,$5,NULL,$5,$4),true,$5) ON CONFLICT(account_id) WHERE overload_managed DO UPDATE SET
+            model_id=excluded.model_id,next_run_at=excluded.next_run_at,protection_started_at=excluded.protection_started_at,
+            protection_ended_at=NULL,protection_disabled=false,lease_until=NULL,last_run_at=NULL,updated_at=now()`, id, model, expr, next, since)
 	return err
 }
 
