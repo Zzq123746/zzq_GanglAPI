@@ -1040,6 +1040,12 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 	}
 	if status != "" {
 		switch status {
+		case "available":
+			q = q.Where(dbaccount.StatusEQ(service.StatusActive), dbaccount.SchedulableEQ(true))
+		case "paused_503":
+			q = q.Where(dbaccount.OverloadProbeStateEQ("paused"))
+		case "availability_rate_limited":
+			q = q.Where(dbaccount.OverloadProbeStateNEQ("paused"), dbaccount.RateLimitResetAtGT(time.Now()))
 		case service.StatusActive:
 			q = q.Where(
 				dbaccount.StatusEQ(status),
@@ -1127,6 +1133,9 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 
 func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, *pagination.PaginationResult, error) {
 	q := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)
+	if err := filterAvailableAccounts(ctx, q, status); err != nil {
+		return nil, nil, err
+	}
 	// Clone before Count so interceptor-appended predicates (SoftDeleteMixin's
 	// deleted_at IS NULL) don't accumulate on the shared builder and pollute the
 	// subsequent list query. Same pattern used in group_repo/promo_code_repo/user_repo
@@ -1155,24 +1164,63 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 	return outAccounts, paginationResultFromTotal(int64(total), params), nil
 }
 
-func (r *accountRepository) CountAvailability(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) (service.AccountAvailabilityCounts, error) {
-	var summary service.AccountAvailabilityCounts
-	accounts, err := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode).Select(
-		dbaccount.FieldType, dbaccount.FieldExtra, dbaccount.FieldStatus, dbaccount.FieldSchedulable,
+// Only read the scheduling fields when classifying accounts across pages.
+func accountAvailabilityRows(ctx context.Context, q *dbent.AccountQuery) ([]*dbent.Account, error) {
+	return q.Select(
+		dbaccount.FieldID, dbaccount.FieldType, dbaccount.FieldExtra, dbaccount.FieldStatus, dbaccount.FieldSchedulable,
 		dbaccount.FieldOverloadProbeState, dbaccount.FieldAutoPauseOnExpired, dbaccount.FieldExpiresAt,
 		dbaccount.FieldOverloadUntil, dbaccount.FieldRateLimitResetAt, dbaccount.FieldTempUnschedulableUntil,
 	).All(ctx)
+}
+
+// IsSchedulable also evaluates account quotas and their time windows. Apply it
+// before sorting and pagination so the available list matches its counter.
+func filterAvailableAccounts(ctx context.Context, q *dbent.AccountQuery, status string) error {
+	if status != "available" {
+		return nil
+	}
+	rows, err := accountAvailabilityRows(ctx, q.Clone())
+	if err != nil {
+		return err
+	}
+	var excluded []int64
+	for _, row := range rows {
+		if !accountEntityToService(row).IsSchedulable() {
+			excluded = append(excluded, row.ID)
+		}
+	}
+	if len(excluded) > 0 {
+		q.Where(func(s *entsql.Selector) {
+			s.Where(entsql.P(func(b *entsql.Builder) {
+				b.Ident(s.C(dbaccount.FieldID)).WriteString(" <> ALL(").Arg(pq.Array(excluded)).WriteString(")")
+			}))
+		})
+	}
+	return nil
+}
+
+func (r *accountRepository) CountAvailability(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) (service.AccountAvailabilityCounts, error) {
+	var summary service.AccountAvailabilityCounts
+	q := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)
+	accounts, err := accountAvailabilityRows(ctx, q)
 	if err != nil {
 		return summary, err
 	}
 	for _, account := range accounts {
-		summary.Count(accountEntityToService(account))
+		candidate := accountEntityToService(account)
+		if status != "available" || candidate.IsSchedulable() {
+			summary.Count(candidate)
+		}
 	}
 	return summary, nil
 }
 
 func (r *accountRepository) ListAllWithFilters(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, error) {
-	accounts, err := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode).All(ctx)
+	q := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)
+	if err := filterAvailableAccounts(ctx, q, status); err != nil {
+		return nil, err
+	}
+	accounts, err := q.All(ctx)
 	if err != nil {
 		return nil, err
 	}

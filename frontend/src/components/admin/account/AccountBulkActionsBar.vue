@@ -42,12 +42,21 @@
         </button>
       </template>
     </div>
-    <dl v-if="availability" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
-      <div v-for="(color, key) in availabilityColors" :key="key" :class="color" class="flex items-baseline gap-1 whitespace-nowrap">
-        <dt>{{ t('admin.accounts.availability.' + key) }}</dt>
-        <dd class="font-bold tabular-nums">{{ availability[key] }}</dd>
-      </div>
-    </dl>
+    <div v-if="availability" class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('admin.accounts.allStatus')">
+      <button
+        v-for="(category, key) in categories"
+        :key="key"
+        type="button"
+        :aria-pressed="category.status === selectedStatus"
+        :class="category.color"
+        class="inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold transition-shadow hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 aria-pressed:ring-current"
+        @click="$emit('filter-status', category.status)"
+      >
+        <Icon :name="category.icon" size="sm" :stroke-width="2" aria-hidden="true" />
+        <span>{{ t('admin.accounts.availability.' + key) }}</span>
+        <span class="text-lg font-bold leading-none tabular-nums text-gray-900 dark:text-white">{{ availability[key] }}</span>
+      </button>
+    </div>
     <div class="flex flex-wrap gap-2">
       <template v-if="selectedIds.length > 0">
         <button @click="$emit('delete')" class="btn btn-danger btn-sm">{{ t('admin.accounts.bulkActions.delete') }}</button>
@@ -69,15 +78,18 @@
 import { useI18n } from 'vue-i18n'
 import type { AccountAvailability } from '@/api/admin/accounts'
 
-const availabilityColors = {
-  available: 'text-emerald-800 dark:text-emerald-300',
-  paused_503: 'text-violet-800 dark:text-violet-300',
-  rate_limited: 'text-amber-800 dark:text-amber-300',
-  errors: 'text-red-800 dark:text-red-300',
-  total: 'text-sky-800 dark:text-sky-300',
-} satisfies Record<keyof AccountAvailability, string>
+import Icon from '@/components/icons/Icon.vue'
+
+const categories = {
+  available: { status: 'available', icon: 'checkCircle', color: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
+  paused_503: { status: 'paused_503', icon: 'pause', color: 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300' },
+  rate_limited: { status: 'availability_rate_limited', icon: 'hourglass', color: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300' },
+  errors: { status: 'error', icon: 'xCircle', color: 'border-red-300 bg-red-50 text-red-800 dark:border-red-700 dark:bg-red-950 dark:text-red-300' },
+  total: { status: '', icon: 'layers', color: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300' },
+} as const satisfies Record<keyof AccountAvailability, { status: string; icon: InstanceType<typeof Icon>['$props']['name']; color: string }>
 
 defineProps<{
+  selectedStatus?: string
   availability?: AccountAvailability | null
   selectedIds: number[]
   totalResults: number
@@ -89,6 +101,7 @@ defineEmits([
   'delete',
   'edit-selected',
   'edit-filtered',
+  'filter-status',
   'clear',
   'select-page',
   'select-all-results',

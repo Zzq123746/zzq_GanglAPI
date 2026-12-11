@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
@@ -75,6 +76,19 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	paused := a
 	if state(b) == "paused" {
 		paused = b
+	}
+	eligible := b
+	if paused.ID == b.ID {
+		eligible = a
+	}
+	for status, expectedID := range map[string]int64{
+		"available": eligible.ID, "paused_503": paused.ID, "availability_rate_limited": newcomer.ID, "error": errAccount.ID,
+	} {
+		accounts, page, err := repo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 1}, "openai", "", status, "", group, "")
+		require.NoError(t, err, status)
+		require.EqualValues(t, 1, page.Total, status)
+		require.Len(t, accounts, 1, status)
+		require.Equal(t, expectedID, accounts[0].ID, status)
 	}
 	managed, err := plans.ListByAccountID(ctx, paused.ID)
 	require.NoError(t, err)

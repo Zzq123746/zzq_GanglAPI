@@ -51,6 +51,9 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 		}
 		q.Where(dbaccount.Or(matches...))
 	}
+	if err := filterAvailableAccounts(ctx, q, status); err != nil {
+		return nil, 0, err
+	}
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, err

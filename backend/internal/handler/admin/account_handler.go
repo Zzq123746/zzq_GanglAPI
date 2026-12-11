@@ -864,12 +864,12 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}{PaginatedData: response.NewPaginatedData(compact, total, page, pageSize)}
 		if parseBoolQueryWithDefault(c.Query("include_availability"), false) {
 			var summary service.AccountAvailabilityCounts
-			if int64(len(accounts)) == total {
+			if status == "" && int64(len(accounts)) == total {
 				for i := range accounts {
 					summary.Count(&accounts[i])
 				}
 			} else {
-				summary, err = h.adminService.CountAvailability(c.Request.Context(), platform, accountType, status, search, groupID, privacyMode)
+				summary, err = h.adminService.CountAvailability(c.Request.Context(), platform, accountType, "", search, groupID, privacyMode)
 				if err != nil {
 					response.ErrorFrom(c, err)
 					return

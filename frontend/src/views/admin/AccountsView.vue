@@ -185,6 +185,8 @@
         <AccountBulkActionsBar
           :selected-ids="selIds"
           :availability="availability"
+          :selected-status="params.status"
+          @filter-status="filterByStatus"
           :total-results="pagination.total"
           :selecting-all="selectingAllResults"
           :all-results-selected="allResultsSelected"
@@ -728,7 +730,7 @@ const loadInitialAccountFilterValues = (): AccountFilterValues => {
     return {
       platform: typeof values.platform === 'string' && CONCRETE_PLATFORM_OPTIONS.some(option => option.value === values.platform)
         ? values.platform : '',
-      status: typeof values.status === 'string' && ['active', 'inactive', 'error', 'rate_limited', 'temp_unschedulable', 'unschedulable'].includes(values.status)
+      status: typeof values.status === 'string' && ['active', 'inactive', 'error', 'rate_limited', 'temp_unschedulable', 'unschedulable', 'available', 'paused_503', 'availability_rate_limited'].includes(values.status)
         ? values.status : ''
     }
   } catch {
@@ -1424,6 +1426,13 @@ const debouncedReload = () => {
   baseDebouncedReload()
 }
 
+const filterByStatus = (status: string) => {
+  params.status = status
+  saveAccountFilterValues()
+  clearSelection()
+  return reload()
+}
+
 const handlePageChange = (page: number) => {
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
@@ -1569,6 +1578,7 @@ const refreshAccountsIncrementally = async () => {
   syncAccountListDerivedParams()
   autoRefreshFetching.value = true
   try {
+    const contextKey = upstreamBillingRateContextKey()
     const result = await adminAPI.accounts.listWithEtag(
       pagination.page,
       pagination.page_size,
@@ -1586,6 +1596,7 @@ const refreshAccountsIncrementally = async () => {
       { etag: autoRefreshETag.value }
     )
 
+    if (loading.value || contextKey !== upstreamBillingRateContextKey()) return
     if (result.etag) {
       autoRefreshETag.value = result.etag
     }
@@ -2330,6 +2341,11 @@ const syncPaginationAfterLocalRemoval = () => {
 const patchAccountInList = (updatedAccount: Account) => {
   const index = accounts.value.findIndex(account => account.id === updatedAccount.id)
   if (index === -1) return
+  // Recheck server-side quota and cooldown rules when editing inside a status category.
+  if (['available', 'availability_rate_limited', 'paused_503'].includes(params.status)) {
+    void load({ refreshTodayStats: false })
+    return
+  }
   const mergedAccount = mergeRuntimeFields(accounts.value[index], updatedAccount)
   if (!accountMatchesCurrentFilters(mergedAccount)) {
     accounts.value = accounts.value.filter(account => account.id !== mergedAccount.id)
