@@ -76,6 +76,10 @@ func (s *ScheduledTestService) ListResults(ctx context.Context, planID int64, li
 	return s.resultRepo.ListByPlanID(ctx, planID, limit)
 }
 
+func (s *ScheduledTestService) ListRecoveryRounds(ctx context.Context, planID int64) ([]RecoveryRound, error) {
+	return s.resultRepo.ListRecoveryRounds(ctx, planID)
+}
+
 // SaveResult inserts a result and prunes old entries beyond maxResults.
 func (s *ScheduledTestService) SaveResult(ctx context.Context, planID int64, maxResults int, result *ScheduledTestResult) error {
 	result.PlanID = planID

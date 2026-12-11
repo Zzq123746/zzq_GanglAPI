@@ -7,6 +7,7 @@ import { apiClient } from '../client'
 import type {
   ScheduledTestPlan,
   ScheduledTestResult,
+  RecoveryRound,
   CreateScheduledTestPlanRequest,
   UpdateScheduledTestPlanRequest
 } from '@/types'
@@ -74,7 +75,15 @@ export async function listResults(planId: number, limit?: number): Promise<Sched
   return data ?? []
 }
 
+async function listRecoveryRounds(planId: number): Promise<RecoveryRound[]> {
+  const { data } = await apiClient.get<RecoveryRound[]>(`/admin/scheduled-test-plans/${planId}/results`, {
+    params: { view: 'recovery_rounds' },
+  })
+  return data ?? []
+}
+
 export const scheduledTestsAPI = {
+  listRecoveryRounds,
   listByAccount,
   create,
   update,

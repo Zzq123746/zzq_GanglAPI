@@ -26,16 +26,27 @@ type ScheduledTestPlan struct {
 
 // ScheduledTestResult represents a single test execution result.
 type ScheduledTestResult struct {
-	overload503  bool
-	ID           int64     `json:"id"`
-	PlanID       int64     `json:"plan_id"`
-	Status       string    `json:"status"`
-	ResponseText string    `json:"response_text"`
-	ErrorMessage string    `json:"error_message"`
-	LatencyMs    int64     `json:"latency_ms"`
-	StartedAt    time.Time `json:"started_at"`
-	FinishedAt   time.Time `json:"finished_at"`
-	CreatedAt    time.Time `json:"created_at"`
+	RecoveryStreak *int `json:"recovery_streak,omitempty"`
+	RecoveryTarget *int `json:"recovery_target,omitempty"`
+	overload503    bool
+	ID             int64     `json:"id"`
+	PlanID         int64     `json:"plan_id"`
+	Status         string    `json:"status"`
+	ResponseText   string    `json:"response_text"`
+	ErrorMessage   string    `json:"error_message"`
+	LatencyMs      int64     `json:"latency_ms"`
+	StartedAt      time.Time `json:"started_at"`
+	FinishedAt     time.Time `json:"finished_at"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// RecoveryRound groups retained results by the actual protection window.
+// An absent start denotes results whose original window is unknown.
+type RecoveryRound struct {
+	StartedAt *time.Time            `json:"started_at"`
+	EndedAt   *time.Time            `json:"ended_at"`
+	Disabled  bool                  `json:"disabled"`
+	Results   []ScheduledTestResult `json:"results"`
 }
 
 // ScheduledTestPlanRepository defines the data access interface for test plans.
@@ -52,6 +63,7 @@ type ScheduledTestPlanRepository interface {
 
 // ScheduledTestResultRepository defines the data access interface for test results.
 type ScheduledTestResultRepository interface {
+	ListRecoveryRounds(ctx context.Context, planID int64) ([]RecoveryRound, error)
 	Create(ctx context.Context, result *ScheduledTestResult) (*ScheduledTestResult, error)
 	ListByPlanID(ctx context.Context, planID int64, limit int) ([]*ScheduledTestResult, error)
 	PruneOldResults(ctx context.Context, planID int64, keepCount int) error

@@ -162,6 +162,14 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	require.True(t, closed.ProtectionEndedAt.After(*plan.ProtectionStartedAt))
 	require.False(t, closed.ProtectionDisabled)
 	require.Nil(t, closed.NextRunAt)
+	resultRepo := NewScheduledTestResultRepository(integrationDB)
+	rounds, err := resultRepo.ListRecoveryRounds(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Len(t, rounds, 1)
+	require.Equal(t, closed.ProtectionEndedAt, rounds[0].EndedAt)
+	require.Len(t, rounds[0].Results, 1)
+	require.Equal(t, 3, *rounds[0].Results[0].RecoveryStreak)
+	require.Equal(t, 3, *rounds[0].Results[0].RecoveryTarget)
 	var retained int
 	require.NoError(t, integrationDB.QueryRow("SELECT count(*) FROM overload_recovery_tests WHERE account_id=$1", paused.ID).Scan(&retained))
 	require.Zero(t, retained)
@@ -172,6 +180,23 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	require.True(t, limited)
 	require.Empty(t, state(paused))
 	require.Empty(t, state(newcomer))
+
+	// A later pause reuses the plan, while the completed round keeps its own results.
+	require.NoError(t, s.Configure(ctx, service.OverloadProbeSettings{Enabled: true, RecoverySuccesses: 2, RecoveryCron: "*/15 * * * *"}))
+	report(paused, time.Now())
+	report(paused, time.Now())
+	require.Equal(t, "paused", state(paused))
+	rounds, err = resultRepo.ListRecoveryRounds(ctx, plan.ID)
+	require.NoError(t, err)
+	require.Len(t, rounds, 2)
+	require.Empty(t, rounds[0].Results)
+	require.Nil(t, rounds[0].EndedAt)
+	require.Equal(t, closed.ProtectionEndedAt, rounds[1].EndedAt)
+	require.NoError(t, s.Configure(ctx, cfg))
+	rounds, err = resultRepo.ListRecoveryRounds(ctx, plan.ID)
+	require.NoError(t, err)
+	require.True(t, rounds[0].Disabled)
+	require.NotNil(t, rounds[0].EndedAt)
 }
 func TestOverloadProbeUpgradeReleasesWaitingAccounts(t *testing.T) {
 	tx, err := integrationDB.Begin()

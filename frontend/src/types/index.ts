@@ -2570,7 +2570,16 @@ export interface ScheduledTestPlan {
   updated_at: string
 }
 
+export interface RecoveryRound {
+  started_at: string | null
+  ended_at: string | null
+  disabled: boolean
+  results: ScheduledTestResult[]
+}
+
 export interface ScheduledTestResult {
+  recovery_streak?: number
+  recovery_target?: number
   id: number
   plan_id: number
   status: string

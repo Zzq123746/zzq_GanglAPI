@@ -184,6 +184,16 @@ func (h *ScheduledTestHandler) ListResults(c *gin.Context) {
 		return
 	}
 
+	if c.Query("view") == "recovery_rounds" {
+		rounds, err := h.scheduledTestSvc.ListRecoveryRounds(c.Request.Context(), planID)
+		if err != nil {
+			response.InternalError(c, err.Error())
+			return
+		}
+		c.JSON(http.StatusOK, rounds)
+		return
+	}
+
 	limit := 50
 	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 {
 		limit = l

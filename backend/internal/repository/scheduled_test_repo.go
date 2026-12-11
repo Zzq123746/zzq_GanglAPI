@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -163,6 +164,48 @@ func (r *scheduledTestResultRepository) ListByPlanID(ctx context.Context, planID
 		results = append(results, r)
 	}
 	return results, rows.Err()
+}
+
+// Read boundaries and results in one snapshot, including rounds with no tests.
+func (r *scheduledTestResultRepository) ListRecoveryRounds(ctx context.Context, planID int64) ([]service.RecoveryRound, error) {
+	rows, err := r.db.QueryContext(ctx, `
+        WITH recent AS (
+            SELECT id, started_at, ended_at, disabled FROM overload_recovery_rounds
+            WHERE plan_id = $1 ORDER BY started_at DESC LIMIT 20
+        ), groups AS (
+            SELECT * FROM recent
+            UNION ALL SELECT NULL, NULL, NULL, false
+        )
+        SELECT g.started_at, g.ended_at, g.disabled, coalesce(tests.results, '[]'::jsonb)
+        FROM groups g LEFT JOIN LATERAL (
+            SELECT jsonb_agg(to_jsonb(t) ORDER BY finished_at, id) AS results FROM (
+                SELECT id, plan_id, started_at, finished_at, created_at, status, latency_ms,
+                    response_text, error_message, recovery_streak, recovery_target
+                FROM scheduled_test_results
+                WHERE recovery_round_id = g.id
+                    OR (g.id IS NULL AND plan_id = $1 AND recovery_round_id IS NULL)
+                ORDER BY finished_at DESC, id DESC LIMIT 100
+            ) t
+        ) tests ON true
+        WHERE g.id IS NOT NULL OR tests.results IS NOT NULL
+        ORDER BY g.started_at DESC NULLS LAST`, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	rounds := make([]service.RecoveryRound, 0)
+	for rows.Next() {
+		var round service.RecoveryRound
+		var results []byte
+		if err := rows.Scan(&round.StartedAt, &round.EndedAt, &round.Disabled, &results); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(results, &round.Results); err != nil {
+			return nil, err
+		}
+		rounds = append(rounds, round)
+	}
+	return rounds, rows.Err()
 }
 
 func (r *scheduledTestResultRepository) PruneOldResults(ctx context.Context, planID int64, keepCount int) error {

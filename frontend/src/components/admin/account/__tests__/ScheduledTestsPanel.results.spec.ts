@@ -15,10 +15,10 @@ function deferred<T>() {
 }
 
 import ScheduledTestsPanel from '../ScheduledTestsPanel.vue'
-const { listByAccount, listResults, showError } = vi.hoisted(() => ({
-  listByAccount: vi.fn(), listResults: vi.fn(), showError: vi.fn(),
+const { listByAccount, listResults, listRecoveryRounds, showError } = vi.hoisted(() => ({
+  listRecoveryRounds: vi.fn(), listByAccount: vi.fn(), listResults: vi.fn(), showError: vi.fn(),
 }))
-vi.mock('@/api/admin', () => ({ adminAPI: { scheduledTests: { listByAccount, listResults } } }))
+vi.mock('@/api/admin', () => ({ adminAPI: { scheduledTests: { listByAccount, listResults, listRecoveryRounds } } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
 
 async function openPanel() {
@@ -48,6 +48,24 @@ describe('scheduled test result selection', () => {
     expect(wrapper.text()).toContain('admin.scheduledTests.protectionStarted')
     expect(wrapper.text()).toContain('admin.scheduledTests.protectionRecovered')
     expect(wrapper.text()).not.toContain('admin.scheduledTests.nextRun')
+  })
+
+  it('keeps a fresh pause separate from the two successes of the completed round', async () => {
+    listByAccount.mockResolvedValue([{ id: 1, model_id: 'model-1', overload_managed: true }])
+    listRecoveryRounds.mockResolvedValue([
+      { started_at: '2026-12-11T10:03:44Z', results: [] },
+      { started_at: '2026-12-11T09:00:00Z', ended_at: '2026-12-11T09:30:08Z',
+        results: [1, 2].map(id => ({ ...result(id), recovery_target: 2, recovery_streak: id })) },
+    ])
+    const wrapper = await openPanel()
+    await wrapper.find('.cursor-pointer').trigger('click')
+    await flushPromises()
+    const [active, completed] = wrapper.findAll('section')
+    expect(active.text()).toContain('admin.scheduledTests.roundActive')
+    expect(active.text()).not.toContain('admin.scheduledTests.streak')
+    expect(completed.text()).toContain('admin.scheduledTests.streak 1/2')
+    expect(completed.text()).toContain('admin.scheduledTests.streak 2/2')
+    expect(completed.text()).toContain('admin.scheduledTests.roundEnd')
   })
 
   it.each(['resolve', 'reject'] as const)('ignores an old plan request that later %ss', async outcome => {

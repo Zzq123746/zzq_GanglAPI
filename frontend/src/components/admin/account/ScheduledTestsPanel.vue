@@ -153,7 +153,7 @@
           <!-- Plan Header -->
           <div
             class="flex cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3"
-            @click="toggleExpand(plan.id)"
+            @click="toggleExpand(plan)"
           >
             <div class="flex flex-1 items-center gap-4">
               <!-- Model -->
@@ -374,95 +374,118 @@
 
             <!-- No Results -->
             <div
-              v-else-if="results.length === 0"
+              v-else-if="rounds.length === 0"
               class="py-4 text-center text-xs text-gray-500 dark:text-gray-400"
             >
               {{ t('admin.scheduledTests.noResults') }}
             </div>
 
             <!-- Results List -->
-            <div v-else class="max-h-64 space-y-2 overflow-y-auto">
-              <div
-                v-for="result in results"
-                :key="result.id"
-                class="rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900"
-              >
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <!-- Status Badge -->
-                    <span
-                      :class="[
-                        'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                        result.status === 'success'
-                          ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
-                          : result.status === 'running'
-                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400'
-                            : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
-                      ]"
-                    >
-                      {{
-                        result.status === 'success'
-                          ? t('admin.scheduledTests.success')
-                          : result.status === 'running'
-                            ? t('admin.scheduledTests.running')
-                            : t('admin.scheduledTests.failed')
-                      }}
-                    </span>
-
-                    <!-- Latency -->
-                    <span v-if="result.latency_ms > 0" class="text-xs text-gray-500 dark:text-gray-400">
-                      {{ result.latency_ms }}ms
-                    </span>
-                  </div>
-
-                  <!-- Started At -->
-                  <span class="text-xs text-gray-400">
-                    {{ t('admin.scheduledTests.testStarted') }} {{ formatDateTime(result.started_at) }}
+            <div v-else class="max-h-80 space-y-3 overflow-y-auto">
+              <section v-for="round in rounds" :key="round.started_at ?? 'unassigned'" class="space-y-2"
+                :class="plan.overload_managed && 'rounded-lg border border-gray-200 p-3 dark:border-dark-600'">
+                <div v-if="plan.overload_managed" class="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                  <strong v-if="round.started_at" class="text-gray-800 dark:text-gray-100">
+                    {{ t('admin.scheduledTests.roundStart') }} {{ formatDateTime(round.started_at) }}
+                  </strong>
+                  <strong v-else>{{ t('admin.scheduledTests.unknownRound') }}</strong>
+                  <span v-if="round.started_at && !round.ended_at" class="font-medium text-amber-700 dark:text-amber-400">
+                    {{ t('admin.scheduledTests.roundActive') }}
                   </span>
                 </div>
+                <p v-if="!round.results.length" class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.scheduledTests.noRoundResults') }}
+                </p>
+                <div
+                  v-for="result in round.results"
+                  :key="result.id"
+                  class="rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900"
+                >
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                      <!-- Status Badge -->
+                      <span
+                        :class="[
+                          'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
+                          result.status === 'success'
+                            ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
+                            : result.status === 'running'
+                              ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400'
+                              : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
+                        ]"
+                      >
+                        {{
+                          result.status === 'success'
+                            ? t('admin.scheduledTests.success')
+                            : result.status === 'running'
+                              ? t('admin.scheduledTests.running')
+                              : t('admin.scheduledTests.failed')
+                        }}
+                      </span>
 
-                <!-- Response / Error (collapsible) -->
-                <div v-if="result.error_message" class="mt-2">
-                  <div
-                    class="cursor-pointer text-xs font-medium text-red-600 dark:text-red-400"
-                    @click="toggleResultDetail(result.id)"
-                  >
-                    {{ t('admin.scheduledTests.errorMessage') }}
-                    <Icon
-                      name="chevronDown"
-                      size="sm"
-                      :class="[
-                        'inline transition-transform duration-200',
-                        expandedResultIds.has(result.id) ? 'rotate-180' : ''
-                      ]"
-                    />
+                      <span v-if="result.recovery_target" class="text-xs font-medium text-gray-700 dark:text-gray-200">
+                        {{ t('admin.scheduledTests.streak') }} {{ result.recovery_streak }}/{{ result.recovery_target }}
+                      </span>
+
+                      <!-- Latency -->
+                      <span v-if="result.latency_ms > 0" class="text-xs text-gray-500 dark:text-gray-400">
+                        {{ result.latency_ms }}ms
+                      </span>
+                    </div>
+
+                    <!-- Started At -->
+                    <span class="text-xs text-gray-400">
+                      {{ t('admin.scheduledTests.testStarted') }} {{ formatDateTime(result.started_at) }}
+                    </span>
                   </div>
-                  <pre
-                    v-if="expandedResultIds.has(result.id)"
-                    class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-red-50 p-2 text-xs text-red-700 dark:bg-red-900/20 dark:text-red-300"
-                  >{{ result.error_message }}</pre>
-                </div>
-                <div v-else-if="result.response_text" class="mt-2">
-                  <div
-                    class="cursor-pointer text-xs font-medium text-gray-600 dark:text-gray-400"
-                    @click="toggleResultDetail(result.id)"
-                  >
-                    {{ t('admin.scheduledTests.responseText') }}
-                    <Icon
-                      name="chevronDown"
-                      size="sm"
-                      :class="[
-                        'inline transition-transform duration-200',
-                        expandedResultIds.has(result.id) ? 'rotate-180' : ''
-                      ]"
-                    />
+
+                  <!-- Response / Error (collapsible) -->
+                  <div v-if="result.error_message" class="mt-2">
+                    <div
+                      class="cursor-pointer text-xs font-medium text-red-600 dark:text-red-400"
+                      @click="toggleResultDetail(result.id)"
+                    >
+                      {{ t('admin.scheduledTests.errorMessage') }}
+                      <Icon
+                        name="chevronDown"
+                        size="sm"
+                        :class="[
+                          'inline transition-transform duration-200',
+                          expandedResultIds.has(result.id) ? 'rotate-180' : ''
+                        ]"
+                      />
+                    </div>
+                    <pre
+                      v-if="expandedResultIds.has(result.id)"
+                      class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-red-50 p-2 text-xs text-red-700 dark:bg-red-900/20 dark:text-red-300"
+                    >{{ result.error_message }}</pre>
                   </div>
-                  <pre
-                    v-if="expandedResultIds.has(result.id)"
-                    class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-gray-100 p-2 text-xs text-gray-700 dark:bg-dark-800 dark:text-gray-300"
-                  >{{ result.response_text }}</pre>
+                  <div v-else-if="result.response_text" class="mt-2">
+                    <div
+                      class="cursor-pointer text-xs font-medium text-gray-600 dark:text-gray-400"
+                      @click="toggleResultDetail(result.id)"
+                    >
+                      {{ t('admin.scheduledTests.responseText') }}
+                      <Icon
+                        name="chevronDown"
+                        size="sm"
+                        :class="[
+                          'inline transition-transform duration-200',
+                          expandedResultIds.has(result.id) ? 'rotate-180' : ''
+                        ]"
+                      />
+                    </div>
+                    <pre
+                      v-if="expandedResultIds.has(result.id)"
+                      class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-gray-100 p-2 text-xs text-gray-700 dark:bg-dark-800 dark:text-gray-300"
+                    >{{ result.response_text }}</pre>
+                  </div>
                 </div>
-              </div>
+                <p v-if="round.ended_at" class="border-t border-gray-200 pt-2 text-xs font-medium dark:border-dark-600">
+                  {{ t(round.disabled ? 'admin.scheduledTests.roundDisabled' : 'admin.scheduledTests.roundEnd') }}
+                  {{ formatDateTime(round.ended_at) }}
+                </p>
+              </section>
             </div>
           </div>
         </div>
@@ -496,7 +519,7 @@ import { Icon } from '@/components/icons'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import { formatDateTime } from '@/utils/format'
-import type { ScheduledTestPlan, ScheduledTestResult } from '@/types'
+import type { ScheduledTestPlan, RecoveryRound } from '@/types'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -516,12 +539,12 @@ const loading = ref(false)
 const creating = ref(false)
 const loadingResults = ref(false)
 const plans = ref<ScheduledTestPlan[]>([])
-const results = ref<ScheduledTestResult[]>([])
+const rounds = ref<RecoveryRound[]>([])
 const expandedPlanId = ref<number | null>(null)
 let resultsRequestId = 0
 watch(expandedPlanId, () => {
   resultsRequestId++
-  results.value = []
+  rounds.value = []
   loadingResults.value = false
 }, { flush: 'sync' })
 onBeforeUnmount(() => { resultsRequestId++ })
@@ -563,7 +586,7 @@ watch(
       await loadPlans()
     } else {
       plans.value = []
-      results.value = []
+      rounds.value = []
       expandedPlanId.value = null
       expandedResultIds.clear()
       showAddForm.value = false
@@ -671,7 +694,7 @@ const handleDelete = async () => {
     plans.value = plans.value.filter((p) => p.id !== deletingPlan.value!.id)
     if (expandedPlanId.value === deletingPlan.value.id) {
       expandedPlanId.value = null
-      results.value = []
+      rounds.value = []
     }
   } catch (error: any) {
     appStore.showError(error?.message || 'Failed to delete plan')
@@ -681,10 +704,11 @@ const handleDelete = async () => {
   }
 }
 
-const toggleExpand = async (planId: number) => {
+const toggleExpand = async (plan: ScheduledTestPlan) => {
+  const planId = plan.id
   if (expandedPlanId.value === planId) {
     expandedPlanId.value = null
-    results.value = []
+    rounds.value = []
     expandedResultIds.clear()
     return
   }
@@ -694,13 +718,15 @@ const toggleExpand = async (planId: number) => {
   loadingResults.value = true
   const requestId = resultsRequestId
   try {
-    const data = await adminAPI.scheduledTests.listResults(planId, 20)
+    const data = plan.overload_managed
+      ? await adminAPI.scheduledTests.listRecoveryRounds(planId)
+      : [{ started_at: null, ended_at: null, disabled: false, results: await adminAPI.scheduledTests.listResults(planId, 20) }]
     if (requestId !== resultsRequestId) return
-    results.value = data
+    rounds.value = data.filter(round => plan.overload_managed || round.results.length)
   } catch (error: any) {
     if (requestId !== resultsRequestId) return
     appStore.showError(error?.message || 'Failed to load results')
-    results.value = []
+    rounds.value = []
   } finally {
     if (requestId === resultsRequestId) loadingResults.value = false
   }
