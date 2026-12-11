@@ -21,17 +21,23 @@ import (
 )
 
 type AccountAvailabilityCounts struct {
-	Available   int `json:"available"`
-	Errors      int `json:"errors"`
-	Paused503   int `json:"paused_503"`
-	RateLimited int `json:"rate_limited"`
-	Total       int `json:"total"`
+	Unschedulable int `json:"unschedulable"`
+	Available     int `json:"available"`
+	Errors        int `json:"errors"`
+	Paused503     int `json:"paused_503"`
+	RateLimited   int `json:"rate_limited"`
+	Total         int `json:"total"`
 }
 
 func (v *AccountAvailabilityCounts) Count(a *Account) {
 	v.Total++
 	if a.Status == StatusError {
 		v.Errors++
+	}
+	// Match the existing unschedulable status filter in account management.
+	if a.Status == StatusActive && !a.Schedulable && !a.IsRateLimited() &&
+		(a.TempUnschedulableUntil == nil || !a.TempUnschedulableUntil.After(time.Now())) {
+		v.Unschedulable++
 	}
 	switch {
 	case a.OverloadProbeState == "paused":

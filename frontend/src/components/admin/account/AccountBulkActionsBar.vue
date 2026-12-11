@@ -49,7 +49,7 @@
         type="button"
         :aria-pressed="category.status === selectedStatus"
         :class="category.color"
-        class="inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold transition-shadow hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 aria-pressed:ring-current"
+        class="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-semibold transition-shadow hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-current aria-pressed:ring-1 aria-pressed:ring-current"
         @click="$emit('filter-status', category.status)"
       >
         <Icon :name="category.icon" size="sm" :stroke-width="2" aria-hidden="true" />
@@ -81,11 +81,12 @@ import type { AccountAvailability } from '@/api/admin/accounts'
 import Icon from '@/components/icons/Icon.vue'
 
 const categories = {
-  available: { status: 'available', icon: 'checkCircle', color: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
-  paused_503: { status: 'paused_503', icon: 'pause', color: 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300' },
-  rate_limited: { status: 'availability_rate_limited', icon: 'hourglass', color: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300' },
-  errors: { status: 'error', icon: 'xCircle', color: 'border-red-300 bg-red-50 text-red-800 dark:border-red-700 dark:bg-red-950 dark:text-red-300' },
-  total: { status: '', icon: 'layers', color: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300' },
+  available: { status: 'available', icon: 'checkCircle', color: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-[#007950] dark:bg-[#03281b] dark:text-[#62e5ae]' },
+  paused_503: { status: 'paused_503', icon: 'pause', color: 'border-violet-300 bg-violet-50 text-violet-800 dark:border-[#743bc1] dark:bg-[#210942] dark:text-[#c59aff]' },
+  rate_limited: { status: 'availability_rate_limited', icon: 'hourglass', color: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-[#966b19] dark:bg-[#372004] dark:text-[#ffc153]' },
+  errors: { status: 'error', icon: 'xCircle', color: 'border-red-300 bg-red-50 text-red-800 dark:border-[#a92a40] dark:bg-[#350b13] dark:text-[#ff8793]' },
+  unschedulable: { status: 'unschedulable', icon: 'ban', color: 'border-slate-300 bg-slate-50 text-slate-800 dark:border-slate-600 dark:bg-[#171e29] dark:text-[#d6deea]' },
+  total: { status: '', icon: 'layers', color: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-[#1177a1] dark:bg-[#04283f] dark:text-[#65c8f3]' },
 } as const satisfies Record<keyof AccountAvailability, { status: string; icon: InstanceType<typeof Icon>['$props']['name']; color: string }>
 
 defineProps<{

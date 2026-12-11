@@ -198,14 +198,14 @@ describe('admin AccountsView lite account list', () => {
   })
 
   it('opens each availability category on page one within the selected group', async () => {
-    const availability = { available: 2, paused_503: 3, rate_limited: 1, errors: 0, total: 6 }
-    listAccounts.mockResolvedValue({ items: [listRow], total: 6, pages: 3, availability })
+    const availability = { available: 2, paused_503: 3, rate_limited: 1, errors: 0, unschedulable: 2, total: 8 }
+    listAccounts.mockResolvedValue({ items: [listRow], total: 8, pages: 3, availability })
     const wrapper = mountView()
     await flushPromises()
     const filters = wrapper.getComponent({ name: 'AccountTableFilters' })
     filters.vm.$emit('update:filters', { group: '7', platform: 'openai', search: 'sample' })
     const buttons = wrapper.findAll('[role="group"] button[aria-pressed]')
-    const statuses = ['available', 'paused_503', 'availability_rate_limited', 'error', '']
+    const statuses = ['available', 'paused_503', 'availability_rate_limited', 'error', 'unschedulable', '']
     expect(buttons).toHaveLength(statuses.length)
     for (const [index, status] of statuses.entries()) {
       await buttons[index].trigger('click')

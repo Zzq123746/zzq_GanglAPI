@@ -70,9 +70,12 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 	errAccount := create()
 	_, err = integrationDB.Exec("UPDATE accounts SET status='error' WHERE id=$1", errAccount.ID)
 	require.NoError(t, err)
+	disabled := create()
+	_, err = integrationDB.Exec("UPDATE accounts SET schedulable=false WHERE id=$1", disabled.ID)
+	require.NoError(t, err)
 	counts, err := repo.CountAvailability(ctx, "openai", "", "", "", group, "")
 	require.NoError(t, err)
-	require.Equal(t, service.AccountAvailabilityCounts{Available: 1, Paused503: 1, RateLimited: 1, Errors: 1, Total: 4}, counts)
+	require.Equal(t, service.AccountAvailabilityCounts{Available: 1, Paused503: 1, RateLimited: 1, Errors: 1, Unschedulable: 1, Total: 5}, counts)
 	paused := a
 	if state(b) == "paused" {
 		paused = b
@@ -82,7 +85,7 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 		eligible = a
 	}
 	for status, expectedID := range map[string]int64{
-		"available": eligible.ID, "paused_503": paused.ID, "availability_rate_limited": newcomer.ID, "error": errAccount.ID,
+		"available": eligible.ID, "paused_503": paused.ID, "availability_rate_limited": newcomer.ID, "error": errAccount.ID, "unschedulable": disabled.ID,
 	} {
 		accounts, page, err := repo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 1}, "openai", "", status, "", group, "")
 		require.NoError(t, err, status)

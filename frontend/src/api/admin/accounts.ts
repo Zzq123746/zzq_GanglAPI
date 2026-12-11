@@ -38,6 +38,7 @@ import type {
 export interface AccountAvailability {
   available: number
   errors: number
+  unschedulable: number
   paused_503: number
   rate_limited: number
   total: number

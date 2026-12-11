@@ -545,7 +545,7 @@ export default {
       bulkSchedulableDisabled: 'Successfully disabled scheduling for {count} account(s)',
       bulkSchedulablePartial: 'Scheduling updated partially: {success} succeeded, {failed} failed',
       bulkSchedulableResultUnknown: 'Bulk scheduling result incomplete. Please retry or refresh.',
-      availability: { available: 'Available', paused_503: 'Paused by 503 protection', rate_limited: 'Rate limited', errors: 'Accounts in error', total: 'Total accounts' },
+      availability: { available: 'Available', paused_503: 'Paused by 503 protection', rate_limited: 'Rate limited', errors: 'Accounts in error', unschedulable: 'Unschedulable', total: 'Total accounts' },
       bulkActions: {
         selected: '{count} account(s) selected',
         selectedAll: 'All {count} account(s) selected',

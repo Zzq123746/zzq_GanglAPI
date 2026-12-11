@@ -677,7 +677,7 @@ export default {
       bulkSchedulableDisabled: '成功停止 {count} 个账号的调度',
       bulkSchedulablePartial: '部分调度更新成功：成功 {success} 个，失败 {failed} 个',
       bulkSchedulableResultUnknown: '批量调度结果不完整，请稍后重试或刷新列表',
-      availability: { available: '正常可用', paused_503: '503 不可调度', rate_limited: '限流中', errors: '错误账号', total: '账号总数' },
+      availability: { available: '正常可用', paused_503: '503 不可调度', rate_limited: '限流中', errors: '错误账号', unschedulable: '不可调度', total: '账号总数' },
       bulkActions: {
         selected: '已选择 {count} 个账号',
         selectedAll: '已选择全部 {count} 个账号',
