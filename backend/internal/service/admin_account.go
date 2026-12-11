@@ -34,7 +34,13 @@ func (v *AccountAvailabilityCounts) Count(a *Account) {
 	if a.Status == StatusError {
 		v.Errors++
 	}
-	// Match the existing unschedulable status filter in account management.
+	// A manually disabled account under 503 protection belongs to the manual category.
+	if !a.Schedulable && a.OverloadProbeState == "paused" {
+		if a.Status == StatusActive {
+			v.Unschedulable++
+		}
+		return
+	}
 	if a.Status == StatusActive && !a.Schedulable && !a.IsRateLimited() &&
 		(a.TempUnschedulableUntil == nil || !a.TempUnschedulableUntil.After(time.Now())) {
 		v.Unschedulable++

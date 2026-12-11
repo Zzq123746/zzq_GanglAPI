@@ -1043,7 +1043,7 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 		case "available":
 			q = q.Where(dbaccount.StatusEQ(service.StatusActive), dbaccount.SchedulableEQ(true))
 		case "paused_503":
-			q = q.Where(dbaccount.OverloadProbeStateEQ("paused"))
+			q = q.Where(dbaccount.SchedulableEQ(true), dbaccount.OverloadProbeStateEQ("paused"))
 		case "availability_rate_limited":
 			q = q.Where(dbaccount.OverloadProbeStateNEQ("paused"), dbaccount.RateLimitResetAtGT(time.Now()))
 		case service.StatusActive:
@@ -1089,17 +1089,19 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 			q = q.Where(
 				dbaccount.StatusEQ(service.StatusActive),
 				dbaccount.SchedulableEQ(false),
-				dbaccount.Or(
-					dbaccount.RateLimitResetAtIsNil(),
-					dbaccount.RateLimitResetAtLTE(time.Now()),
-				),
-				dbpredicate.Account(func(s *entsql.Selector) {
-					col := s.C("temp_unschedulable_until")
-					s.Where(entsql.Or(
-						entsql.IsNull(col),
-						entsql.LTE(col, entsql.Expr("NOW()")),
-					))
-				}),
+				dbaccount.Or(dbaccount.OverloadProbeStateEQ("paused"), dbaccount.And(
+					dbaccount.Or(
+						dbaccount.RateLimitResetAtIsNil(),
+						dbaccount.RateLimitResetAtLTE(time.Now()),
+					),
+					dbpredicate.Account(func(s *entsql.Selector) {
+						col := s.C("temp_unschedulable_until")
+						s.Where(entsql.Or(
+							entsql.IsNull(col),
+							entsql.LTE(col, entsql.Expr("NOW()")),
+						))
+					}),
+				)),
 			)
 		default:
 			q = q.Where(dbaccount.StatusEQ(status))

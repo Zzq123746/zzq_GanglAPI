@@ -93,6 +93,19 @@ func TestOverloadProbeAccountLifecycle(t *testing.T) {
 		require.Len(t, accounts, 1, status)
 		require.Equal(t, expectedID, accounts[0].ID, status)
 	}
+	_, err = integrationDB.Exec("UPDATE accounts SET schedulable=false WHERE id=$1", paused.ID)
+	require.NoError(t, err)
+	counts, err = repo.CountAvailability(ctx, "openai", "", "", "", group, "")
+	require.NoError(t, err)
+	require.Zero(t, counts.Paused503)
+	require.Equal(t, 2, counts.Unschedulable)
+	for status, want := range map[string]int64{"paused_503": 0, "unschedulable": 2} {
+		_, page, err := repo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, "openai", "", status, "", group, "")
+		require.NoError(t, err)
+		require.EqualValues(t, want, page.Total)
+	}
+	_, err = integrationDB.Exec("UPDATE accounts SET schedulable=true WHERE id=$1", paused.ID)
+	require.NoError(t, err)
 	managed, err := plans.ListByAccountID(ctx, paused.ID)
 	require.NoError(t, err)
 	require.True(t, hasManagedPlan(managed, paused.ID))

@@ -311,7 +311,7 @@
           </template>
           <template #cell-status="{ row }">
             <div class="flex items-center gap-1.5">
-              <span v-if="row.overload_probe_state" class="badge badge-warning">{{ t(`admin.scheduledTests.probeState.${row.overload_probe_state}`) }}</span>
+              <span v-if="row.overload_probe_state && (row.schedulable || row.overload_probe_state !== 'paused')" class="badge badge-warning">{{ t(`admin.scheduledTests.probeState.${row.overload_probe_state}`) }}</span>
               <AccountStatusIndicator :account="row" @show-temp-unsched="handleShowTempUnsched" />
             </div>
           </template>
@@ -2179,6 +2179,7 @@ const handleBulkToggleSchedulable = async (schedulable: boolean) => {
       if (hasIds) clearSelection()
       else setSelectedIds(accountIds)
     }
+    if (successCount > 0) await load({ refreshTodayStats: false })
   } catch (error) {
     console.error('Failed to bulk toggle schedulable:', error)
     appStore.showError(t('common.error'))
@@ -2292,7 +2293,7 @@ const accountMatchesCurrentFilters = (account: Account) => {
     } else if (filters.status === 'temp_unschedulable') {
       if (account.status !== 'active' || !isTempUnschedulable) return false
     } else if (filters.status === 'unschedulable') {
-      if (account.status !== 'active' || account.schedulable || isRateLimited || isTempUnschedulable) return false
+      if (account.status !== 'active' || account.schedulable || (account.overload_probe_state !== 'paused' && (isRateLimited || isTempUnschedulable))) return false
     } else if (account.status !== filters.status) {
       return false
     }
@@ -2631,6 +2632,7 @@ const handleToggleSchedulable = async (a: Account) => {
     const updated = await adminAPI.accounts.setSchedulable(a.id, nextSchedulable)
     updateSchedulableInList([a.id], updated?.schedulable ?? nextSchedulable)
     enterAutoRefreshSilentWindow()
+    await load({ refreshTodayStats: false })
   } catch (error) {
     console.error('Failed to toggle schedulable:', error)
     appStore.showError(t('admin.accounts.failedToToggleSchedulable'))
