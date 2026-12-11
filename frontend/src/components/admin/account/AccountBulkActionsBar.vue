@@ -42,19 +42,19 @@
         </button>
       </template>
     </div>
-    <div v-if="availability" class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('admin.accounts.allStatus')">
+    <div v-if="availability" class="flex flex-wrap items-center gap-[7.6px]" role="group" :aria-label="t('admin.accounts.allStatus')">
       <button
         v-for="(category, key) in categories"
         :key="key"
         type="button"
         :aria-pressed="category.status === selectedStatus"
         :class="category.color"
-        class="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-semibold transition-shadow hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-current aria-pressed:ring-1 aria-pressed:ring-current"
+        class="inline-flex h-[38px] items-center gap-[5.7px] whitespace-nowrap rounded-full border px-[11.4px] text-[13.3px] font-semibold transition-shadow hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-current aria-pressed:ring-1 aria-pressed:ring-current"
         @click="$emit('filter-status', category.status)"
       >
-        <Icon :name="category.icon" size="sm" :stroke-width="2" aria-hidden="true" />
+        <Icon :name="category.icon" size="sm" class="!h-[15.2px] !w-[15.2px]" :stroke-width="2" aria-hidden="true" />
         <span>{{ t('admin.accounts.availability.' + key) }}</span>
-        <span class="text-lg font-bold leading-none tabular-nums text-gray-900 dark:text-white">{{ availability[key] }}</span>
+        <span class="text-[17.1px] font-bold leading-none tabular-nums text-gray-900 dark:text-white">{{ availability[key] }}</span>
       </button>
     </div>
     <div class="flex flex-wrap gap-2">

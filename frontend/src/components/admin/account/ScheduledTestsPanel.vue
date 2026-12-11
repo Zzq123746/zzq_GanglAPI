@@ -152,7 +152,7 @@
         >
           <!-- Plan Header -->
           <div
-            class="flex cursor-pointer items-center justify-between px-4 py-3"
+            class="flex cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3"
             @click="toggleExpand(plan.id)"
           >
             <div class="flex flex-1 items-center gap-4">
@@ -187,6 +187,24 @@
                 {{ t('admin.scheduledTests.autoRecover') }}
               </span>
             </div>
+
+            <dl v-if="plan.overload_managed && plan.protection_started_at"
+              class="order-last flex w-full flex-wrap gap-x-5 gap-y-2 text-xs tabular-nums sm:order-none sm:w-auto">
+              <div>
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.scheduledTests.protectionStarted') }}</dt>
+                <dd>{{ formatDateTime(plan.protection_started_at) }}</dd>
+              </div>
+              <div v-if="plan.protection_ended_at">
+                <dt class="text-gray-500 dark:text-gray-400">
+                  {{ t(plan.protection_disabled ? 'admin.scheduledTests.protectionDisabled' : 'admin.scheduledTests.protectionRecovered') }}
+                </dt>
+                <dd>{{ formatDateTime(plan.protection_ended_at) }}</dd>
+              </div>
+              <div v-else-if="plan.next_run_at">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.scheduledTests.nextRun') }}</dt>
+                <dd>{{ formatDateTime(plan.next_run_at) }}</dd>
+              </div>
+            </dl>
 
             <div class="flex items-center gap-3">
               <!-- Last Run -->
@@ -231,24 +249,6 @@
               />
             </div>
           </div>
-
-          <dl v-if="plan.overload_managed && plan.protection_started_at"
-            class="flex flex-wrap gap-x-8 gap-y-2 border-t border-gray-200 px-4 py-2 text-xs dark:border-dark-600">
-            <div>
-              <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.scheduledTests.protectionStarted') }}</dt>
-              <dd>{{ formatDateTime(plan.protection_started_at) }}</dd>
-            </div>
-            <div v-if="plan.protection_ended_at">
-              <dt class="text-gray-500 dark:text-gray-400">
-                {{ t(plan.protection_disabled ? 'admin.scheduledTests.protectionDisabled' : 'admin.scheduledTests.protectionRecovered') }}
-              </dt>
-              <dd>{{ formatDateTime(plan.protection_ended_at) }}</dd>
-            </div>
-            <div v-else-if="plan.next_run_at">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.scheduledTests.nextRun') }}</dt>
-              <dd>{{ formatDateTime(plan.next_run_at) }}</dd>
-            </div>
-          </dl>
 
           <!-- Edit Form -->
           <div
