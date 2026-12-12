@@ -93,6 +93,11 @@ func PermissionCatalog() []Permission {
 
 // RouteAllowed 只检查动作准入；账户资源及字段必须再由专用处理器检查。
 func RouteAllowed(policy Policy, method, path string) bool {
+	// 号池历史仅提供给受限密钥。具体账户由查询再次取两项权限的交集。
+	if path == "/api/v1/admin/accounts/pool-history" {
+		return method == "GET" && !policy.FullAccess && len(policy.RulesFor("accounts.read")) > 0 &&
+			len(policy.RulesFor("accounts.stats.read")) > 0
+	}
 	if policy.FullAccess {
 		return strings.HasPrefix(path, "/api/v1/admin/") && !strings.HasPrefix(path, "/api/v1/admin/settings/admin-api-key")
 	}

@@ -53,6 +53,9 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 	path := strings.TrimPrefix(c.FullPath(), "/api/v1/admin/accounts")
 	action := ""
 	switch {
+	case c.Request.Method == "GET" && path == "/pool-history":
+		h.GetPoolHistory(c)
+		return true
 	case c.Request.Method == "GET" && (path == "/:id/today-stats" || path == "/:id/stats"):
 		action = "accounts.stats.read"
 	case c.Request.Method == "GET" && path == "/:id/usage":
@@ -155,6 +158,27 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 		}
 	}
 	return true
+}
+
+func (h *AccountHandler) GetPoolHistory(c *gin.Context) {
+	ctx := c.Request.Context()
+	p := adminaccess.RestrictedFromContext(ctx)
+	if p == nil || !adminaccess.RouteAllowed(p.Policy, c.Request.Method, c.FullPath()) {
+		response.Error(c, 403, "需要账户查看和统计权限的受限密钥")
+		return
+	}
+	reader, ok := h.adminService.(service.ScopedPoolHistoryReader)
+	if !ok {
+		response.Error(c, 503, "号池统计服务不可用")
+		return
+	}
+	history, err := reader.ScopedPoolHistory(ctx)
+	if err != nil {
+		response.Error(c, 503, "号池统计查询失败")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, history)
 }
 
 func scopedUsageDTO(u *service.UsageInfo, p adminaccess.Policy, a *service.Account) gin.H {

@@ -2,7 +2,7 @@
 [hidden], p:empty { display: none; }
 body {
   margin: 0;
-  width: 390px;
+  width: 410px;
   color: #192f33;
   background: white;
   font: 14px/1.4 system-ui, "Microsoft YaHei", sans-serif;
@@ -44,11 +44,41 @@ form svg { color: #107761; }
 .search { position: relative; margin: 0 18px 6px; }
 .search input { padding-left: 36px; height: 35px; background: #f7f9f9; font-size: 13px; }
 .search svg { position: absolute; left: 11px; top: 9px; width: 16px; color: #687c80; }
-ul { margin: 0; padding: 0 18px; height: 300px; overflow: auto; }
+ul { margin: 0; padding: 0 18px; height: 286px; overflow: auto; }
 ul p { text-align: center; color: #5d7074; margin-top: 90px; }
-li { gap: 10px; height: 60px; }
+li { gap: 10px; height: 57px; }
 li + li { border-top: 1px solid #edf1f0; }
 li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
 li span { color: var(--ink); text-align: right; font-weight: 600; font-size: 13px; }
 li small { font-weight: 400; margin-top: 2px; }
 footer { justify-content: space-between; padding: 10px 18px; border-top: 1px solid #e2eae8; background: #f7f9f9; }
+#tabs, #tools, .toolbar, .metrics, #limits { display: flex; align-items: center; gap: 10px; }
+#tabs { padding: 0 16px; border-bottom: 1px solid #dce6e3; }
+#tabs button { flex: 1; height: 40px; color: #53696d; border-radius: 0; }
+#tabs [aria-pressed=true] { box-shadow: inset 0 -2px #107761; color: #107761; font-weight: 650; }
+#analytics { padding: 0 18px; height: 438px; overflow: auto; }
+#tools { padding: 13px 0; justify-content: space-between; }
+select { font: inherit; font-size: 13px; max-width: 190px; color: inherit; border-radius: 5px; background: white; border: 1px solid #cad7d6; height: 33px; padding: 0 7px; }
+#platform { min-width: 120px; }
+#period { flex: 1; max-width: none; }
+#download { display: grid; place-items: center; width: 34px; height: 34px; color: #107761; }
+.metrics { margin: 6px 0; }
+.metrics > div, .metrics button, #limits label { flex: 1; min-width: 0; }
+.metrics button { text-align: left; padding: 3px 8px; }
+.metrics [aria-pressed=true] { background: #eaf4f0; color: #12614f; }
+.metrics b { font-size: 22px; }
+#summary { margin: 15px 0; }
+#limits { padding: 14px 0; font-size: 12px; }
+#limits input { height: 34px; font-size: 14px; }
+#decision { padding: 10px 0; border-top: 1px solid #dce6e3; }
+#decision small, #decision strong, #outlook > small { white-space: normal; margin: 3px 0; }
+.chart { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); margin: 7px 0; }
+.chart button { height: 76px; padding: 0; display: flex; flex-direction: column; justify-content: end; }
+.chart i { background: #2e9282; border-radius: 2px 2px 0 0; width: 76%; margin: 3px auto; }
+.chart .warn i { background: #cf7626; }
+.chart [aria-pressed=true] i { background: #263e48; }
+.chart small { font-size: 11px; height: 15px; width: 100%; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; text-align: right; }
+th, td { padding: 5px 4px; border-bottom: 1px solid #edf1f0; }
+th { color: #53696d; background: #f7f9f9; }
+th:first-child, td:first-child { text-align: left; }

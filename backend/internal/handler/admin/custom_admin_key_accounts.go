@@ -16,6 +16,43 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Match only server-generated prefixes or the recorded rule code. Never expose upstream text.
+func scopedAccountHealthSignal(a *service.Account, now time.Time) string {
+	var reason string
+	switch {
+	case a.Status == service.StatusError:
+		reason = a.ErrorMessage
+	case a.Status == service.StatusActive && a.TempUnschedulableUntil != nil && a.TempUnschedulableUntil.After(now):
+		reason = a.TempUnschedulableReason
+		var state service.TempUnschedState
+		if strings.HasPrefix(reason, "{") && json.Unmarshal([]byte(reason), &state) == nil {
+			switch state.StatusCode {
+			case 401:
+				return "auth_401"
+			case 402:
+				return "billing_402"
+			}
+		}
+	default:
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(reason, "Token revoked (401):"):
+		return "token_revoked"
+	case strings.HasPrefix(reason, "Authentication failed (401):"),
+		strings.HasPrefix(reason, "Chat Completions authentication failed (401):"),
+		strings.HasPrefix(reason, "Unauthorized (401):"),
+		strings.HasPrefix(reason, "OAuth 401:"),
+		strings.HasPrefix(reason, "OAuth 401 (no refresh_token):"):
+		return "auth_401"
+	case strings.HasPrefix(reason, "Workspace deactivated (402):"):
+		return "workspace_deactivated"
+	case strings.HasPrefix(reason, "Payment required (402):"):
+		return "billing_402"
+	}
+	return ""
+}
+
 func scopedAdminAccountDTO(a *service.Account, p adminaccess.Policy) gin.H {
 	resource := adminaccess.Account{ID: a.ID, Type: a.Type, Platform: a.Platform, GroupIDs: a.GroupIDs}
 	groups := []int64{}
@@ -27,6 +64,10 @@ func scopedAdminAccountDTO(a *service.Account, p adminaccess.Policy) gin.H {
 	result := gin.H{"id": a.ID, "name": a.Name, "notes": a.Notes, "platform": a.Platform, "type": a.Type, "status": a.Status, "schedulable": a.Schedulable, "concurrency": a.Concurrency, "priority": a.Priority, "group_ids": groups, "expires_at": a.ExpiresAt, "rate_limit_reset_at": a.RateLimitResetAt, "overload_until": a.OverloadUntil, "temp_unschedulable_until": a.TempUnschedulableUntil}
 	// 兼容原账户读取结构，仅返回模型映射，凭证及扩展字段继续脱敏。
 	if p.AllowsAccount("accounts.read", resource) {
+		result["stats_readable"] = p.AllowsAccount("accounts.stats.read", resource)
+		if signal := scopedAccountHealthSignal(a, time.Now()); signal != "" {
+			result["health_signal"] = signal
+		}
 		mapping := map[string]string{}
 		switch raw := a.Credentials["model_mapping"].(type) {
 		case map[string]string:

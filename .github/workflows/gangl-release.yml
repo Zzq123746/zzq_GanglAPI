@@ -47,7 +47,7 @@ jobs:
           node-version: '24'
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: node --test extensions/pool.test.mjs
+      - run: node --test extensions/*.test.mjs
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
       - run: pnpm run build

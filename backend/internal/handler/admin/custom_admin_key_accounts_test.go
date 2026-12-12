@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -31,6 +32,53 @@ func TestScopedAdminAccountDTORedactsSecretsAndForeignGroups(t *testing.T) {
 	if !strings.Contains(s, `"group_ids":[1]`) {
 		t.Fatalf("泄漏越权组: %s", s)
 	}
+}
+
+func TestScopedAdminAccountHealthSignals(t *testing.T) {
+	now := time.Now()
+	future, past := now.Add(time.Hour), now.Add(-time.Hour)
+	for _, tc := range []struct {
+		status, message, reason string
+		until                   *time.Time
+		want                    string
+	}{
+		{"error", "Authentication failed (401): rejected", "", nil, "auth_401"},
+		{"error", "OAuth 401 (no refresh_token): rejected", "", nil, "auth_401"},
+		{"error", "Token revoked (401): rejected", "", nil, "token_revoked"},
+		{"error", "Workspace deactivated (402): unavailable", "", nil, "workspace_deactivated"},
+		{"error", "Payment required (402): billing", "", nil, "billing_402"},
+		{"error", "Other error: Unauthorized (401): unrelated", "", nil, ""},
+		{"active", "", "OAuth 401: rejected", &future, "auth_401"},
+		{"active", "", `{"status_code":401}`, &future, "auth_401"},
+		{"active", "", `{"status_code":402}`, &future, "billing_402"},
+		{"active", "", `{"status_code":429,"error_message":"401"}`, &future, ""},
+		{"active", "Unauthorized (401): old", "OAuth 401: expired", &past, ""},
+		{"inactive", "Unauthorized (401): old", "OAuth 401: old", &future, ""},
+	} {
+		a := &service.Account{Status: tc.status, ErrorMessage: tc.message, TempUnschedulableReason: tc.reason, TempUnschedulableUntil: tc.until}
+		require.Equal(t, tc.want, scopedAccountHealthSignal(a, now), "%+v", tc)
+	}
+}
+
+func TestScopedAdminAccountDTOHealthAndStatsAreScoped(t *testing.T) {
+	a := &service.Account{ID: 1, Type: "oauth", GroupIDs: []int64{1}, Status: "error",
+		ErrorMessage: "Unauthorized (401): TOP_SECRET", TempUnschedulableReason: "REASON_SECRET"}
+	p := adminaccess.Policy{Rules: []adminaccess.Rule{
+		{Permissions: []string{"accounts.read"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}},
+		{Permissions: []string{"accounts.stats.read"}, GroupIDs: []int64{2}, AccountTypes: []string{"oauth"}},
+	}}
+	dto := scopedAdminAccountDTO(a, p)
+	require.Equal(t, "auth_401", dto["health_signal"])
+	require.Equal(t, false, dto["stats_readable"])
+	body, err := json.Marshal(dto)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), "SECRET")
+	p.Rules[1].GroupIDs = []int64{1}
+	require.Equal(t, true, scopedAdminAccountDTO(a, p)["stats_readable"])
+	p.Rules = p.Rules[1:]
+	dto = scopedAdminAccountDTO(a, p)
+	require.NotContains(t, dto, "health_signal")
+	require.NotContains(t, dto, "stats_readable")
 }
 
 func TestScopedAdminAccountErrorsAreClassifiedAndRedacted(t *testing.T) {

@@ -97,7 +97,7 @@ func TestScopedAdminAccountListPostgresRulesAndPagination(t *testing.T) {
 	_, err = db.Exec(`CREATE TABLE accounts (
 		id BIGINT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', notes TEXT, platform TEXT NOT NULL,
 		type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', schedulable BOOLEAN NOT NULL DEFAULT true,
-		concurrency INT NOT NULL DEFAULT 1, priority INT NOT NULL DEFAULT 1, credentials JSONB DEFAULT '{}', expires_at TIMESTAMPTZ, rate_limit_reset_at TIMESTAMPTZ, overload_until TIMESTAMPTZ, temp_unschedulable_until TIMESTAMPTZ, deleted_at TIMESTAMPTZ
+		concurrency INT NOT NULL DEFAULT 1, priority INT NOT NULL DEFAULT 1, credentials JSONB DEFAULT '{}', expires_at TIMESTAMPTZ, rate_limit_reset_at TIMESTAMPTZ, overload_until TIMESTAMPTZ, temp_unschedulable_until TIMESTAMPTZ, error_message TEXT, temp_unschedulable_reason TEXT, deleted_at TIMESTAMPTZ
 	);
 	CREATE TABLE account_groups(account_id BIGINT, group_id BIGINT, priority INT DEFAULT 50, created_at TIMESTAMPTZ DEFAULT NOW());
 	INSERT INTO accounts(id,platform,type) VALUES
@@ -106,6 +106,9 @@ func TestScopedAdminAccountListPostgresRulesAndPagination(t *testing.T) {
 	INSERT INTO account_groups(account_id,group_id) VALUES (1,1),(1,2),(2,1),(3,2),(4,2),(5,1);`)
 	require.NoError(t, err)
 	_, err = db.Exec(`UPDATE accounts SET credentials = '{"model_mapping":{"alias":"target","invalid":{"token":"NESTED_SECRET"}},"access_token":"TOKEN_SECRET","refresh_token":"REFRESH_SECRET","api_key":"KEY_SECRET","base_url":"URL_SECRET"}' WHERE id=1`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE accounts SET status='error', error_message='Unauthorized (401): rejected' WHERE id=1;
+		UPDATE accounts SET temp_unschedulable_until=NOW()+INTERVAL '10 minutes', temp_unschedulable_reason='OAuth 401: retry' WHERE id=4`)
 	require.NoError(t, err)
 	repo := newAccountRepositoryWithSQL(client, db, nil)
 	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{
@@ -120,8 +123,10 @@ func TestScopedAdminAccountListPostgresRulesAndPagination(t *testing.T) {
 		require.Len(t, rows, 1)
 		require.Equal(t, wantID, rows[0].ID)
 		if wantID == 1 {
+			require.Equal(t, "Unauthorized (401): rejected", rows[0].ErrorMessage)
 			require.Equal(t, map[string]any{"model_mapping": map[string]string{"alias": "target"}}, rows[0].Credentials)
 		} else {
+			require.Equal(t, "OAuth 401: retry", rows[0].TempUnschedulableReason)
 			require.Empty(t, rows[0].Credentials)
 		}
 	}

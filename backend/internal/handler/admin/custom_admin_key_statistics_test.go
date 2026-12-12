@@ -32,6 +32,59 @@ func statisticsContext(c *gin.Context, permission string) {
 	c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{Policy: statisticsPolicy(permission)}))
 }
 
+type poolHistoryStub struct {
+	service.AdminService
+	calls int
+}
+
+func (s *poolHistoryStub) ScopedPoolHistory(context.Context) (*service.PoolHistory, error) {
+	s.calls++
+	return &service.PoolHistory{Platforms: []service.PoolHistoryPlatform{}}, nil
+}
+
+func TestScopedPoolHistoryRequiresBothPermissionsAndRestrictedKey(t *testing.T) {
+	policy := statisticsPolicy("accounts.read")
+	policy.Rules[0].Permissions = []string{"accounts.read", "accounts.stats.read"}
+	full := policy
+	full.FullAccess = true
+	const path = "/api/v1/admin/accounts/pool-history"
+	for _, tc := range []struct {
+		name   string
+		policy *adminaccess.Policy
+		status int
+	}{
+		{"session", nil, 403},
+		{"full", &full, 403},
+		{"global", &adminaccess.Policy{GlobalPermissions: []string{"usage.read", "dashboard.read"}}, 403},
+		{"read", &adminaccess.Policy{Rules: statisticsPolicy("accounts.read").Rules}, 403},
+		{"stats", &adminaccess.Policy{Rules: statisticsPolicy("accounts.stats.read").Rules}, 403},
+		{"both", &policy, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &poolHistoryStub{}
+			h := &AccountHandler{adminService: svc}
+			router := gin.New()
+			if tc.policy != nil {
+				router.Use(func(c *gin.Context) {
+					c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{Policy: *tc.policy}))
+				})
+			}
+			router.Use(h.ScopedAdminKeyAccounts)
+			router.GET(path, h.GetPoolHistory)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+			require.Equal(t, tc.status, w.Code)
+			if tc.status == 200 {
+				require.Equal(t, 1, svc.calls)
+				require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+				require.Contains(t, w.Body.String(), `"platforms":[]`)
+			} else {
+				require.Zero(t, svc.calls)
+			}
+		})
+	}
+}
+
 func TestScopedAdminStatisticsRejectBeforeCacheOrService(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := &scopedStatisticsAccounts{accounts: map[int64]*service.Account{1: {ID: 1, Platform: "openai", Type: "oauth", GroupIDs: []int64{1}}, 2: {ID: 2, Platform: "openai", Type: "oauth", GroupIDs: []int64{2}}}}

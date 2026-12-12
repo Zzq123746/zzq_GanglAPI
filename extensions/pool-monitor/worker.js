@@ -1,4 +1,5 @@
-import { permissionFor, readPool, siteOrigin } from './pool.mjs'
+import { permissionFor, readPool, siteOrigin, trackHealth } from './pool.mjs'
+import { readHistory } from './history.mjs'
 
 const session = chrome.storage.session
 const alarm = 'pool-refresh'
@@ -17,8 +18,8 @@ async function disconnect() {
   if (config) await chrome.permissions.remove(permissionFor(config.origin))
 }
 
-async function sync(input) {
-  const { config } = await session.get('config')
+async function sync(input, force) {
+  const { config, snapshot: previous, history: cached } = await session.get(['config', 'snapshot', 'history'])
   if (input && config) throw new Error('请先断开当前站点')
   const active = config || input
   if (!active) return disconnect()
@@ -26,14 +27,16 @@ async function sync(input) {
   try {
     if (!await chrome.permissions.contains(permission)) throw new Error('站点未授权，请重新连接')
     const snapshot = await readPool(active)
-    await session.set({ config: active, snapshot, error: '' })
+    trackHealth(snapshot, previous)
+    const history = await readHistory(active, snapshot, force ? null : cached)
+    await session.set({ config: active, snapshot, history, error: '' })
     if (input) chrome.alarms.create(alarm, { periodInMinutes: 5 })
     const count = snapshot.rows.filter(row => ['error', 'limited'].includes(row.kind)).length
     await badge(count > 999 ? '999+' : count ? String(count) : '', '#c0354e')
   } catch (err) {
     const error = err.constructor === Error ? err.message : '无法同步，请检查站点地址和网络'
     if (config) {
-      await session.set({ error })
+      await session.set({ error, history: null })
       await badge('!', '#a5650b')
     } else {
       await chrome.permissions.remove(permission)
@@ -43,8 +46,8 @@ async function sync(input) {
 }
 
 // Coalesce manual and scheduled reads; never let an old result undo a disconnect.
-function refresh(input) {
-  pending ??= sync(input).finally(() => { pending = null })
+function refresh(input, force = false) {
+  pending ??= sync(input, force).finally(() => { pending = null })
   return pending
 }
 
@@ -58,7 +61,7 @@ async function handle(message) {
     if (pending) throw new Error('正在同步，请稍后重试')
     await refresh({ origin: siteOrigin(message.origin), key: message.key })
   } else if (message.action === 'refresh') {
-    await refresh()
+    await refresh(null, true)
   } else if (message.action === 'disconnect') {
     const previous = pending
     pending = Promise.resolve(previous).catch(() => {}).then(disconnect).finally(() => { pending = null })

@@ -1,4 +1,5 @@
 import { permissionFor, siteOrigin } from './pool.mjs'
+import { renderAnalytics } from './analytics.mjs'
 
 const $ = selector => document.querySelector(selector)
 const filters = { all: '全部', ok: '正常', limited: '受限', error: '异常', off: '停用' }
@@ -25,7 +26,14 @@ function renderList() {
     name.title = row.name
     info.append(name, element('small', row.platform + ' · #' + row.id))
     const status = element('span', row.label)
-    if (row.until) {
+    if (row.kind === 'error') {
+      status.append(element('small', row.since ?
+        '首次记录 ' + new Date(row.since).toLocaleString('zh-CN', {
+          month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        }) : '待复核'))
+    } else if (row.recovered) {
+      status.append(element('small', '状态已恢复'))
+    } else if (row.until) {
       const time = new Date(row.until)
       status.append(element('small', '预计 ' + time.toLocaleString('zh-CN', {
         month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
@@ -64,7 +72,9 @@ function renderCounts() {
 }
 
 async function render() {
-  const { config, snapshot, error } = await chrome.storage.session.get()
+  const state = await chrome.storage.session.get()
+  const { config, snapshot, error } = state
+  renderAnalytics(state)
   $('form').hidden = !!config
   $('main').hidden = $('nav').hidden = !config
   $('#host').textContent = config ? new URL(config.origin).host : 'GanglAPI'
@@ -78,7 +88,6 @@ async function render() {
   }
   $('#key').value = ''
   rows = snapshot.rows
-  $('#updated').textContent = '更新于 ' + new Date(snapshot.updated).toLocaleString('zh-CN')
   renderCounts()
   renderList()
 }

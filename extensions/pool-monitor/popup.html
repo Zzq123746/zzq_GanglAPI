@@ -20,10 +20,16 @@
   <form hidden autocomplete="off">
     <label>GanglAPI 站点<input type="url" id="site" required placeholder="https://api.example.com" spellcheck="false"></label>
     <label>受限管理员密钥<input type="password" id="key" required autocomplete="off" placeholder="adm_sc_…"></label>
-    <small><svg><use href="lucide.svg#shield"/></svg>仅需 accounts.read 权限 · 本次浏览器会话有效</small>
+    <small><svg><use href="lucide.svg#shield"/></svg>账号查看 · 用量统计（可选） · 仅本次会话</small>
     <button id="connect">连接号池</button>
   </form>
   <main hidden>
+    <div id="tabs" role="group" aria-label="监测视图">
+      <button data-view="health" aria-pressed="true">账号状态</button>
+      <button data-view="forecast" aria-pressed="false">容量预测</button>
+      <button data-view="reports" aria-pressed="false">用量报告</button>
+    </div>
+    <section id="health">
     <div id="bar" aria-hidden="true"></div>
     <div id="filters" role="group" aria-label="状态筛选"></div>
     <div class="search">
@@ -31,7 +37,36 @@
       <input type="search" aria-label="搜索账号" placeholder="搜索账号、ID 或平台">
     </div>
     <ul></ul>
-    <footer><span id="updated"></span><span>每 5 分钟刷新</span></footer>
+    </section>
+    <section id="analytics" hidden>
+      <p id="notice"></p>
+      <div id="tools">
+        <select id="platform" aria-label="统计平台"></select>
+        <small id="coverage"></small>
+      </div>
+      <div id="forecast" hidden>
+        <div id="outlook"></div>
+        <div id="limits">
+          <label>单号每小时请求容量<input id="requests" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
+          <label>单号每小时 Token 容量<input id="tokens" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
+        </div>
+        <div id="decision" aria-live="polite"></div>
+      </div>
+      <div id="reports" hidden>
+        <div class="toolbar">
+          <select id="cycle" aria-label="报表周期">
+            <option value="daily">日报</option>
+            <option value="weekly">周报</option>
+            <option value="monthly">月报</option>
+          </select>
+          <select id="period" aria-label="日期范围"></select>
+          <button id="download" title="导出 CSV" aria-label="导出 CSV"><svg><use href="lucide.svg#download"/></svg></button>
+        </div>
+        <div id="summary"></div>
+        <div id="detail"></div>
+      </div>
+    </section>
+    <footer><span id="updated"></span><span id="interval"></span></footer>
   </main>
 </body>
 </html>

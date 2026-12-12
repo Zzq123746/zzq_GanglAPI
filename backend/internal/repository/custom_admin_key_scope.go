@@ -60,23 +60,28 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 	}
 	// SQL 只投影模型映射子字段，不加载 Token、API Key、接入地址或其他凭证。
 	var rows []struct {
-		ID                     int64
-		Name                   string
-		Notes                  *string
-		Platform               string
-		Type                   string
-		Status                 string
-		Schedulable            bool
-		Concurrency            int
-		Priority               int
-		ExpiresAt              *time.Time      `json:"expires_at"`
-		RateLimitResetAt       *time.Time      `json:"rate_limit_reset_at"`
-		OverloadUntil          *time.Time      `json:"overload_until"`
-		TempUnschedulableUntil *time.Time      `json:"temp_unschedulable_until"`
-		ModelMapping           json.RawMessage `json:"model_mapping"`
+		ID                      int64
+		Name                    string
+		Notes                   *string
+		Platform                string
+		Type                    string
+		Status                  string
+		ErrorMessage            *string `json:"error_message"`
+		Schedulable             bool
+		Concurrency             int
+		Priority                int
+		ExpiresAt               *time.Time      `json:"expires_at"`
+		RateLimitResetAt        *time.Time      `json:"rate_limit_reset_at"`
+		OverloadUntil           *time.Time      `json:"overload_until"`
+		TempUnschedulableUntil  *time.Time      `json:"temp_unschedulable_until"`
+		TempUnschedulableReason *string         `json:"temp_unschedulable_reason"`
+		ModelMapping            json.RawMessage `json:"model_mapping"`
 	}
 	err = q.Offset(p.Offset()).Limit(p.Limit()).Order(dbaccount.ByID()).
-		Select(dbaccount.FieldID, dbaccount.FieldName, dbaccount.FieldNotes, dbaccount.FieldPlatform, dbaccount.FieldType, dbaccount.FieldStatus, dbaccount.FieldSchedulable, dbaccount.FieldConcurrency, dbaccount.FieldPriority, dbaccount.FieldExpiresAt, dbaccount.FieldRateLimitResetAt, dbaccount.FieldOverloadUntil, dbaccount.FieldTempUnschedulableUntil).
+		Select(dbaccount.FieldID, dbaccount.FieldName, dbaccount.FieldNotes, dbaccount.FieldPlatform, dbaccount.FieldType,
+			dbaccount.FieldStatus, dbaccount.FieldErrorMessage, dbaccount.FieldSchedulable, dbaccount.FieldConcurrency,
+			dbaccount.FieldPriority, dbaccount.FieldExpiresAt, dbaccount.FieldRateLimitResetAt, dbaccount.FieldOverloadUntil,
+			dbaccount.FieldTempUnschedulableUntil, dbaccount.FieldTempUnschedulableReason).
 		Aggregate(func(s *entsql.Selector) string {
 			return s.C(dbaccount.FieldCredentials) + "->'model_mapping' AS model_mapping"
 		}).Scan(ctx, &rows)
@@ -103,6 +108,12 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 			credentials = map[string]any{"model_mapping": mapping}
 		}
 		a := service.Account{ID: row.ID, Name: row.Name, Notes: row.Notes, Platform: row.Platform, Type: row.Type, Status: row.Status, Schedulable: row.Schedulable, Concurrency: row.Concurrency, Priority: row.Priority, GroupIDs: groups, Credentials: credentials, ExpiresAt: row.ExpiresAt, RateLimitResetAt: row.RateLimitResetAt, OverloadUntil: row.OverloadUntil, TempUnschedulableUntil: row.TempUnschedulableUntil}
+		if row.ErrorMessage != nil {
+			a.ErrorMessage = *row.ErrorMessage
+		}
+		if row.TempUnschedulableReason != nil {
+			a.TempUnschedulableReason = *row.TempUnschedulableReason
+		}
 		accounts = append(accounts, a)
 	}
 	// 身份字段只为本页逐行鉴权通过的账户批量投影，不加载完整凭证或 extra。
