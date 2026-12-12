@@ -22,6 +22,10 @@ button:hover { background: #eff5f4; }
 :focus-visible { outline: 2px solid #197e71; outline-offset: 1px; }
 nav button { width: 34px; height: 34px; display: grid; place-items: center; color: #53696d; }
 #disconnect:hover { color: #b63247; }
+#notify[aria-pressed=true] { color: #107761; background: #eaf4f0; }
+#digest { margin-bottom: 10px; font-size: 13px; color: #107761; }
+#digest summary { cursor: pointer; }
+#digest small { white-space: normal; margin-top: 5px; }
 form { padding: 20px; display: grid; gap: 16px; }
 input { display: block; width: 100%; border: 1px solid #cad7d6; height: 38px; padding: 0 11px; }
 label { font-weight: 600; }

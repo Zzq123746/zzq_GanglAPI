@@ -12,6 +12,7 @@
     <img src="icon.png" width="34" height="34" alt="">
     <div><h1>号池监控</h1><small id="host">GanglAPI</small></div>
     <nav hidden>
+      <button id="notify" title="开启桌面提醒" aria-label="开启桌面提醒" aria-pressed="false"><svg><use href="lucide.svg#bell"/></svg></button>
       <button id="refresh" title="立即刷新" aria-label="立即刷新"><svg><use href="lucide.svg#refresh"/></svg></button>
       <button id="disconnect" title="断开连接并清除密钥" aria-label="断开连接并清除密钥"><svg><use href="lucide.svg#disconnect"/></svg></button>
     </nav>
@@ -53,6 +54,7 @@
         <div id="decision" aria-live="polite"></div>
       </div>
       <div id="reports" hidden>
+        <details id="digest"><summary>已结算周期汇总</summary><div></div></details>
         <div class="toolbar">
           <select id="cycle" aria-label="报表周期">
             <option value="daily">日报</option>

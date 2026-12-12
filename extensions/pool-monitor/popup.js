@@ -25,7 +25,7 @@ function renderList() {
     const name = element('strong', row.name || '未命名')
     name.title = row.name
     info.append(name, element('small', row.platform + ' · #' + row.id))
-    const status = element('span', row.label)
+    const status = element('span', row.confirmed ? row.label + ' · 持续' : row.label)
     if (row.kind === 'error') {
       status.append(element('small', row.since ?
         '首次记录 ' + new Date(row.since).toLocaleString('zh-CN', {
@@ -73,7 +73,15 @@ function renderCounts() {
 
 async function render() {
   const state = await chrome.storage.session.get()
+  state.limits = await chrome.storage.local.get()
   const { config, snapshot, error } = state
+  const confirmed = new Set(state.review?.incidents.filter(item => item.confirmed).map(item => item.id))
+  const labels = { daily: '日报', weekly: '周报', monthly: '月报' }
+  const items = state.review?.summary.items ?? []
+  $('#digest').hidden = !items.length
+  $('#digest div').replaceChildren(...items.map(item =>
+    element('small', labels[item.key] + ' · ' + item.end + ' 截止 · ' + item.requests.toLocaleString() +
+      ' 请求 · ' + item.tokens.toLocaleString() + ' Token')))
   renderAnalytics(state)
   $('form').hidden = !!config
   $('main').hidden = $('nav').hidden = !config
@@ -88,6 +96,7 @@ async function render() {
   }
   $('#key').value = ''
   rows = snapshot.rows
+  for (const row of rows) if (confirmed.has(row.id)) row.confirmed = true
   renderCounts()
   renderList()
 }
@@ -123,6 +132,23 @@ $('form').onsubmit = event => {
 }
 $('#refresh').onclick = () => submit('refresh')
 $('#disconnect').onclick = () => submit('disconnect')
+const notificationPermission = { permissions: ['notifications'] }
+async function syncBell() {
+  const enabled = await chrome.permissions.contains(notificationPermission)
+  const button = $('#notify')
+  button.setAttribute('aria-pressed', enabled)
+  button.title = enabled ? '关闭桌面提醒' : '开启桌面提醒'
+  button.setAttribute('aria-label', button.title)
+}
+$('#notify').onclick = async () => {
+  if ($('#notify').getAttribute('aria-pressed') === 'true') {
+    await chrome.permissions.remove(notificationPermission)
+  } else {
+    await chrome.permissions.request(notificationPermission)
+  }
+  await syncBell()
+}
+syncBell()
 search.oninput = renderList
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session') render()

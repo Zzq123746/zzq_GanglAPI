@@ -1,9 +1,18 @@
 import { permissionFor, readPool, siteOrigin, trackHealth } from './pool.mjs'
 import { readHistory } from './history.mjs'
+import { monitor, limitKey } from './automation.mjs'
 
 const session = chrome.storage.session
 const alarm = 'pool-refresh'
 let pending
+
+async function announce(messages) {
+  if (!messages.length || !await chrome.permissions.contains({ permissions: ['notifications'] })) return
+  await chrome.notifications.create('pool-update', {
+    type: 'basic', iconUrl: chrome.runtime.getURL('icon.png'),
+    title: 'GanglAPI 号池监控', message: messages.join('；')
+  })
+}
 
 async function badge(text, color = '#b63247') {
   await chrome.action.setBadgeBackgroundColor({ color })
@@ -15,11 +24,12 @@ async function disconnect() {
   await session.clear()
   await chrome.alarms.clear(alarm)
   await badge('')
+  if (chrome.notifications) await chrome.notifications.clear('pool-update').catch(() => {})
   if (config) await chrome.permissions.remove(permissionFor(config.origin))
 }
 
 async function sync(input, force) {
-  const { config, snapshot: previous, history: cached } = await session.get(['config', 'snapshot', 'history'])
+  const { config, snapshot: previous, history: cached, review, error: lastError } = await session.get()
   if (input && config) throw new Error('请先断开当前站点')
   const active = config || input
   if (!active) return disconnect()
@@ -29,14 +39,21 @@ async function sync(input, force) {
     const snapshot = await readPool(active)
     trackHealth(snapshot, previous)
     const history = await readHistory(active, snapshot, force ? null : cached)
-    await session.set({ config: active, snapshot, history, error: '' })
+    const origin = active.origin
+    const keys = history?.platforms?.map(p => limitKey(origin, p.platform)) ?? []
+    const limits = await chrome.storage.local.get(keys)
+    const next = monitor({ snapshot, history, origin, limits, previous: review })
+    if (history?.error && !cached?.error) next.messages.push('用量同步失败')
+    await session.set({ config: active, snapshot, history, review: next, error: '' })
     if (input) chrome.alarms.create(alarm, { periodInMinutes: 5 })
     const count = snapshot.rows.filter(row => ['error', 'limited'].includes(row.kind)).length
-    await badge(count > 999 ? '999+' : count ? String(count) : '', '#c0354e')
+    await badge(count > 999 ? '999+' : count ? String(count) : history?.error || next.risks.length ? '!' : '')
+    await announce(next.messages).catch(() => {})
   } catch (err) {
     const error = err.constructor === Error ? err.message : '无法同步，请检查站点地址和网络'
     if (config) {
-      await session.set({ error, history: null })
+      await session.set({ error, history: null, review: null })
+      if (!lastError) await announce(['账号同步失败']).catch(() => {})
       await badge('!', '#a5650b')
     } else {
       await chrome.permissions.remove(permission)

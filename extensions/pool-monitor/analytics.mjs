@@ -1,5 +1,6 @@
 import { forecast, capacity } from './forecast.mjs'
 import { buildReports, reportCSV, hourlyReport } from './reports.mjs'
+import { limitKey } from './automation.mjs'
 
 const $ = selector => document.querySelector(selector)
 const number = n => n.toLocaleString('zh-CN')
@@ -146,10 +147,10 @@ function showPlatform() {
   members = all.filter(row => row.stats)
   $('#coverage').textContent = '覆盖 ' + members.length + '/' + all.length + ' · ' + data.history.timezone
   reports = buildReports({ ...data.history, days: pool.days })
-  const scope = JSON.stringify([data.config.origin, pool.platform, 'hour'])
+  const scope = limitKey(data.config.origin, pool.platform)
   if (scope !== lastScope) {
     lastScope = scope
-    limits = JSON.parse(localStorage.getItem(scope) || '{}')
+    limits = data.limits[scope] ?? {}
     for (const key of ['requests', 'tokens']) $('#' + key).value = limits[key] ?? ''
   }
   if (view === 'reports') showCycle()
@@ -211,7 +212,8 @@ for (const key of ['requests', 'tokens']) {
     for (const id of ['requests', 'tokens']) {
       if ($('#' + id).value) limits[id] = $('#' + id).valueAsNumber
     }
-    localStorage.setItem(lastScope, JSON.stringify(limits))
+    chrome.storage.local.set({ [lastScope]: limits })
+    data.limits[lastScope] = limits
     showCapacity()
   }
 }
