@@ -1,0 +1,73 @@
+import { permissionFor, readPool, siteOrigin } from './pool.mjs'
+
+const session = chrome.storage.session
+const alarm = 'pool-refresh'
+let pending
+
+async function badge(text, color = '#b63247') {
+  await chrome.action.setBadgeBackgroundColor({ color })
+  await chrome.action.setBadgeText({ text })
+}
+
+async function disconnect() {
+  const { config } = await session.get('config')
+  await session.clear()
+  await chrome.alarms.clear(alarm)
+  await badge('')
+  if (config) await chrome.permissions.remove(permissionFor(config.origin))
+}
+
+async function sync(input) {
+  const { config } = await session.get('config')
+  if (input && config) throw new Error('请先断开当前站点')
+  const active = config || input
+  if (!active) return disconnect()
+  const permission = permissionFor(active.origin)
+  try {
+    if (!await chrome.permissions.contains(permission)) throw new Error('站点未授权，请重新连接')
+    const snapshot = await readPool(active)
+    await session.set({ config: active, snapshot, error: '' })
+    if (input) chrome.alarms.create(alarm, { periodInMinutes: 5 })
+    const count = snapshot.rows.filter(row => ['error', 'limited'].includes(row.kind)).length
+    await badge(count > 999 ? '999+' : count ? String(count) : '', '#c0354e')
+  } catch (err) {
+    const error = err.constructor === Error ? err.message : '无法同步，请检查站点地址和网络'
+    if (config) {
+      await session.set({ error })
+      await badge('!', '#a5650b')
+    } else {
+      await chrome.permissions.remove(permission)
+    }
+    throw new Error(error)
+  }
+}
+
+// Coalesce manual and scheduled reads; never let an old result undo a disconnect.
+function refresh(input) {
+  pending ??= sync(input).finally(() => { pending = null })
+  return pending
+}
+
+chrome.alarms.onAlarm.addListener(({ name }) => {
+  if (name === alarm) refresh().catch(() => {})
+})
+chrome.runtime.onStartup.addListener(() => chrome.alarms.clear(alarm))
+
+async function handle(message) {
+  if (message.action === 'connect') {
+    if (pending) throw new Error('正在同步，请稍后重试')
+    await refresh({ origin: siteOrigin(message.origin), key: message.key })
+  } else if (message.action === 'refresh') {
+    await refresh()
+  } else if (message.action === 'disconnect') {
+    const previous = pending
+    pending = Promise.resolve(previous).catch(() => {}).then(disconnect).finally(() => { pending = null })
+    await pending
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.url !== chrome.runtime.getURL('popup.html')) return
+  handle(message).then(() => reply({}), err => reply({ error: err.message }))
+  return true
+})

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GanglAPI 号池监控</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <img src="icon.png" width="34" height="34" alt="">
+    <div><h1>号池监控</h1><small id="host">GanglAPI</small></div>
+    <nav hidden>
+      <button id="refresh" title="立即刷新" aria-label="立即刷新"><svg><use href="lucide.svg#refresh"/></svg></button>
+      <button id="disconnect" title="断开连接并清除密钥" aria-label="断开连接并清除密钥"><svg><use href="lucide.svg#disconnect"/></svg></button>
+    </nav>
+  </header>
+  <p id="error" role="alert"></p>
+  <form hidden autocomplete="off">
+    <label>GanglAPI 站点<input type="url" id="site" required placeholder="https://api.example.com" spellcheck="false"></label>
+    <label>受限管理员密钥<input type="password" id="key" required autocomplete="off" placeholder="adm_sc_…"></label>
+    <small><svg><use href="lucide.svg#shield"/></svg>仅需 accounts.read 权限 · 本次浏览器会话有效</small>
+    <button id="connect">连接号池</button>
+  </form>
+  <main hidden>
+    <div id="bar" aria-hidden="true"></div>
+    <div id="filters" role="group" aria-label="状态筛选"></div>
+    <div class="search">
+      <svg><use href="lucide.svg#search"/></svg>
+      <input type="search" aria-label="搜索账号" placeholder="搜索账号、ID 或平台">
+    </div>
+    <ul></ul>
+    <footer><span id="updated"></span><span>每 5 分钟刷新</span></footer>
+  </main>
+</body>
+</html>

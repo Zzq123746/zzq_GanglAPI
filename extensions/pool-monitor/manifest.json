@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "GanglAPI 号池监控",
+  "version": "1.0.0",
+  "description": "只读查看 GanglAPI 账号状态、限流与预计恢复时间。",
+  "minimum_chrome_version": "102",
+  "icons": { "128": "icon.png" },
+  "action": { "default_popup": "popup.html" },
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "permissions": ["storage", "alarms"],
+  "optional_host_permissions": ["https://*/*"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; connect-src https:; object-src 'none'; base-uri 'none'"
+  }
+}

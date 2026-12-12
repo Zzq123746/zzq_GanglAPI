@@ -47,6 +47,7 @@ jobs:
           node-version: '24'
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: node --test extensions/pool.test.mjs
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
       - run: pnpm run build
@@ -123,7 +124,8 @@ jobs:
           PY
           tar -czf gangl-updater.tar.gz -C deploy/gangl-updater agent.py install.py README.md
           sha256sum gangl-updater.tar.gz > gangl-updater.sha256
-          gh release create "$RELEASE_TAG" gangl-update.json gangl-updater.tar.gz gangl-updater.sha256 --target "$GITHUB_SHA" --title "GanglAPI $RELEASE_VERSION" --generate-notes
+          git archive --format=zip --output=gangl-pool-monitor.zip HEAD:extensions/pool-monitor
+          gh release create "$RELEASE_TAG" gangl-update.json gangl-updater.tar.gz gangl-updater.sha256 gangl-pool-monitor.zip --target "$GITHUB_SHA" --title "GanglAPI $RELEASE_VERSION" --generate-notes
   merge-upstream:
     needs: verify
     if: github.event_name == 'workflow_dispatch' && inputs.verify_only == true && startsWith(github.ref, 'refs/heads/upstream/v')
