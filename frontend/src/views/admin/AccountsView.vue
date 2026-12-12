@@ -590,6 +590,7 @@ type AccountBulkEditTarget =
     }
   | {
       mode: 'filtered'
+      syncSourceId?: number
       filters: {
         platform?: string
         type?: string
@@ -2248,6 +2249,7 @@ const openBulkEditFiltered = async () => {
   const { selectedPlatforms, selectedTypes } = collectSelectionMetadata(preview.items)
   bulkEditTarget.value = {
     mode: 'filtered',
+    syncSourceId: preview.items[0]?.id,
     filters,
     previewCount: preview.total,
     selectedPlatforms,

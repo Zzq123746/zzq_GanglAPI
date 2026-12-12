@@ -74,6 +74,7 @@ func TestHomeModelPricingDoesNotRequireGroupOrSubscriptionMembership(t *testing.
 			require.Len(t, body.Data.Groups, 3, "every signed-in account can browse configured homepage prices")
 			for _, group := range body.Data.Groups {
 				require.Len(t, group.Models, 1)
+				require.Positive(t, group.Models[0].Created)
 				require.NotNil(t, group.Models[0].Pricing)
 				require.Equal(t, 1e-6, *group.Models[0].Pricing.InputPrice)
 				require.Equal(t, 5e-6, *group.Models[0].Pricing.OutputPrice)
@@ -93,6 +94,13 @@ func TestHomeModelPricingDoesNotRequireGroupOrSubscriptionMembership(t *testing.
 			require.Empty(t, monitorGroups)
 		})
 	}
+}
+
+func TestHomeModelCreated(t *testing.T) {
+	require.Greater(t, homeModelCreated("openai/GPT-6.2-sol"), homeModelCreated("gpt-6-astra"))
+	require.Positive(t, homeModelCreated("claude-opus-4-7"))
+	require.Positive(t, homeModelCreated("gemini-3.8-flash"))
+	require.Zero(t, homeModelCreated("custom"))
 }
 
 type homePricingRates struct {

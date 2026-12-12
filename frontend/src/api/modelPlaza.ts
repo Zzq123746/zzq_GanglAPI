@@ -89,7 +89,7 @@ export interface ModelPlazaResponse {
 }
 
 export type HomePricingModel = Pick<PlazaModel, 'name' | 'platform' | 'pricing' | 'long_context_basis' | 'time_pricing'>
-  & { official_pricing?: PlazaOfficialPricing | null }
+  & { official_pricing?: PlazaOfficialPricing | null; created?: number }
 export type HomePricingGroup = Pick<ModelPlazaGroup,
   'id' | 'name' | 'platform' | 'rate_multiplier' | 'user_rate_multiplier' |
   'image_rate_independent' | 'image_rate_multiplier' | 'video_rate_independent' |

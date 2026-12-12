@@ -14,6 +14,28 @@ const group = (models: HomePricingModel[], fields: Partial<HomePricingGroup> = {
 })
 
 describe('live homepage model cards', () => {
+  it('orders by catalog date, also including monitor-only models without overriding prices', () => {
+    const cards = buildHomeModelCards({ groups: [group([
+      { ...model('gpt-6.2-astra'), created: 100 },
+      { ...model('gpt-6-sol'), created: 200 },
+    ])] }, [group([
+      { ...model('gpt-6-sol'), pricing: null },
+      { ...model('gpt-6-luna'), created: 300, pricing: null },
+    ])])
+    expect(cards.map(card => card.id)).toEqual(['gpt-6-luna', 'gpt-6-sol', 'gpt-6.2-astra'])
+    expect(cards[1].hasSitePricing).toBe(true)
+  })
+
+  it('slots new unlisted versions ahead of older versions, keeping same-date order', () => {
+    const cards = buildHomeModelCards({ groups: [group([
+      { ...model('gpt-5.6-sol'), created: 100 },
+      { ...model('gpt-6.2-astra'), created: 200 },
+      { ...model('gpt-6.2-sol'), created: 200 },
+      model('gpt-6.3-astra'), model('gpt-6.10-sol'),
+    ])] })
+    expect(cards.map(card => card.id)).toEqual(['gpt-6.10-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-5.6-sol'])
+  })
+
   it('lists every offered model, including future IDs, without inserting metadata-only models', () => {
     const models = Array.from({ length: 45 }, (_, i) => model(`gpt-future-${i}`))
     const cards = buildHomeModelCards({ groups: [group(models)] })

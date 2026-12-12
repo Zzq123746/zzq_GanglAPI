@@ -424,7 +424,9 @@
               </div>
 
               <ModelWhitelistSelector
+                ref="whitelistSelector"
                 v-model="allowedModels"
+                :account-id="syncSourceId"
                 :model-mappings="modelMappings"
                 :platforms="targetSelectedPlatforms"
               />
@@ -1513,7 +1515,7 @@
         <button
           type="submit"
           form="bulk-edit-account-form"
-          :disabled="submitting"
+          :disabled="submitting || whitelistSelector?.isSyncingUpstream"
           class="btn btn-primary"
         >
           <svg
@@ -1614,6 +1616,7 @@ interface Props {
   selectedTypes: AccountType[]
   target?: {
     mode: 'selected' | 'filtered'
+    syncSourceId?: number
     filters?: Record<string, unknown>
     previewCount?: number
     selectedPlatforms?: AccountPlatform[]
@@ -1644,6 +1647,11 @@ const allTargetsGrok = computed(
     targetSelectedPlatforms.value.every((p) => p === 'grok')
 )
 const isMixedPlatform = computed(() => targetSelectedPlatforms.value.length > 1)
+const whitelistSelector = ref<InstanceType<typeof ModelWhitelistSelector> | null>(null)
+const syncSourceId = computed(() => {
+  if (!props.show || isMixedPlatform.value) return undefined
+  return targetMode.value === 'filtered' ? props.target?.syncSourceId : props.accountIds[0]
+})
 
 const allOpenAIPassthroughCapable = computed(() => {
   return (
@@ -2319,6 +2327,7 @@ const preCheckMixedChannelRisk = async (built: Record<string, unknown>): Promise
 }
 
 const handleSubmit = async () => {
+  if (submitting.value || whitelistSelector.value?.isSyncingUpstream) return
   if (targetMode.value === 'selected' && props.accountIds.length === 0) {
     appStore.showError(t('admin.accounts.bulkEdit.noSelection'))
     return

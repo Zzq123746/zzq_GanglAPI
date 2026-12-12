@@ -4,6 +4,7 @@ import { nextTick } from 'vue'
 import BulkEditAccountModal from '../BulkEditAccountModal.vue'
 import ModelWhitelistSelector from '../ModelWhitelistSelector.vue'
 import { adminAPI } from '@/api/admin'
+import { accountsAPI } from '@/api/admin/accounts'
 
 const { showError, showSuccess, translate } = vi.hoisted(() => ({
   showError: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('@/api/admin', () => ({
 }))
 
 vi.mock('@/api/admin/accounts', () => ({
+  accountsAPI: { syncUpstreamModels: vi.fn() },
   getAntigravityDefaultModelMapping: vi.fn()
 }))
 
@@ -96,6 +98,36 @@ describe('BulkEditAccountModal', () => {
     vi.mocked(adminAPI.accounts.checkMixedChannelRisk).mockResolvedValue({
       has_risk: false
     } as any)
+  })
+
+  it('syncs into the editable whitelist and waits for explicit bulk submission', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['oauth'] })
+    await wrapper.get('#bulk-edit-model-restriction-enabled').setValue(true)
+    let finish!: (data: { models: string[] }) => void
+    vi.mocked(accountsAPI.syncUpstreamModels).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const selector = wrapper.getComponent(ModelWhitelistSelector)
+    selector.vm.$emit('update:modelValue', ['custom'])
+    await wrapper.get('[data-testid="sync-upstream-models"]').trigger('click')
+    expect(accountsAPI.syncUpstreamModels).toHaveBeenCalledWith(1)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).not.toHaveBeenCalled()
+    finish({ models: ['new', 'new'] })
+    await flushPromises()
+    expect(selector.props('modelValue')).toEqual(['custom', 'new'])
+    expect(adminAPI.accounts.bulkUpdate).not.toHaveBeenCalled()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: { model_mapping: { custom: 'custom', new: 'new' } }
+    })
+  })
+
+  it('uses the filtered preview source, not an unrelated checked account', async () => {
+    const wrapper = mountModal({ target: { mode: 'filtered', syncSourceId: 55, selectedPlatforms: ['openai'] } })
+    expect(wrapper.getComponent(ModelWhitelistSelector).props('accountId')).toBe(55)
+    await wrapper.setProps({ target: { mode: 'filtered', selectedPlatforms: ['openai', 'anthropic'] } })
+    expect(wrapper.find('[data-testid="sync-upstream-models"]').exists()).toBe(false)
   })
 
   it('批量修改倍率时提示自动同步账号需要先关闭同步', async () => {

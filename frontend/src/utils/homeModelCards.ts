@@ -28,6 +28,7 @@ function modelCard(model: HomePricingModel, group: HomePricingGroup, data: HomeM
   }) : null
   return {
     id: model.name,
+    created: model.created ?? 0,
     key: JSON.stringify([model.platform, model.name]),
     platform: model.platform,
     ...modelIdentity(model.name, model.platform),
@@ -42,10 +43,10 @@ function modelCard(model: HomePricingModel, group: HomePricingGroup, data: HomeM
 }
 
 /** Match plaza group order. Each platform/model uses one complete group quote. */
-export function buildHomeModelCards(data: HomeModelPricingResponse) {
+export function buildHomeModelCards(data: HomeModelPricingResponse, monitorGroups: HomePricingGroup[] = []) {
   const cards: ReturnType<typeof modelCard>[] = []
   const seen = new Set<string>()
-  for (const group of [...data.groups].sort(comparePlazaGroups)) {
+  for (const group of [...data.groups].sort(comparePlazaGroups).concat(monitorGroups)) {
     for (const model of group.models) {
       const key = JSON.stringify([model.platform, model.name])
       if (seen.has(key)) continue
@@ -53,5 +54,29 @@ export function buildHomeModelCards(data: HomeModelPricingResponse) {
       cards.push(modelCard(model, group, data))
     }
   }
-  return cards
+  return newestFirst(cards)
+}
+
+const versionOrder = new Intl.Collator('en', { numeric: true })
+
+function seriesVersion(id: string) {
+  const match = id.toLowerCase().match(/(?:^|\/)(gpt|gemini|claude-[a-z]+)-(\d+(?:[.-]\d+)?)(?:-|$)/)
+  return match && { series: match[1], version: match[2].replace('-', '.') }
+}
+
+// Keep dated models in release order. Insert unlisted versions before the next
+// older model of their series without assigning them a fictitious release date.
+function newestFirst(cards: ReturnType<typeof modelCard>[]) {
+  const ordered = cards.filter(card => card.created > 0).sort((a, b) => b.created - a.created)
+  for (const card of cards) {
+    if (card.created > 0) continue
+    const current = seriesVersion(card.id)
+    const index = current ? ordered.findIndex(other => {
+      const candidate = seriesVersion(other.id)
+      return candidate?.series === current.series && versionOrder.compare(current.version, candidate.version) > 0
+    }) : -1
+    if (index < 0) ordered.push(card)
+    else ordered.splice(index, 0, card)
+  }
+  return ordered
 }

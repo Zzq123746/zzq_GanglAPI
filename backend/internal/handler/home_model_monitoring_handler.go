@@ -16,6 +16,7 @@ type publicHomeMonitor struct {
 	OutputSpeed      *service.MonitorOutputSpeed       `json:"output_speed,omitempty"`
 	Provider         string                            `json:"provider"`
 	PrimaryModel     string                            `json:"primary_model"`
+	ModelCreated     int64                             `json:"model_created,omitempty"`
 	PrimaryStatus    string                            `json:"primary_status"`
 	PrimaryLatencyMs *int                              `json:"primary_latency_ms"`
 	Availability7d   float64                           `json:"availability_7d"`
@@ -70,5 +71,5 @@ func publicHomeMonitorFromView(view *service.UserMonitorView) publicHomeMonitor 
 		timeline = append(timeline, channelMonitorUserTimelinePoint{Status: point.Status, LatencyMs: point.LatencyMs, CheckedAt: point.CheckedAt.UTC().Format(time.RFC3339)})
 	}
 	return publicHomeMonitor{SpeedTestEnabled: view.SpeedTestEnabled, OutputSpeed: view.OutputSpeed, Provider: view.Provider, PrimaryModel: view.PrimaryModel, PrimaryStatus: view.PrimaryStatus,
-		PrimaryLatencyMs: view.PrimaryLatencyMs, Availability7d: view.Availability7d, Timeline: timeline}
+		ModelCreated: homeModelCreated(view.PrimaryModel), PrimaryLatencyMs: view.PrimaryLatencyMs, Availability7d: view.Availability7d, Timeline: timeline}
 }

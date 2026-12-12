@@ -2,7 +2,12 @@ package handler
 
 import (
 	"log/slog"
+	"strings"
+	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -10,12 +15,33 @@ import (
 
 // Home cards compare the account's plaza pricing with the catalog reference.
 type homePricingModel struct {
-	Name             string                     `json:"name"`
-	Platform         string                     `json:"platform"`
-	Pricing          *userSupportedModelPricing `json:"pricing"`
-	OfficialPricing  *modelPlazaOfficialPricing `json:"official_pricing"`
-	LongContextBasis string                     `json:"long_context_basis,omitempty"`
-	TimePricing      *modelPlazaTimePricing     `json:"time_pricing,omitempty"`
+	modelPlazaModel
+	Created int64 `json:"created,omitempty"`
+}
+
+// Use the model catalog, not the date a price or monitor was configured.
+var homeModelDates = func() map[string]int64 {
+	dates := make(map[string]int64)
+	add := func(id, created string) {
+		if date, err := time.Parse(time.RFC3339, created); err == nil {
+			dates[id] = date.Unix()
+		}
+	}
+	for _, m := range antigravity.DefaultModels() {
+		add(m.ID, m.CreatedAt)
+	}
+	for _, m := range claude.DefaultModels {
+		add(m.ID, m.CreatedAt)
+	}
+	for _, m := range openai.DefaultModels {
+		dates[m.ID] = m.Created
+	}
+	return dates
+}()
+
+func homeModelCreated(name string) int64 {
+	id := strings.ToLower(strings.TrimSpace(name))
+	return homeModelDates[id[strings.LastIndexByte(id, '/')+1:]]
 }
 
 type homePricingGroup struct {
@@ -79,7 +105,7 @@ func (h *ModelPlazaHandler) GetHomePricing(c *gin.Context) {
 	for _, group := range groups {
 		models := make([]homePricingModel, 0, len(group.Models))
 		for _, model := range group.Models {
-			models = append(models, homePricingModel(model))
+			models = append(models, homePricingModel{modelPlazaModel: model, Created: homeModelCreated(model.Name)})
 		}
 		result = append(result, homePricingGroup{
 			ID: group.ID, Name: group.Name, Platform: group.Platform,

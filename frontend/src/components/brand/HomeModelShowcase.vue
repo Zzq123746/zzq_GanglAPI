@@ -184,16 +184,14 @@ const { data: publicMonitoring, loading: publicMonitorLoading } = useLiveModelCa
   30_000,
 )
 const pricedCatalog = computed(() => {
-  const priced = buildHomeModelCards(homePricing.value ?? { groups: [] })
   // Public health remains visible when prices require login. These cards expose
   // only models the administrator explicitly published, with no price payload.
   const groups: HomePricingGroup[] = (props.enabled || props.loginRequired) ? (publicMonitoring.value?.items || []).map(item => ({
     id: 0, name: '', platform: item.provider, rate_multiplier: 1, peak_rate_enabled: false,
     image_rate_independent: false, image_rate_multiplier: 1, video_rate_independent: false, video_rate_multiplier: 1,
-    models: [{ name: item.primary_model, platform: item.provider, pricing: null }],
+    models: [{ name: item.primary_model, platform: item.provider, pricing: null, created: item.model_created }],
   })) : []
-  const keys = new Set(priced.map(card => card.key))
-  return [...priced, ...buildHomeModelCards({ groups }).filter(card => !keys.has(card.key))]
+  return buildHomeModelCards(homePricing.value ?? { groups: [] }, groups)
 })
 const catalogIds = computed(() => [...new Set(pricedCatalog.value.map(card => card.id))].sort())
 const families = computed<HomeCardFamily[]>(() => pricedCatalog.value.some(card => card.family === 'other')

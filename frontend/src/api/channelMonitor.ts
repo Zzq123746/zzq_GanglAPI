@@ -29,6 +29,7 @@ export interface MonitorOutputSpeed {
 }
 
 export interface UserMonitorView {
+  model_created?: number
   speed_test_enabled?: boolean
   output_speed?: MonitorOutputSpeed | null
   id: number
@@ -86,7 +87,7 @@ export async function list(options?: { signal?: AbortSignal }): Promise<UserMoni
   return data
 }
 
-type PublicHomeMonitor = Pick<UserMonitorView, 'output_speed' | 'speed_test_enabled' | 'provider' | 'primary_model' | 'primary_status' | 'primary_latency_ms' | 'availability_7d' | 'timeline'>
+type PublicHomeMonitor = Pick<UserMonitorView, 'output_speed' | 'speed_test_enabled' | 'provider' | 'primary_model' | 'model_created' | 'primary_status' | 'primary_latency_ms' | 'availability_7d' | 'timeline'>
 
 export async function listPublicHomepage(options?: { signal?: AbortSignal }): Promise<UserMonitorListResponse> {
   const { data } = await apiClient.get<{ items: PublicHomeMonitor[] }>('/home/model-monitoring', { signal: options?.signal })
