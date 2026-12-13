@@ -19,12 +19,28 @@ test('incident notifications require separated reads, deduplicate and recover', 
   assert.match(tick(10, next, 'ok').messages[0], /恢复/)
 })
 
+test('traffic changes alert once per direction even without capacity settings', () => {
+  const platform = { platform: 'a', anomaly: 'spike', days: [] }
+  const history = { start: '2026-05-01', today: '2026-06-09', platforms: [platform] }
+  const input = { snapshot: { rows: [], updated: 1 }, history, limits: {} }
+  const first = monitor(input)
+  assert.deepEqual(first.messages, ['上小时请求量突增'])
+  assert.deepEqual(monitor({ ...input, previous: first }).messages, [])
+  platform.anomaly = 'drop'
+  assert.deepEqual(monitor({ ...input, previous: first }).messages, ['上小时请求量骤降'])
+  platform.anomaly = ''
+  assert.deepEqual(monitor({ ...input, previous: first }).signals, [])
+})
+
 test('capacity risks are scoped by site and platform and notified on transition only', () => {
   const current_hour = Date.UTC(2026, 5, 9) / 1000
-  const hours = Array.from({ length: 1000 }, (_, i) =>
-    ({ at: current_hour - (1000 - i) * 3600, requests: 200, tokens: 3000 }))
+  const values = Array(24).fill(200)
+  const metric = { p50: values, p80: values, p90: values, p95: values, tested: 240,
+    weights: { daily: 1 }, wape: 0.2, baseline_wape: 0.3, coverage90: 0.9 }
+  const forecast = { stage: 'weekly', confidence: 'medium', sample_hours: 300, active_hours: 280,
+    requests: metric, tokens: metric }
   const history = { start: '2026-05-01', today: '2026-06-09', timezone: 'UTC', current_hour,
-    platforms: [{ platform: 'a', hours, days: [] }] }
+    platforms: [{ platform: 'a', forecast, days: [] }] }
   const origin = 'https://example.com'
   const snapshot = { updated: current_hour * 1000, rows: [{ id: 1, kind: 'ok', stats: true, platform: 'a' }] }
   const limits = { [limitKey(origin, 'a')]: { requests: 80 } }
@@ -34,4 +50,7 @@ test('capacity risks are scoped by site and platform and notified on transition 
   assert.equal(first.messages.length, 1)
   assert.deepEqual(monitor({ ...input, previous: first }).messages, [])
   assert.deepEqual(monitor({ ...input, origin: 'https://other.example.com' }).risks, [])
+  forecast.confidence = 'low'
+  assert.deepEqual(monitor(input).messages, [])
+  assert.deepEqual(monitor(input).risks, [])
 })

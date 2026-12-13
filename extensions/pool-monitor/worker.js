@@ -47,7 +47,8 @@ async function sync(input, force) {
     await session.set({ config: active, snapshot, history, review: next, error: '' })
     if (input) chrome.alarms.create(alarm, { periodInMinutes: 5 })
     const count = snapshot.rows.filter(row => ['error', 'limited'].includes(row.kind)).length
-    await badge(count > 999 ? '999+' : count ? String(count) : history?.error || next.risks.length ? '!' : '')
+    const warning = history?.error || next.risks.length || next.signals.length
+    await badge(count > 999 ? '999+' : count ? String(count) : warning ? '!' : '')
     await announce(next.messages).catch(() => {})
   } catch (err) {
     const error = err.constructor === Error ? err.message : '无法同步，请检查站点地址和网络'

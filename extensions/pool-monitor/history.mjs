@@ -1,5 +1,6 @@
 import { readData } from './pool.mjs'
 import { buildReports } from './reports.mjs'
+import { checkedForecast } from './forecast.mjs'
 
 function sameScope(rows, platforms) {
   const scope = new Map()
@@ -29,7 +30,7 @@ export async function readHistory(config, snapshot, previous, request = fetch) {
     if (typeof timezone !== 'string' || !Number.isSafeInteger(current_hour) ||
         Math.abs(current_hour - Date.parse(today) / 1000) > 38 * 3600) throw new Error()
     new Intl.DateTimeFormat('en', { timeZone: timezone }).format(current_hour * 1000)
-    const platforms = data.platforms.map(({ platform, accounts, account_ids, days, hours }) => {
+    const platforms = data.platforms.map(({ platform, accounts, account_ids, days, hours, forecast, anomaly, health, reports }) => {
       const { daily } = buildReports({ start, today, days })
       let prev = current_hour - 91 * 86400
       const checked = hours.map(({ at, requests, tokens }) => {
@@ -42,7 +43,15 @@ export async function readHistory(config, snapshot, previous, request = fetch) {
         if (checked.reduce((sum, row) => sum + row[metric], 0) !==
             daily.reduce((sum, row) => sum + row[metric], 0)) throw new Error()
       }
-      return { platform, accounts, account_ids, days: daily.map(period => period.days[0]), hours: checked }
+      const available = Number.isSafeInteger(health?.available) && health.available >= 0 && health.available <= accounts
+        ? health.available : null
+      const closed = Array.isArray(reports) ? reports.filter(r => r &&
+        ['daily', 'weekly', 'monthly'].includes(r.kind) && r.peak_requests > 0 &&
+        Number.isSafeInteger(r.peak_requests) && checked.some(h => h.at === r.peak_at && h.requests === r.peak_requests)
+      ).map(({ kind, start, end, peak_requests, peak_at }) => ({ kind, start, end, peak_requests, peak_at })) : []
+      return { platform, accounts, account_ids, days: daily.map(period => period.days[0]), available, closed,
+        anomaly: ['spike', 'drop'].includes(anomaly) ? anomaly : '',
+        hours: checked, forecast: checkedForecast(forecast) }
     })
     return { start, today, timezone, current_hour, platforms, updated: snapshot.updated }
   } catch {
