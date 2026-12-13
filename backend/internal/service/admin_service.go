@@ -700,6 +700,7 @@ var ErrRPMStatusUnavailable = infraerrors.New(http.StatusNotImplemented, "RPM_ST
 
 // adminServiceImpl implements AdminService
 type adminServiceImpl struct {
+	poolMonitor          poolMonitor
 	cfg                  *config.Config
 	userRepo             UserRepository
 	groupRepo            GroupRepository

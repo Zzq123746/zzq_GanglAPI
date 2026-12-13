@@ -22,6 +22,14 @@ func poolHistoryHour(now time.Time) time.Time {
 }
 
 func (r *accountRepository) ScopedPoolHistory(ctx context.Context) (*service.PoolHistory, error) {
+	return r.readPoolWindow(ctx, 90)
+}
+
+func (r *accountRepository) ScopedPoolToday(ctx context.Context) (*service.PoolHistory, error) {
+	return r.readPoolWindow(ctx, 1)
+}
+
+func (r *accountRepository) readPoolWindow(ctx context.Context, dates int) (*service.PoolHistory, error) {
 	principal := adminaccess.RestrictedFromContext(ctx)
 	if principal == nil {
 		return nil, errors.New("需要受限密钥")
@@ -34,7 +42,7 @@ func (r *accountRepository) ScopedPoolHistory(ctx context.Context) (*service.Poo
 	now := timezone.Now()
 	today := timezone.StartOfDay(now)
 	currentHour := poolHistoryHour(now)
-	start := today.AddDate(0, 0, -89)
+	start := today.AddDate(0, 0, 1-dates)
 	history := &service.PoolHistory{
 		Start:       start.Format(time.DateOnly),
 		Today:       today.Format(time.DateOnly),

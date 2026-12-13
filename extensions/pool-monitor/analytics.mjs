@@ -48,7 +48,15 @@ function showPeriod() {
   const current = report()
   const note = current.end === data.history.today ? '进行中' : current.partial ? '部分周期' : '已结束'
   $('#summary').replaceChildren(metrics(current.requests, current.tokens),
-    node('small', note + ' · 请求峰值 ' + number(current.peakRequests) + ' · ' + (current.hourly ? current.peakDate.slice(11) : current.peakDate)))
+    node('small', note + (current.hourly ? ' · 小时请求峰值 ' : ' · 单日请求峰值 ') +
+      number(current.peakRequests) + ' · ' + (current.hourly ? current.peakDate.slice(11) : current.peakDate)))
+  const closed = pool.closed?.find(r => r.kind === cycle.value && r.start === current.start && r.end === current.end)
+  if (closed && !current.hourly) {
+    const at = new Date(closed.peak_at * 1000).toLocaleString('zh-CN', {
+      timeZone: data.history.timezone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    })
+    $('#summary').append(node('small', '小时请求峰值 ' + number(closed.peak_requests) + ' · ' + at))
+  }
   const table = node('table')
   const header = table.createTHead().insertRow()
   for (const label of [current.hourly ? '时段' : '日期', '请求', 'Token']) header.append(node('th', label))
@@ -71,52 +79,60 @@ function showCycle() {
   showPeriod()
 }
 
+let horizon = 24
+let quantile = 'p90'
+
 function showCapacity() {
-  const result = capacity(plan, members, limits)
+  const result = capacity(plan, members, limits, horizon)
   const decision = $('#decision')
   decision.replaceChildren(node('strong', result.status))
   if (!plan.ready) return
   const point = plan.slots[selectedHour]
-  $('#reading').textContent = point.label + ' · ' + number(plan.requests.next[selectedHour]) +
-    ' 请求 · ' + short(plan.tokens.next[selectedHour]) + ' Token'
+  $('#reading').textContent = point.label + ' · ' + short(plan.requests[quantile][selectedHour]) +
+    ' 请求 · ' + short(plan.tokens[quantile][selectedHour]) + ' Token'
   for (const [i, button] of [...$('.chart').children].entries()) {
     button.setAttribute('aria-pressed', i === selectedHour)
     button.classList.toggle('warn', Boolean(result.slots?.[i].risk))
   }
   if (!result.slots) return
   const slot = result.slots[selectedHour]
-  decision.append(node('small', '风险 ' + result.hoursAtRisk + ' 小时 · 全部恢复后仍不足 ' +
-    result.hoursShort + ' 小时 · 所选时段预计可用 ' + slot.available + ' 个'))
-  const detail = slot.gaps.map(g => (g.key === 'requests' ? '请求 ' : 'Token ') + number(g.risk))
-  decision.append(node('small', '所选时段含余量缺口 · ' + detail.join(' · ')))
+  decision.append(node('small', 'P90 风险 ' + result.hoursAtRisk + ' 小时 · 全部恢复后仍不足 ' +
+    result.hoursShort + ' 小时 · 预计可用 ' + slot.available + ' 个'))
+  const detail = slot.gaps.map(g => (g.key === 'requests' ? '请求 ' : 'Token ') + short(g.risk))
+  decision.append(node('small', '所选时段 P90 缺口 · ' + detail.join(' · ')))
 }
 
 function drawChart() {
   const series = plan[metric]
-  const peak = Math.max(...series.next)
-  selectedHour = series.next.indexOf(peak)
+  const values = series[quantile].slice(0, horizon)
+  const peak = Math.max(...values)
+  selectedHour = values.indexOf(peak)
   const totals = node('div')
   totals.className = 'metrics'
   for (const [key, name] of [['requests', '请求'], ['tokens', 'Token']]) {
+    const total = plan[key][quantile].slice(0, horizon).reduce((a, b) => a + b, 0)
     const switcher = node('button')
-    switcher.append(node('small', '未来 24 小时' + name), node('b', short(plan[key].total)))
-    switcher.title = name + ' · ' + number(plan[key].total)
+    switcher.append(node('small', name + ' · ' + horizon + 'h 合计'), node('b', short(total)))
+    switcher.title = '逐小时 ' + quantile.toUpperCase() + ' 之和 · ' + number(total)
     switcher.setAttribute('aria-pressed', key === metric)
     switcher.onclick = () => {
       metric = key
       drawChart()
+      $('.metrics button[aria-pressed=true]').focus({ preventScroll: true })
     }
     totals.append(switcher)
   }
   const chart = node('div')
   chart.className = 'chart'
-  series.next.forEach((value, i) => {
+  chart.style.gridTemplateColumns = 'repeat(' + horizon + ', minmax(0, 1fr))'
+  values.forEach((value, i) => {
     const column = node('button')
     const bar = node('i')
-    bar.style.height = Math.max(2, Math.round(value / (peak || 1) * 54)) + 'px'
+    bar.style.height = Math.max(2, Math.round(value / (peak || 1) * 51)) + 'px'
     column.title = plan.slots[i].label + ' · ' + number(value) + (metric === 'tokens' ? ' Token' : ' 请求')
     column.setAttribute('aria-label', column.title)
-    column.append(bar, node('small', i % 3 === 0 ? plan.slots[i].slot : ''))
+    const label = horizon < 24 || i % 3 === 0 ? plan.slots[i].slot : ''
+    column.append(bar, node('small', label))
     column.onclick = () => {
       selectedHour = i
       showCapacity()
@@ -126,18 +142,43 @@ function drawChart() {
   const reading = node('small')
   reading.id = 'reading'
   const percent = n => n == null ? '暂无' : (n * 100).toFixed(1) + '%'
-  const score = node('small', '回测 WAPE ' + percent(series.error) + ' · 同期基线 ' + percent(series.baseline))
-  score.title = '绝对误差之和 / 实际总量，越低越好'
+  const score = node('small', series.tested ? 'WAPE ' + percent(series.wape) + ' · 基线 ' +
+    percent(series.baseline_wape) + ' · P90 覆盖率 ' + percent(series.coverage90) : '尚无完整回测，分位数未校准')
+  score.title = '回测 ' + number(series.tested) + ' 小时 · WAPE 为绝对误差之和 / 实际总量，越低越好'
   $('#outlook').replaceChildren(totals, chart, reading, score)
   showCapacity()
 }
 
 function showForecast() {
-  plan = forecast(pool.hours, data.history.current_hour, data.history.timezone)
+  plan = forecast(pool.forecast, data.history.current_hour, data.history.timezone)
+  const stages = { empty: '待采样', idle: '近期空闲', live: '短时估计', daily: '日周期',
+    weekly: '周周期', ensemble: '组合模型' }
+  const levels = { low: '低', medium: '中', high: '高' }
+  $('#model').hidden = !plan.stage
+  $('#signal').textContent = pool.anomaly === 'spike' ? '上小时请求量突增' :
+    pool.anomaly === 'drop' ? '上小时请求量骤降，请核对用量日志' : ''
+  $('#selectors').hidden = $('#limits').hidden = !plan.ready
+  if (plan.stage) {
+    $('#model strong').textContent = stages[plan.stage] + ' · ' + levels[plan.confidence] + '置信度'
+    $('#model strong').className = plan.confidence === 'low' ? 'limited' : ''
+    $('#model small').textContent = '样本 ' + number(plan.sample_hours) + 'h · 活跃 ' + number(plan.active_hours) + 'h'
+  }
   if (plan.ready) drawChart()
   else {
-    $('#outlook').replaceChildren(node('p', '需至少 28 天历史且近 28 天有 14 个活跃日，最近一周需有请求。'))
+    $('#outlook').replaceChildren()
     showCapacity()
+  }
+}
+
+for (const group of $('#selectors').children) {
+  for (const button of group.children) {
+    button.setAttribute('aria-pressed', button.hasAttribute('aria-pressed'))
+    button.onclick = () => {
+      if (group.id === 'horizon') horizon = Number(button.dataset.value)
+      else quantile = button.dataset.value
+      for (const item of group.children) item.setAttribute('aria-pressed', item === button)
+      drawChart()
+    }
   }
 }
 
@@ -145,7 +186,9 @@ function showPlatform() {
   pool = data.history.platforms.find(item => item.platform === platform.value)
   const all = data.snapshot.rows.filter(row => row.platform === platform.value)
   members = all.filter(row => row.stats)
-  $('#coverage').textContent = '覆盖 ' + members.length + '/' + all.length + ' · ' + data.history.timezone
+  const available = pool.available == null ? '' : ' · 可用 ' + pool.available
+  $('#coverage').textContent = '覆盖 ' + members.length + '/' + all.length + available + ' · ' + data.history.timezone
+  $('#coverage').title = '统计范围' + available + ' · ' + data.history.timezone
   reports = buildReports({ ...data.history, days: pool.days })
   const scope = limitKey(data.config.origin, pool.platform)
   if (scope !== lastScope) {

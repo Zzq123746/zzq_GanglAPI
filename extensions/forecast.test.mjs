@@ -11,49 +11,80 @@ const rows = [{ id: 1, stats: true, platform: 'openai', kind: 'ok' }, { id: 2, k
 
 const now = Date.UTC(2026, 10, 15) / 1000
 
-function hours(n = 24 * 70) {
-  return Array.from({ length: n }, (_, i) => {
-    const at = now - (n - i) * 3600
-    return { at, requests: new Date(at * 1000).getUTCHours() === 8 ? 400 : 100, tokens: 320 }
+function model() {
+  const metric = n => ({
+    p50: Array(24).fill(n / 2), p80: Array(24).fill(n), p90: Array(24).fill(n),
+    p95: Array(24).fill(n + 10), wape: 0.15, baseline_wape: 0.3, coverage90: 0.89,
+    tested: 240, weights: { daily: 0.6, live: 0.4 }
   })
+  return { stage: 'ensemble', confidence: 'high', sample_hours: 900, active_hours: 800,
+    requests: metric(100), tokens: metric(320) }
 }
 
-test('hourly models exclude present hour and preserve daily peaks across local timezones', () => {
-  const history = hours()
-  const plan = forecast(history, now, 'Asia/Shanghai')
-  assert.equal(plan.requests.next.length, 24)
+test('forecast follows server stages and uses the next whole hour in the server zone', () => {
+  const server = model()
+  const plan = forecast(server, now, 'Asia/Shanghai')
+  assert.equal(plan.ready, true)
+  assert.equal(plan.slots[0].at, now + 3600)
   assert.equal(plan.slots[7].slot, '16')
-  assert.equal(plan.requests.next[7], 400)
-  assert.equal(plan.requests.total, 2700)
-  assert.equal(plan.requests.error, 0)
-  assert.deepEqual(forecast([...history, { at: now, requests: 99999, tokens: 1 }], now, 'Asia/Shanghai'), plan)
-  assert.equal(forecast(hours(600), now, 'UTC').ready, false)
-  assert.equal(forecast([], now, 'UTC').ready, false)
+  assert.deepEqual(plan.requests, server.requests)
+  assert.equal(plan.slots.length, 24)
+  for (const stage of ['live', 'daily', 'weekly']) {
+    const raw = { ...model(), stage, confidence: 'low' }
+    Object.assign(raw.requests, { tested: 0, coverage90: null, wape: null, baseline_wape: null })
+    assert.equal(forecast(raw, now, 'UTC').ready, true)
+  }
+  for (const stage of ['empty', 'idle']) {
+    const raw = { stage, confidence: 'low', active_hours: 0, sample_hours: 0 }
+    assert.equal(forecast(raw, now, 'UTC').ready, false)
+  }
+  assert.match(forecast(null, now, 'UTC').status, /需更新/)
 })
 
-test('adapts to sustained growth and reports a genuine held-out comparison', () => {
-  const history = hours()
-  history.forEach((row, i) => { row.requests += Math.floor(i / 24) * 3 })
-  const plan = forecast(history, now, 'UTC')
-  assert.ok(plan.requests.error < plan.requests.baseline)
-  assert.equal(plan.tokens.error, 0)
-  history.at(-1).requests = 100000
-  const burst = forecast(history, now, 'UTC')
-  assert.equal(burst.unusual, true)
-  assert.ok(burst.requests.total < 20000)
+test('malformed or crossing quantiles cannot drive capacity decisions', () => {
+  for (const mutate of [
+    raw => { raw.active_hours = 1000 },
+    raw => { raw.confidence = 'maybe' },
+    raw => { raw.tokens.p80.pop() },
+    raw => { raw.requests.p90[2] = 90 },
+    raw => { raw.tokens.p95[1] = Number.MAX_SAFE_INTEGER },
+    raw => { raw.requests.p50[0] = -1 },
+    raw => { raw.requests.wape = '0.3' },
+    raw => { raw.tokens.weights.daily = 2 },
+    raw => { raw.requests.coverage90 = 1.1 }
+  ]) {
+    const raw = model()
+    mutate(raw)
+    assert.equal(forecast(raw, now, 'UTC').ready, false)
+  }
 })
 
-test('capacity changes at expiry and recovery and can distinguish short peaks', () => {
-  const plan = forecast(hours(), now, 'UTC')
+test('P90 capacity reflects expiry, recovery, and the selected horizon', () => {
+  const raw = model()
+  raw.requests.p90[7] = raw.requests.p95[7] = 400
+  const plan = forecast(raw, now, 'UTC')
   const restricted = { ...rows[1], until: (now + 3 * 3600) * 1000 }
   const gap = capacity(plan, [rows[0], restricted], { requests: 80 })
   assert.equal(gap.hoursShort, 1)
   assert.equal(gap.slots[0].available, 1)
+  assert.equal(gap.slots[0].gaps[0].risk, 20)
   assert.equal(gap.slots[2].available, 2)
   assert.equal(gap.hoursAtRisk, 3)
+  assert.equal(capacity(plan, [rows[0], restricted], { requests: 80 }, 6).hoursShort, 0)
   assert.equal(capacity(plan, rows, { tokens: 100 }).hoursShort, 24)
   assert.equal(capacity(plan, [{ ...rows[0], expires: now * 1000 }], { requests: 1000 }).slots[0].available, 0)
   assert.equal(capacity(plan, rows, {}).slots, undefined)
+})
+
+test('old servers and invalid predictions preserve usage reports', async () => {
+  for (const forecast of [undefined, { stage: 'weekly' }, model()]) {
+    const response = structuredClone(data)
+    response.platforms[0].forecast = forecast
+    const history = await readHistory(config, { rows, updated: 1 }, null,
+      async () => Response.json({ code: 0, data: response }))
+    assert.equal(history.platforms[0].days.length, 31)
+    assert.deepEqual(history.platforms[0].forecast, !forecast ? null : forecast.requests ? forecast : { invalid: true })
+  }
 })
 
 test('hourly cache requires exact matching scope and discards incorrect or partial results', async () => {

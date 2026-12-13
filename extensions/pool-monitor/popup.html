@@ -46,6 +46,23 @@
         <small id="coverage"></small>
       </div>
       <div id="forecast" hidden>
+        <div id="model"><strong></strong><small></small></div>
+        <p id="signal" role="status"></p>
+        <div id="selectors">
+          <div id="horizon" role="group" aria-label="预测时长">
+            <button data-value="1">1h</button>
+            <button data-value="3">3h</button>
+            <button data-value="6">6h</button>
+            <button data-value="12">12h</button>
+            <button data-value="24" aria-pressed="true">24h</button>
+          </div>
+          <div id="quantile" role="group" aria-label="小时预测分位数">
+            <button data-value="p50">P50</button>
+            <button data-value="p80">P80</button>
+            <button data-value="p90" aria-pressed="true">P90</button>
+            <button data-value="p95">P95</button>
+          </div>
+        </div>
         <div id="outlook"></div>
         <div id="limits">
           <label>单号每小时请求容量<input id="requests" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
