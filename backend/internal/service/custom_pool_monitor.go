@@ -177,6 +177,14 @@ func (m *poolMonitor) refresh(ctx context.Context, store poolMonitorStore, id st
 	if err != nil {
 		return nil, err
 	}
+	previous := make(map[string][]PoolTokenAccount)
+	if cached != nil {
+		for _, p := range cached.Platforms {
+			if p.TokenReport != nil {
+				previous[p.Platform] = p.TokenReport.Inventory
+			}
+		}
+	}
 	members, err := store.ScopedPoolMembers(ctx)
 	if err != nil {
 		return nil, err
@@ -224,6 +232,8 @@ func (m *poolMonitor) refresh(ctx context.Context, store poolMonitorStore, id st
 		}
 		p.TokenReport = nil
 		if load, ok := loads[p.Platform]; ok {
+			load.Previous = previous[p.Platform]
+			load.Hours = p.Hours
 			p.TokenReport = assessPoolTokens(now, current, members[i], load, p.Forecast)
 		}
 	}

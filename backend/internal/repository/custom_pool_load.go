@@ -49,9 +49,11 @@ func (r *accountRepository) ScopedPoolLoad(ctx context.Context, now time.Time, m
 				return nil, err
 			}
 			var sample service.PoolTokenSample
-			if json.Unmarshal(raw, &sample) == nil && sample.Valid(now) {
-				samples[id] = sample
+			// Keep authorization distinct from the quality of each window.
+			if err := json.Unmarshal(raw, &sample); err != nil {
+				sample = service.PoolTokenSample{}
 			}
+			samples[id] = sample
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
@@ -61,15 +63,10 @@ func (r *accountRepository) ScopedPoolLoad(ctx context.Context, now time.Time, m
 	var ids []int64
 	var five, week, observed []time.Time
 	for _, m := range members {
-		result[m.Platform] = service.PoolLoad{Samples: map[int64]service.PoolTokenSample{}}
+		result[m.Platform] = service.PoolLoad{Samples: map[int64]service.PoolTokenSample{}, Usage: map[int64]service.PoolWindowUsage{}, Shared: map[int64]bool{}}
 		for _, id := range m.AccountIDs {
 			ids = append(ids, id)
-			start5, start7, until := now, now, now
-			if sample, ok := samples[id]; ok {
-				start5 = sample.FiveReset.Add(-5 * time.Hour)
-				start7 = sample.WeekReset.Add(-7 * 24 * time.Hour)
-				until = sample.Observed
-			}
+			start5, start7, until := samples[id].WindowStarts(now)
 			five = append(five, start5)
 			week = append(week, start7)
 			observed = append(observed, until)
@@ -79,7 +76,7 @@ func (r *accountRepository) ScopedPoolLoad(ctx context.Context, now time.Time, m
 		return result, nil
 	}
 	args := []any{pq.Array(ids), pq.Array(five), pq.Array(week), pq.Array(observed), now}
-	scope := pg.Select(dbaccount.FieldID, dbaccount.FieldPlatform).From(pg.Table(dbaccount.Table))
+	scope := pg.Select(dbaccount.FieldID, dbaccount.FieldPlatform, dbaccount.FieldParentAccountID).From(pg.Table(dbaccount.Table))
 	scope.SetTotal(len(args))
 	dbaccount.And(dbaccount.DeletedAtIsNil(), dbaccount.Or(read...), dbaccount.Or(stats...))(scope)
 	query, extraArgs := scope.Query()
@@ -90,17 +87,21 @@ func (r *accountRepository) ScopedPoolLoad(ctx context.Context, now time.Time, m
 		WITH authorized AS (`+query+`), windows AS (
 			SELECT * FROM unnest($1::bigint[],$2::timestamptz[],$3::timestamptz[],$4::timestamptz[]) AS w(id,five,week,observed)
 		)
-		SELECT a.id,a.platform,
+		SELECT a.id,a.platform,a.parent_account_id IS NOT NULL,w.id,
 			COALESCE(SUM(t) FILTER(WHERE ts >= $5::timestamptz - interval '10 minutes'),0),
 			COALESCE(SUM(t) FILTER(WHERE ts >= $5::timestamptz - interval '1 hour'),0),
 			COALESCE(SUM(t) FILTER(WHERE ts >= w.five AND ts <= w.observed),0),
 			COALESCE(SUM(t) FILTER(WHERE ts >= w.week AND ts <= w.observed),0),
-			COALESCE(SUM(t) FILTER(WHERE ts > w.observed),0)
-		FROM authorized a JOIN windows w ON a.id=w.id
+			COALESCE(SUM(t) FILTER(WHERE ts > w.observed AND ts >= w.five),0),
+			COALESCE(SUM(t) FILTER(WHERE ts > w.observed AND ts >= w.week),0)
+		FROM authorized a
+		JOIN windows own ON own.id=a.id
+		LEFT JOIN authorized parent ON parent.id=a.parent_account_id AND parent.platform=a.platform AND parent.parent_account_id IS NULL
+		JOIN windows w ON w.id=COALESCE(parent.id,own.id)
 		LEFT JOIN LATERAL (
 			SELECT created_at AS ts, input_tokens::bigint + output_tokens + cache_creation_tokens + cache_read_tokens AS t
 			FROM usage_logs WHERE account_id=a.id AND created_at >= LEAST(w.five,w.week,$5::timestamptz-interval '1 hour') AND created_at <= $5
-		) u ON true GROUP BY a.id,a.platform`, append(args, extraArgs...)...)
+		) u ON true GROUP BY a.id,a.platform,a.parent_account_id,w.id`, append(args, extraArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,8 +110,9 @@ func (r *accountRepository) ScopedPoolLoad(ctx context.Context, now time.Time, m
 	for rows.Next() {
 		var id, ten, h int64
 		var platform string
-		var fiveUsed, weekUsed, after int64
-		if err := rows.Scan(&id, &platform, &ten, &h, &fiveUsed, &weekUsed, &after); err != nil {
+		var fiveUsed, weekUsed, after, weekAfter, owner int64
+		var shared bool
+		if err := rows.Scan(&id, &platform, &shared, &owner, &ten, &h, &fiveUsed, &weekUsed, &after, &weekAfter); err != nil {
 			return nil, err
 		}
 		load, ok := result[platform]
@@ -119,9 +121,20 @@ func (r *accountRepository) ScopedPoolLoad(ctx context.Context, now time.Time, m
 		}
 		load.Ten += ten
 		load.Hour += h
-		if sample, ok := samples[id]; ok {
-			sample.FiveUsed, sample.WeekUsed, sample.After = fiveUsed, weekUsed, after
-			load.Samples[id] = sample
+		if shared {
+			load.Shared[id] = true
+		}
+		// A shadow does not add a second quota. Charge its traffic to the
+		// parent only when that parent is also in the current statistics scope.
+		u := load.Usage[owner]
+		u.Five += fiveUsed
+		u.Week += weekUsed
+		u.After += after
+		u.WeekAfter += weekAfter
+		load.Usage[owner] = u
+		if sample, ok := samples[owner]; ok {
+			sample.FiveUsed, sample.WeekUsed, sample.After = u.Five, u.Week, u.After
+			load.Samples[owner] = sample
 		}
 		result[platform] = load
 		seen++

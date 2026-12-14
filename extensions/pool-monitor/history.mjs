@@ -55,7 +55,7 @@ export async function readHistory(config, snapshot, previous, request = fetch) {
       ).map(({ kind, start, end, peak_requests, peak_at }) => ({ kind, start, end, peak_requests, peak_at })) : []
       return { platform, accounts, account_ids, days: daily.map(period => period.days[0]), available, closed,
         anomaly: ['spike', 'drop'].includes(anomaly) ? anomaly : '',
-        hours: checked, forecast: checkedForecast(forecast), tokenReport: checkedTokenReport(token_report, accounts, current_hour) }
+        hours: checked, forecast: checkedForecast(forecast), tokenReport: checkedTokenReport(token_report, accounts, current_hour, account_ids) }
     })
     return { start, today, timezone, current_hour, platforms, quotaIDs, updated: snapshot.updated }
   } catch {

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Per-account inputs are ephemeral. Only aggregates are written to the cache.
+// Raw observations stay local. Only per-key capacity estimates survive refresh.
 type PoolSupply struct{ ID, Ready, Expires int64 }
 type PoolTokenSample struct {
 	Observed                  time.Time `json:"codex_usage_updated_at"`
@@ -17,32 +17,33 @@ type PoolTokenSample struct {
 	FiveUsed, WeekUsed, After int64     `json:"-"`
 }
 
-func (s PoolTokenSample) Valid(now time.Time) bool {
-	return !s.Observed.After(now) && now.Sub(s.Observed) < 15*time.Minute &&
-		s.FivePercent >= 5 && s.FivePercent <= 100 && s.WeekPercent >= 5 && s.WeekPercent <= 100 &&
-		s.FiveReset.After(now) && s.WeekReset.After(now) && s.FiveReset.Sub(s.Observed) <= 5*time.Hour && s.WeekReset.Sub(s.Observed) <= 7*24*time.Hour
-}
+type PoolWindowUsage struct{ Five, Week, After, WeekAfter int64 }
 
 type PoolLoad struct {
+	Usage     map[int64]PoolWindowUsage
+	Shared    map[int64]bool
+	Previous  []PoolTokenAccount
+	Hours     []PoolHistoryHour
 	Ten, Hour int64
 	Samples   map[int64]PoolTokenSample
 }
 type PoolTokenReport struct {
-	At            int64           `json:"at"`
-	LastTen       int64           `json:"last_ten"`
-	LastHour      int64           `json:"last_hour"`
-	Eligible      int             `json:"eligible"`
-	Known         int             `json:"known"`
-	Waiting       int             `json:"waiting"`
-	Remaining     int64           `json:"remaining"`
-	WaitingTokens int64           `json:"waiting_tokens"`
-	Uncertain     int             `json:"uncertain"`
-	Recoveries    []int64         `json:"recoveries,omitempty"`
-	Delayed       []PoolTokenStep `json:"delayed,omitempty"`
-	NextRecovery  int64           `json:"next_recovery"`
-	NextReset     int64           `json:"next_reset"`
-	Typical       []PoolTokenStep `json:"typical,omitempty"`
-	High          []PoolTokenStep `json:"high,omitempty"`
+	Inventory     []PoolTokenAccount `json:"inventory,omitempty"`
+	At            int64              `json:"at"`
+	LastTen       int64              `json:"last_ten"`
+	LastHour      int64              `json:"last_hour"`
+	Eligible      int                `json:"eligible"`
+	Known         int                `json:"known"`
+	Waiting       int                `json:"waiting"`
+	Remaining     int64              `json:"remaining"`
+	WaitingTokens int64              `json:"waiting_tokens"`
+	Uncertain     int                `json:"uncertain"`
+	Recoveries    []int64            `json:"recoveries,omitempty"`
+	Delayed       []PoolTokenStep    `json:"delayed,omitempty"`
+	NextRecovery  int64              `json:"next_recovery"`
+	NextReset     int64              `json:"next_reset"`
+	Typical       []PoolTokenStep    `json:"typical,omitempty"`
+	High          []PoolTokenStep    `json:"high,omitempty"`
 }
 type PoolTokenStep struct {
 	At        int64 `json:"at"`
@@ -53,11 +54,6 @@ type PoolTokenStep struct {
 type tokenWindow struct {
 	reset, duration int64
 	full, left      float64
-}
-
-func newTokenWindow(used, after int64, percent float64, reset time.Time, duration int64) tokenWindow {
-	full := float64(used) * 100 / percent
-	return tokenWindow{reset.Unix(), duration, full, math.Max(0, full-float64(used)-float64(after))}
 }
 
 type tokenBudget struct {
@@ -81,23 +77,35 @@ func (b *tokenBudget) available(at int64) float64 {
 func assessPoolTokens(now time.Time, current int64, m PoolMembers, load PoolLoad, f *PoolForecast) *PoolTokenReport {
 	out := &PoolTokenReport{At: now.Unix(), LastTen: load.Ten, LastHour: load.Hour}
 	var budgets []tokenBudget
+	supply := make(map[int64]PoolSupply, len(m.Supply))
 	for _, a := range m.Supply {
-		if a.Expires != 0 && a.Expires <= now.Unix() {
+		if (a.Expires == 0 || a.Expires > now.Unix()) && !load.Shared[a.ID] {
+			supply[a.ID] = a
+		}
+	}
+	ids := m.AccountIDs
+	if ids == nil {
+		for _, a := range m.Supply {
+			ids = append(ids, a.ID)
+		}
+	}
+	estimates := poolEstimates(now, ids, load)
+	for _, id := range ids {
+		a, eligible := supply[id]
+		b, account := estimates.budget(id, a, load)
+		if !eligible {
+			account.State = "offline"
+			out.Inventory = append(out.Inventory, account)
 			continue
 		}
 		out.Eligible++
-		s, ok := load.Samples[a.ID]
-		var b tokenBudget
-		known := ok && s.Valid(now) && s.FiveUsed > 0 && s.WeekUsed > 0 && s.After >= 0
-		if known {
-			b = tokenBudget{a, newTokenWindow(s.FiveUsed, s.After, s.FivePercent, s.FiveReset, 5*3600), newTokenWindow(s.WeekUsed, s.After, s.WeekPercent, s.WeekReset, 7*24*3600)}
-			for _, w := range []tokenWindow{b.five, b.week} {
-				if w.left <= 0 && w.reset > a.Ready {
-					a.Ready = w.reset
-				}
-			}
-			b.Ready = a.Ready
+		a = b.PoolSupply
+		account.State = "ready"
+		if a.Ready > now.Unix() {
+			account.State = "waiting"
+			account.Ready = a.Ready
 		}
+		out.Inventory = append(out.Inventory, account)
 		if a.Ready > now.Unix() {
 			out.Waiting++
 			if a.Expires == 0 || a.Expires > a.Ready {
@@ -106,14 +114,16 @@ func assessPoolTokens(now time.Time, current int64, m PoolMembers, load PoolLoad
 				out.Uncertain++
 			}
 		}
-		if !known {
+		if account.Source == "unknown" {
 			continue
 		}
-		if out.NextReset == 0 || min(b.five.reset, b.week.reset) < out.NextReset {
-			out.NextReset = min(b.five.reset, b.week.reset)
+		for _, w := range []tokenWindow{b.five, b.week} {
+			if w.reset != math.MaxInt64 && (out.NextReset == 0 || w.reset < out.NextReset) {
+				out.NextReset = w.reset
+			}
 		}
 		if a.Ready > now.Unix() {
-			out.WaitingTokens += int64(min(b.five.left, b.week.left))
+			out.WaitingTokens += account.Left
 		} else {
 			out.Remaining += int64(b.available(now.Unix()))
 		}

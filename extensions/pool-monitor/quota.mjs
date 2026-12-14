@@ -60,7 +60,7 @@ export function quotaLabel(quota) {
 
 const count = n => Number.isSafeInteger(n) && n >= 0
 
-export function checkedTokenReport(raw, accounts, hour) {
+export function checkedTokenReport(raw, accounts, hour, ids) {
   if (!raw || ![raw.at, raw.last_ten, raw.last_hour, raw.eligible, raw.known, raw.waiting,
     raw.remaining, raw.waiting_tokens, raw.next_recovery, raw.next_reset, raw.uncertain].every(count) ||
     raw.at < hour || raw.at >= hour + 3600 || raw.last_ten > raw.last_hour || raw.eligible > accounts ||
@@ -72,6 +72,43 @@ export function checkedTokenReport(raw, accounts, hour) {
   const report = { at: raw.at, ten: raw.last_ten, hour: raw.last_hour, eligible: raw.eligible,
     known: raw.known, waiting: raw.waiting, remaining: raw.remaining, waitingTokens: raw.waiting_tokens,
     recoveries: times, reset: raw.next_reset, uncertain: raw.uncertain }
+  if (raw.inventory != null) {
+    if (!Array.isArray(raw.inventory) || raw.inventory.length !== accounts || ids?.length !== accounts) return null
+    const scope = new Set(ids)
+    report.inventory = []
+    let known = 0
+    let eligible = 0
+    let waiting = 0
+    let available = 0
+    let held = 0
+    let total = 0
+    for (const item of raw.inventory) {
+      if (!item || !scope.delete(item.id)) return null
+      const { id, state, source, left, five, week, ready = 0 } = item
+      if (![id, left, five, week, ready].every(count) || left > Math.min(five, week) ||
+          !['current', 'history', 'peer', 'load', 'unknown', 'shared'].includes(source) ||
+          !['ready', 'waiting', 'offline'].includes(state) ||
+          (state === 'waiting' ? ready <= report.at : ready !== 0) ||
+          (source === 'shared' && (state !== 'offline' || five || week)) ||
+          (source === 'unknown' && left)) return null
+      if (state !== 'offline') {
+        eligible++
+        if (source !== 'unknown') known++
+      }
+      if (state === 'waiting') {
+        waiting++
+        held += left
+      }
+      if (state === 'ready') available += left
+      total += left
+      report.inventory.push({ id, state, source, left, five, week, ready })
+    }
+    if (!count(total) || known !== report.known || eligible !== report.eligible || waiting !== report.waiting ||
+        available !== report.remaining || held !== report.waitingTokens) return null
+    report.total = total
+    report.estimated = report.inventory.filter(a => ['history', 'peer', 'load'].includes(a.source)).length
+    report.weak = report.inventory.some(a => a.state !== 'offline' && a.source === 'load')
+  }
   for (const key of ['typical', 'high', 'delayed']) {
     const steps = raw[key]
     if (!steps) continue
@@ -87,6 +124,19 @@ export function checkedTokenReport(raw, accounts, hour) {
     if (expected !== hour + 25 * 3600) return null
   }
   return report
+}
+
+// Hourly comparisons use the same independent balances as the simulation.
+// A more recent restriction from the account list can delay, never accelerate, recovery.
+export function capacityMembers(rows, report) {
+  if (!report?.inventory) return rows
+  const entries = new Map(report.inventory.map(a => [a.id, a]))
+  return rows.flatMap(row => {
+    const item = entries.get(row.id)
+    if (!item || item.state === 'offline') return []
+    if (item.state !== 'waiting' || !['ok', 'limited'].includes(row.kind)) return [row]
+    return [{ ...row, kind: 'limited', until: Math.max(row.until ?? 0, item.ready * 1000) }]
+  })
 }
 
 // A deficit before recovery is not evidence of a persistent deficit afterwards.

@@ -1,4 +1,4 @@
-import { assessTokens, quotaCondition, tokenOutlook } from './quota.mjs'
+import { assessTokens, capacityMembers, quotaCondition, tokenOutlook } from './quota.mjs'
 import { forecast, capacity, capacityReference, chartSeries } from './forecast.mjs'
 import { buildReports, reportCSV, hourlyReport } from './reports.mjs'
 import { limitKey } from './automation.mjs'
@@ -17,6 +17,7 @@ let selectedHour = 0
 let view
 let plan
 let members
+let supply
 let limits = {}
 let lastScope
 
@@ -88,6 +89,72 @@ let reference
 let balance
 const percent = n => n == null ? '暂无' : (n * 100).toFixed(1) + '%'
 
+const sources = { current: '本号换算', history: '本号历史', peer: '同池估算', load: '用量推算', shared: '共享额度', unknown: '待采样' }
+
+function showInventory(report, reserve, label) {
+  const { inventory, total } = report
+  const accounts = new Map(members.map(row => [row.id, row]))
+  const unknown = inventory.filter(a => a.source === 'unknown').length
+  const head = node('div')
+  head.className = 'inventory'
+  const title = unknown ? '已估算部分' : pool.scoped ? '统计范围余量' : '整池余量'
+  head.append(node('strong', unknown && !total ? '整池余量待采样' : title + '约 ' + short(total) + ' Token'))
+  const bar = node('div')
+  bar.className = 'allocation'
+  bar.hidden = !total
+  head.append(bar)
+  for (const [state, name] of [['ready', '现在可用'], ['waiting', '等待恢复'], ['offline', '暂不可用']]) {
+    const rows = inventory.filter(a => a.state === state && a.source !== 'shared')
+    const amount = rows.reduce((sum, row) => sum + row.left, 0)
+    const segment = node('i')
+    segment.className = state
+    segment.style.width = (total ? amount / total * 100 : 0) + '%'
+    bar.append(segment)
+    const line = node('div')
+    line.className = 'portion ' + state
+    const pending = rows.filter(a => a.source === 'unknown').length
+    line.append(node('span', name), node('span', rows.length + ' 个号'),
+      node('b', pending && pending === rows.length ? '待采样' : short(amount) + (pending ? ' + 未知' : '')))
+    head.append(line)
+  }
+  const breakdown = Object.entries(sources).map(([key, name]) => {
+    const count = inventory.filter(a => a.source === key).length
+    return count && name + ' ' + count
+  }).filter(Boolean)
+  head.append(node('small', breakdown.join(' · ')))
+  if (inventory.some(a => a.source === 'shared')) head.append(node('small', '共享账号随母账号计算，余量只加一次。'))
+  if (report.weak) head.append(node('small', '缺少额度样本，部分账号仅按历史用量推算，误差可能较大。'))
+  const detail = node('details')
+  detail.id = 'inventory'
+  detail.append(node('summary', '查看 ' + inventory.length + ' 个账号的容量明细'))
+  const table = node('table')
+  const header = table.createTHead().insertRow()
+  for (const col of ['账号', '估算依据', '剩余 Token']) header.append(node('th', col))
+  const body = table.createTBody()
+  for (const a of inventory) {
+    const row = body.insertRow()
+    const member = accounts.get(a.id)
+    const name = row.insertCell()
+    name.append(node('strong', member.name), node('small', '#' + a.id))
+    name.title = member.name
+    const basis = row.insertCell()
+    const status = a.state === 'waiting' ?
+      (member.expires && member.expires <= a.ready * 1000 ? '恢复前到期' : label(a.ready) + ' 恢复') :
+      a.state === 'ready' ? '现在可用' : a.source === 'shared' ? '不重复计入' :
+        member.kind === 'ok' ? '暂不可用' : member.label
+    basis.append(node('span', sources[a.source]), node('small', status))
+    const amount = row.insertCell()
+    amount.textContent = a.source === 'unknown' || a.source === 'shared' ? '—' : short(a.left)
+    if (a.five && a.week) {
+      amount.title = '剩余 ' + number(a.left) + ' Token'
+      amount.append(node('small', short(a.five) + ' / ' + short(a.week)))
+    }
+  }
+  detail.append(node('small', '右栏小字为 5 小时 / 7 天的估计总容量。'), table)
+  head.append(detail)
+  reserve.append(head)
+}
+
 function showBalance() {
   balance = null
   const panel = $('#balance')
@@ -105,18 +172,26 @@ function showBalance() {
   const high = tokenOutlook(report, horizon, 'high')
   const scenario = { p50: 'typical', p90: 'high' }[$('#quantile').value]
   if (plan.ready && scenario) {
-    balance = assessTokens(report, horizon, members, reference.limits.tokens, scenario)
+    balance = assessTokens(report, horizon, supply, reference.limits.tokens, scenario)
   }
   const missing = report.eligible - report.known
-  summary.textContent = !report.known ? '整池 Token 余量未知' :
-    (missing ? '已知约剩 ' : '整池约剩 ') + short(report.remaining) + ' Token'
-  $('#balance summary span').textContent = '覆盖 ' + report.known + '/' + report.eligible
+  if (report.inventory) {
+    summary.textContent = !report.known && report.eligible ? '可用余量待采样' :
+      (missing ? '已估可用约 ' : '当前可用约 ') + short(report.remaining) + ' Token'
+    $('#balance summary span').textContent = (pool.scoped ? '统计范围 ' : '全池 ') + report.inventory.length + ' 个号'
+    showInventory(report, reserve, label)
+  } else {
+    summary.textContent = !report.known ? '整池 Token 余量未知' :
+      (missing ? '已知约剩 ' : '整池约剩 ') + short(report.remaining) + ' Token'
+    $('#balance summary span').textContent = '覆盖 ' + report.known + '/' + report.eligible
+    note('更新 GanglAPI 服务端后可查看全池账号明细。')
+  }
   panel.classList.toggle('caution', Boolean(outlook?.first || missing))
   note(label(report.at) + ' 采样 · 近 10 分钟用了 ' + short(report.ten) + ' Token，近 1 小时用了 ' + short(report.hour) + '。')
-  note('统计范围 ' + members.length + ' 个号，' + report.eligible + ' 个正常或暂时受限，' + report.waiting + ' 个待恢复，' + missing + ' 个余量未知。')
+  if (!report.inventory) note('统计范围 ' + members.length + ' 个号，' + report.eligible + ' 个正常或暂时受限，' + report.waiting + ' 个待恢复，' + missing + ' 个余量未知。')
   if (report.reset) note('最近一次额度重置预计在 ' + label(report.reset) + '。')
   if (report.waiting) {
-    note('等待恢复的账号目前另有约 ' + short(report.waitingTokens) + ' 已知 Token，暂不计入可用量。')
+    if (!report.inventory) note('等待恢复的账号目前另有约 ' + short(report.waitingTokens) + ' 已知 Token，暂不计入可用量。')
     if (report.recoveries.length) {
       const batches = new Map()
       for (const at of report.recoveries) batches.set(label(at), (batches.get(label(at)) ?? 0) + 1)
@@ -146,7 +221,7 @@ function showBalance() {
       } else note('缺少忙时样本，暂按已知余量提示需要分担的用量。')
     }
   } else {
-    note('需要授权额度读取，并有近期的双窗口使用率、重置时间和对应的用量日志。')
+    note(report.inventory ? '暂缺可调度账号的预测数据，请查看上方明细。' : '需要授权额度读取，并有近期的双窗口使用率、重置时间和对应的用量日志。')
   }
   note('按各账号过去的消耗比例估算，模型、缓存和外部用量变化都会影响结果。')
 }
@@ -155,18 +230,23 @@ function showTokenVerdict(summary, hourlyRisk, low) {
   const { missing, status, first, recovery, last, afterKnown, afterGap } = balance
   const report = pool.tokenReport
   const basis = reference.sources.tokens === 'manual' ? '按手动设置' : '按历史忙时'
+  const amount = report.inventory ? '可用余量' : '已知余量'
   const titles = {
-    covered: hourlyRisk ? '已知余量预计够用，留意用量高峰' : '已知余量预计够用，暂不建议扩容',
+    covered: amount + (hourlyRisk ? '预计够用，留意用量高峰' : '预计够用，暂不建议扩容'),
     supported: basis + '估算，其余账号有望补足',
     temporary: '恢复前可能吃紧，恢复后预计够用',
     watch: last && !afterKnown ? '恢复前可能吃紧，留意限流' : 'Token 可能吃紧，建议关注',
-    review: '已知余量持续不足，先核实其余账号',
+    review: amount + '持续不足，先核实其余账号',
     pressure: (last ? '恢复后仍' : 'Token ') + '可能持续吃紧，' + (low ? '先复核用量' : '建议评估扩容')
   }
   summary.className = hourlyRisk || (first && status !== 'supported') ? 'warning' :
     low || status === 'supported' ? 'pending' : ''
   const note = text => summary.append(node('small', text))
   summary.replaceChildren(node('strong', titles[status] + (low ? ' · 谨慎参考' : '')))
+  if (report.inventory) {
+    const scope = report.inventory.some(a => a.source === 'unknown') ? '部分账号约剩 ' : pool.scoped ? '统计范围约剩 ' : '全池约剩 '
+    note(scope + short(report.total) + ' Token' + (report.estimated ? ' · ' + report.estimated + ' 个号参考历史或同池用量' : ''))
+  }
   note('近 10 分钟用 ' + short(report.ten) + ' · 未来 ' + horizon + 'h 需约 ' + short(balance.demand) + ' Token')
   if (first && missing) {
     note('其余 ' + missing + ' 个号需合计分担约 ' + short(balance.gap) + ' Token')
@@ -189,7 +269,7 @@ function showTokenVerdict(summary, hourlyRisk, low) {
 function showCapacity() {
   const verified = data.snapshot.verified
   const quantile = $('#quantile').value
-  const risk = verified ? capacity(plan, members, reference.limits, horizon, quantile) : null
+  const risk = verified ? capacity(plan, supply, reference.limits, horizon, quantile) : null
   const summary = $('#verdict')
   const decision = $('#decision')
   decision.replaceChildren()
@@ -243,7 +323,7 @@ function showCapacity() {
       '双窗口额度已核实 ' + quota.full + '/' + candidates.length + ' · 低余额 ' + quota.low + ' · 已用完 ' + quota.blocked
     summary.append(node('small', line))
   }
-  if (balance) showTokenVerdict(summary, first, low)
+  if (balance) showTokenVerdict(summary, first, low || pool.tokenReport.weak)
   const timing = slot.recovered ? '，含预计恢复的 ' + slot.recovered + ' 个号' : ''
   decision.append(node('strong', when + ' 预计可用 ' + slot.available + ' 个号' + timing))
   if (slot.available) {
@@ -474,6 +554,8 @@ function showPlatform() {
   pool = data.history.platforms.find(item => item.platform === platform.value)
   const all = data.snapshot.rows.filter(row => row.platform === platform.value)
   members = all.filter(row => row.stats)
+  supply = capacityMembers(members, pool.tokenReport)
+  pool.scoped = members.length !== all.length
   const available = members.filter(row => row.kind === 'ok').length
   $('#coverage').textContent = data.snapshot.verified ?
     (members.length === all.length ? '可用 ' : '统计范围内可用 ') + available + ' / ' + members.length :

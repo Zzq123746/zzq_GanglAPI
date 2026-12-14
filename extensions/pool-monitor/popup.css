@@ -126,12 +126,29 @@ select { font: inherit; font-size: 13px; max-width: 190px; color: inherit; borde
 #forecast summary { display: flex; align-items: center; gap: 7px; min-height: 34px; cursor: pointer; }
 #forecast summary span { font-size: 12px; color: #516469; margin-left: auto; white-space: pre-wrap; text-align: right; }
 #forecast summary::after { content: ""; width: 6px; height: 6px; border: solid #587075; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: 0 4px 3px; }
-#forecast details[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+#forecast details[open] > summary::after { transform: rotate(225deg); margin-bottom: -3px; }
 #balance { margin-top: 5px; }
 #forecast #balance summary { min-height: 31px; }
 #balance summary { color: #09665a; }
 #reserve small { margin: 5px 0; white-space: normal; }
 #reserve { margin-bottom: 10px; }
+.inventory { padding: 6px 0; }
+.allocation { height: 7px; display: flex; margin: 9px 0; gap: 1px; overflow: hidden; border-radius: 3px; }
+.inventory .ready { --part: #08755d; }
+.inventory .waiting { --part: #c57c16; }
+.inventory .offline { --part: #839298; }
+.allocation i, .portion::before { background: var(--part); }
+.portion { display: grid; grid-template-columns: 7px 1fr 1fr 1fr; gap: 7px; align-items: center; margin: 5px 0; }
+.portion::before { content: ""; height: 7px; border-radius: 2px; }
+.portion span + span { color: #53696d; }
+.portion b { text-align: right; }
+#inventory summary { justify-content: space-between; }
+#inventory table { table-layout: fixed; font-size: 12px; }
+#inventory th { position: sticky; top: 0; }
+#inventory td { vertical-align: top; overflow-wrap: anywhere; }
+#inventory td small { font-size: 11px; margin: 2px 0 0; }
+#inventory td:last-child { font-weight: 600; }
+#inventory td:last-child small { font-weight: 400; }
 #model, #decision { margin-bottom: 10px; }
 #model strong, #decision strong { font-size: 12px; font-weight: 500; white-space: normal; }
 #verdict { margin: 7px 0; padding: 6px 9px; border-radius: 7px; background: #e8f6ef; color: #0e694c; }

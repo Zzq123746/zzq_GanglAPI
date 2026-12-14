@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readQuota, quotaCondition, quotaBlocked, quotaLabel, checkedTokenReport, tokenOutlook, assessTokens } from './pool-monitor/quota.mjs'
+import { readQuota, quotaCondition, quotaBlocked, quotaLabel, checkedTokenReport, tokenOutlook, assessTokens, capacityMembers } from './pool-monitor/quota.mjs'
 import { readPool } from './pool-monitor/pool.mjs'
 import { readHistory } from './pool-monitor/history.mjs'
 import { monitor } from './pool-monitor/automation.mjs'
@@ -169,4 +169,52 @@ test('alerts distinguish incomplete evidence from sustained pressure and notify 
   for (const hour of hours) hour.tokens = 60
   forecast.confidence = 'low'
   assert.deepEqual(check().messages, [])
+})
+
+test('inventory reconciles every account with current, waiting, offline and shared balances', () => {
+  const input = sample()
+  const ids = [1, 2, 3, 4]
+  input.inventory = [
+    { id: 1, state: 'ready', source: 'peer', left: 50, five: 200, week: 1000, calibration: 'ignored' },
+    { id: 2, state: 'waiting', source: 'history', left: 1000, five: 1000, week: 3000, ready: at + 1200 },
+    { id: 3, state: 'offline', source: 'current', left: 600, five: 800, week: 2000 },
+    { id: 4, state: 'offline', source: 'shared', left: 0, five: 0, week: 0 }
+  ]
+  const check = () => checkedTokenReport(input, 4, at, ids)
+  const result = check()
+  assert.equal(result.inventory.length, 4)
+  assert.equal(result.total, 1650)
+  assert.equal(result.remaining, 50)
+  assert.equal(result.estimated, 2)
+  assert.equal(result.inventory[0].calibration, undefined)
+  const rows = ids.map(id => ({ id, kind: 'ok' }))
+  const supply = capacityMembers(rows, result)
+  assert.deepEqual(supply.map(a => a.id), [1, 2])
+  assert.equal(supply[1].until, now + 1200000)
+  assert.equal(rows[1].kind, 'ok')
+  assert.equal(assessTokens(result, 1, members(4), 99999).status, 'temporary')
+  input.inventory[0].source = 'load'
+  assert.equal(check().weak, true)
+  input.inventory[3].id = 1
+  assert.equal(check(), null)
+  input.inventory[3].id = 22
+  assert.equal(check(), null)
+  input.inventory[3].id = 4
+  input.remaining++
+  assert.equal(check(), null)
+  input.remaining--
+  input.inventory[1].left++
+  assert.equal(check(), null)
+})
+
+test('new inventory does not silently drop missing accounts or turn unknown capacity into zero', () => {
+  const input = { ...sample(), known: 0, remaining: 0, waiting_tokens: 0, inventory: [
+    { id: 1, state: 'ready', source: 'unknown', five: 0, week: 0, left: 0 },
+    { id: 2, state: 'waiting', source: 'unknown', five: 0, week: 0, left: 0, ready: at + 1200 }
+  ] }
+  const result = checkedTokenReport(input, 2, at, [1, 2])
+  assert.equal(result.inventory.length, 2)
+  assert.equal(tokenOutlook(result, 12), null)
+  input.inventory.pop()
+  assert.equal(checkedTokenReport(input, 2, at, [1, 2]), null)
 })

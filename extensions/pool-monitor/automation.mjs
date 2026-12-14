@@ -1,4 +1,4 @@
-import { assessTokens } from './quota.mjs'
+import { assessTokens, capacityMembers } from './quota.mjs'
 import { forecast, capacity, capacityReference } from './forecast.mjs'
 import { digest } from './digest.mjs'
 
@@ -39,12 +39,12 @@ export function monitor({ snapshot, history, origin, limits, previous }) {
     if (snapshot.verified === false) continue
     const plan = forecast(platform.forecast, history.current_hour, history.timezone)
     if (!plan.ready || plan.confidence === 'low') continue
-    const members = rows.filter(row => row.stats && row.platform === platform.platform)
+    const members = capacityMembers(rows.filter(row => row.stats && row.platform === platform.platform), platform.tokenReport)
     const { limits: reference, sources } = capacityReference(platform.hours, history.current_hour, history.timezone, settings)
     const manual = Object.keys(reference).filter(k => sources[k] === 'manual')
     const custom = manual.length && capacity(plan, members, Object.fromEntries(manual.map(k => [k, reference[k]])))
     const typical = capacity(plan, members, reference, 24, 'p50')
-    const balance = assessTokens(platform.tokenReport, 24, members, reference.tokens)
+    const balance = platform.tokenReport?.weak ? null : assessTokens(platform.tokenReport, 24, members, reference.tokens)
     if (balance?.status === 'pressure') {
       risks.push(platform.platform)
       if (!previous?.risks?.includes(platform.platform) || previous.reviews?.includes(platform.platform)) {

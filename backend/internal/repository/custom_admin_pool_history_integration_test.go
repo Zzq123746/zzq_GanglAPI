@@ -88,4 +88,26 @@ func TestScopedPoolLoadIntersectsUsageAndStats(t *testing.T) {
 	loads, err = repo.ScopedPoolLoad(ctx, time.Now(), m)
 	require.NoError(t, err)
 	require.Empty(t, loads["openai"].Samples)
+	require.EqualValues(t, 30, loads["openai"].Usage[1].Five)
+	require.EqualValues(t, 40, loads["openai"].Usage[1].Week)
+	// The shadow is still in the inventory. Its log counts only against the
+	// scoped parent, and never changes the pool-wide request totals.
+	principal.Policy.Rules = append(principal.Policy.Rules, adminaccess.Rule{Permissions: []string{"accounts.usage.read"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}})
+	_, err = tx.Exec("UPDATE accounts SET parent_account_id=1 WHERE id=2")
+	require.NoError(t, err)
+	loads, err = repo.ScopedPoolLoad(ctx, time.Now(), m)
+	require.NoError(t, err)
+	p = loads["openai"]
+	require.Len(t, p.Samples, 1)
+	require.True(t, p.Shared[2])
+	require.EqualValues(t, 30, p.Hour)
+	require.EqualValues(t, 30, p.Samples[1].FiveUsed)
+	require.EqualValues(t, 40, p.Samples[1].WeekUsed)
+	require.EqualValues(t, 10, p.Usage[1].WeekAfter)
+	_, err = tx.Exec("UPDATE accounts SET parent_account_id=NULL,extra='{}' WHERE id=2")
+	require.NoError(t, err)
+	loads, err = repo.ScopedPoolLoad(ctx, time.Now(), m)
+	require.NoError(t, err)
+	require.Len(t, loads["openai"].Samples, 2)
+	require.EqualValues(t, 10, loads["openai"].Usage[2].Five)
 }
