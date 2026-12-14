@@ -151,6 +151,7 @@ describe('EmailVerifyView', () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'fresh@example.com',
         password: 'secret-123',
         tencent_captcha_ticket: 'initial-ticket',
@@ -242,6 +243,7 @@ describe('EmailVerifyView', () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'fresh@example.com',
         password: 'secret-123',
         turnstile_token: 'initial-proof',
@@ -321,6 +323,7 @@ describe('EmailVerifyView', () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'first@custom.example',
         password: 'secret-123',
       })
@@ -360,6 +363,7 @@ describe('EmailVerifyView', () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'second@custom.example',
         password: 'secret-123',
       })
@@ -394,6 +398,7 @@ describe('EmailVerifyView', () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'second@custom.example',
         password: 'secret-123',
       })
@@ -436,6 +441,7 @@ describe('EmailVerifyView', () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'first@custom.example',
         password: 'secret-123',
       })
@@ -800,10 +806,11 @@ describe('EmailVerifyView', () => {
     expect(showSuccessMock).not.toHaveBeenCalled()
   })
 
-  it('keeps the normal email registration flow unchanged', async () => {
+  it('forwards the username and verification code during email registration', async () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'normal@example.com',
         password: 'secret-456',
         promo_code: 'PROMO',
@@ -830,6 +837,7 @@ describe('EmailVerifyView', () => {
 
     expect(registerMock).toHaveBeenCalledWith({
       email: 'normal@example.com',
+      username: '小林',
       password: 'secret-456',
       verify_code: '654321',
       turnstile_token: undefined,
@@ -854,6 +862,7 @@ describe('EmailVerifyView', () => {
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
+        username: '小林',
         email: 'normal@example.com',
         password: 'secret-456',
         tencent_captcha_ticket: 'send-code-ticket',
@@ -885,6 +894,7 @@ describe('EmailVerifyView', () => {
     }))
     expect(JSON.parse(sessionStorage.getItem('register_data') || '{}')).toEqual({
       email: 'normal@example.com',
+      username: '小林',
       password: 'secret-456',
     })
 

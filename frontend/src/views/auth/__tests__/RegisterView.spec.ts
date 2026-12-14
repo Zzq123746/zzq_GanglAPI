@@ -137,6 +137,32 @@ describe('RegisterView', () => {
   })
 
   it.each([
+    ['', 'auth.usernameRequired'],
+    ['  ', 'auth.usernameRequired'],
+    ['\u200b', 'auth.usernameRequired'],
+    ['林'.repeat(34), 'auth.usernameTooLong']
+  ])('rejects an invalid display name %j before verification', async (username, message) => {
+    getPublicSettingsMock.mockResolvedValueOnce({
+      ...publicSettings,
+      turnstile_enabled: false,
+      email_verify_enabled: true
+    })
+    const wrapper = mountRegister()
+    await flushPromises()
+    await wrapper.get('#email').setValue('user@example.com')
+    await wrapper.get('#username').setValue(username)
+    await wrapper.get('#password').setValue('secret-123')
+    await wrapper.get('#confirmPassword').setValue('secret-123')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(showErrorMock).toHaveBeenCalledWith(message)
+    expect(wrapper.get('#username').classes()).toContain('input-error')
+    expect(registerMock).not.toHaveBeenCalled()
+    expect(pushMock).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('register_data')).toBeNull()
+  })
+
+  it.each([
     ['', 'auth.confirmPasswordRequired'],
     ['different-password', 'auth.passwordsDoNotMatch']
   ])('blocks invalid confirmation %j before captcha and allows correction', async (confirmation, error) => {
@@ -148,6 +174,7 @@ describe('RegisterView', () => {
     })
     const wrapper = mountRegister()
     await flushPromises()
+    await wrapper.get('#username').setValue('  小林  ')
     await wrapper.get('#email').setValue('user@example.com')
     await wrapper.get('#password').setValue('secret-123')
     await wrapper.get('#confirmPassword').setValue(confirmation)
@@ -169,6 +196,7 @@ describe('RegisterView', () => {
     expect(verifyActionMock).toHaveBeenCalledOnce()
     expect(registerMock).toHaveBeenCalledWith({
       email: 'user@example.com',
+      username: '小林',
       password: 'secret-123',
       turnstile_token: undefined,
       tencent_captcha_ticket: 'ticket',
@@ -187,6 +215,7 @@ describe('RegisterView', () => {
     })
     const wrapper = mountRegister()
     await flushPromises()
+    await wrapper.get('#username').setValue('  小林  ')
     await wrapper.get('#email').setValue('user@example.com')
     await wrapper.get('#password').setValue('secret-123')
     await wrapper.get('#confirmPassword').setValue('different-password')
@@ -202,6 +231,7 @@ describe('RegisterView', () => {
 
     expect(JSON.parse(sessionStorage.getItem('register_data')!)).toEqual({
       email: 'user@example.com',
+      username: '小林',
       password: 'secret-123'
     })
     expect(pushMock).toHaveBeenCalledWith('/email-verify')
@@ -246,6 +276,7 @@ describe('RegisterView', () => {
 
     const wrapper = mountRegister()
     await flushPromises()
+    await wrapper.get('#username').setValue('  小林  ')
     await wrapper.get('#email').setValue('first@custom.example')
     await wrapper.get('#password').setValue('secret-123')
     await wrapper.get('#confirmPassword').setValue('secret-123')
@@ -272,6 +303,7 @@ describe('RegisterView', () => {
 
     const wrapper = mountRegister()
     await flushPromises()
+    await wrapper.get('#username').setValue('  小林  ')
     await wrapper.get('#email').setValue('second@custom.example')
     await wrapper.get('#password').setValue('secret-123')
     await wrapper.get('#confirmPassword').setValue('secret-123')
@@ -293,6 +325,7 @@ describe('RegisterView', () => {
 
     const wrapper = mountRegister()
     await flushPromises()
+    await wrapper.get('#username').setValue('  小林  ')
     await wrapper.get('#email').setValue('first@custom.example')
     await wrapper.get('#password').setValue('secret-123')
     await wrapper.get('#confirmPassword').setValue('secret-123')
@@ -314,6 +347,7 @@ describe('RegisterView', () => {
 
     const wrapper = mountRegister()
     await flushPromises()
+    await wrapper.get('#username').setValue('  小林  ')
     await wrapper.get('#email').setValue('user@allowed.com')
     await wrapper.get('#password').setValue('secret-123')
     await wrapper.get('#confirmPassword').setValue('secret-123')

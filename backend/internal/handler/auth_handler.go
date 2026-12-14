@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
@@ -49,6 +50,7 @@ func NewAuthHandler(cfg *config.Config, authService *service.AuthService, userSe
 // RegisterRequest represents the registration request payload
 type RegisterRequest struct {
 	Email                 string `json:"email" binding:"required,email"`
+	Username              string `json:"username"`
 	Password              string `json:"password" binding:"required,min=6"`
 	VerifyCode            string `json:"verify_code"`
 	TurnstileToken        string `json:"turnstile_token"`
@@ -183,6 +185,15 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	// Validate before consuming any one-time proof. The existing Ent username
+	// column uses MaxLen(100), which measures UTF-8 bytes.
+	req.Username = strings.TrimSpace(req.Username)
+	if len(req.Username) > 100 || strings.IndexFunc(req.Username, unicode.IsControl) >= 0 ||
+		strings.IndexFunc(req.Username, func(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r) }) < 0 {
+		response.BadRequest(c, "Please enter a visible username of at most 100 UTF-8 bytes")
+		return
+	}
+
 	// 验证当前启用的验证码（邮箱验证码注册场景避免重复校验一次性票据）
 	proof := captchaProof(req.TurnstileToken, req.TencentCaptchaTicket, req.TencentCaptchaRandstr)
 	if err := h.authService.VerifyCaptchaForRegister(c.Request.Context(), proof, ip.GetClientIP(c), req.VerifyCode); err != nil {
@@ -193,6 +204,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	_, user, err := h.authService.RegisterWithVerification(
 		c.Request.Context(),
 		req.Email,
+		req.Username,
 		req.Password,
 		req.VerifyCode,
 		req.PromoCode,

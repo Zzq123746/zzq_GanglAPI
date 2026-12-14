@@ -52,6 +52,29 @@
           </div>
         </div>
 
+        <div>
+          <label for="username" class="input-label">
+            {{ t('auth.usernameLabel') }}
+          </label>
+          <div class="relative">
+            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
+              <Icon name="user" size="md" class="text-gray-400 dark:text-dark-500" />
+            </div>
+            <input
+              id="username"
+              v-model="formData.username"
+              type="text"
+              required
+              autocomplete="nickname"
+              :disabled="registrationActionDisabled"
+              class="input pl-11"
+              :class="{ 'input-error': errors.username }"
+              :placeholder="t('auth.usernamePlaceholder')"
+              :aria-invalid="!!errors.username"
+            />
+          </div>
+        </div>
+
         <!-- Password Input -->
         <div>
           <label for="password" class="input-label">
@@ -501,6 +524,7 @@ let invitationValidateTimeout: ReturnType<typeof setTimeout> | null = null
 
 const formData = reactive({
   email: '',
+  username: '',
   password: '',
   promo_code: '',
   invitation_code: '',
@@ -509,6 +533,7 @@ const formData = reactive({
 
 const errors = reactive({
   email: '',
+  username: '',
   password: '',
   confirmPassword: '',
   turnstile: '',
@@ -517,6 +542,7 @@ const errors = reactive({
 
 const validationToastMessage = computed(() =>
   errors.email ||
+  errors.username ||
   errors.password ||
   errors.confirmPassword ||
   (invitationValidation.invalid ? invitationValidation.message : '') ||
@@ -926,6 +952,7 @@ function buildEmailSuffixNotAllowedMessage(): string {
 function validateForm(): boolean {
   // Reset errors
   errors.email = ''
+  errors.username = ''
   errors.password = ''
   errors.confirmPassword = ''
   errors.turnstile = ''
@@ -954,6 +981,15 @@ function validateForm(): boolean {
   ) {
     // 域名限量注册关闭时保持严格白名单预检；开启时交给后端按域名额度判定
     errors.email = buildEmailSuffixNotAllowedMessage()
+    isValid = false
+  }
+
+  const username = formData.username.trim()
+  if (!/[\p{L}\p{N}\p{M}\p{P}\p{S}]/u.test(username) || /\p{Cc}/u.test(username)) {
+    errors.username = t('auth.usernameRequired')
+    isValid = false
+  } else if (new TextEncoder().encode(username).length > 100) {
+    errors.username = t('auth.usernameTooLong')
     isValid = false
   }
 
@@ -1060,6 +1096,7 @@ async function handleRegister(): Promise<void> {
         'register_data',
         JSON.stringify({
           email: formData.email,
+          username: formData.username.trim(),
           password: formData.password,
           turnstile_token:
             turnstileEnabled.value || aliyunCaptchaEnabled.value ? turnstileToken.value : undefined,
@@ -1079,6 +1116,7 @@ async function handleRegister(): Promise<void> {
     // Otherwise, directly register
     await authStore.register({
       email: formData.email,
+      username: formData.username.trim(),
       password: formData.password,
       turnstile_token:
         turnstileEnabled.value || aliyunCaptchaEnabled.value ? turnstileToken.value : undefined,
