@@ -57,6 +57,8 @@ func (r *accountRepository) readPoolWindow(ctx context.Context, dates int) (*ser
 	scope := pg.Select(dbaccount.FieldID, dbaccount.FieldPlatform).From(pg.Table(dbaccount.Table))
 	dbaccount.And(dbaccount.DeletedAtIsNil(), dbaccount.Or(read...), dbaccount.Or(stats...))(scope)
 	args := []any{history.Timezone, start, now, currentHour}
+	// Keep account-level grouping inside the recent reference window. Only
+	// distinct counts leave SQL. Never infer past activity from today's pool.
 	scope.SetTotal(len(args))
 	query, scopeArgs := scope.Query()
 	if err := scope.Err(); err != nil {
@@ -70,16 +72,18 @@ func (r *accountRepository) readPoolWindow(ctx context.Context, dates int) (*ser
 		), buckets AS (
 			SELECT a.platform, (u.created_at AT TIME ZONE $1)::date AS day,
 				date_bin('1 hour', u.created_at, $4::timestamptz) AS hour_start,
+				CASE WHEN u.created_at >= $4::timestamptz - interval '672 hours' THEN a.id END AS active_id,
 				COUNT(*) AS requests,
 				SUM(u.input_tokens::bigint + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens) AS tokens
 			FROM authorized a JOIN usage_logs u ON u.account_id = a.id
 			WHERE u.created_at >= $2 AND u.created_at <= $3
-			GROUP BY 1, 2, 3
+			GROUP BY 1, 2, 3, 4
 		), daily AS (
 			SELECT platform, day, SUM(requests) AS requests, SUM(tokens) AS tokens
 			FROM buckets GROUP BY platform, day
 		), hourly AS (
 			SELECT platform, EXTRACT(EPOCH FROM hour_start)::bigint AS hour_at,
+				COUNT(DISTINCT active_id) AS active_accounts,
 				SUM(requests) AS requests, SUM(tokens) AS tokens
 			FROM buckets
 			GROUP BY 1, 2
@@ -90,7 +94,7 @@ func (r *accountRepository) readPoolWindow(ctx context.Context, dates int) (*ser
 			FROM daily GROUP BY platform
 		), hour_data AS (
 			SELECT platform, json_agg(json_build_object(
-				'at', hour_at, 'requests', requests, 'tokens', tokens
+				'at', hour_at, 'requests', requests, 'tokens', tokens, 'active_accounts', active_accounts
 			) ORDER BY hour_at) AS hours
 			FROM hourly GROUP BY platform
 		)

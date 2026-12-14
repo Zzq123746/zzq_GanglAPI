@@ -1,3 +1,5 @@
+import { readQuota } from './quota.mjs'
+
 export function siteOrigin(value) {
   let url
   try { url = new URL(value) } catch {}
@@ -82,17 +84,18 @@ function summarize(account, now) {
         account[key] != null && !Number.isFinite(Date.parse(account[key])))) {
     throw new Error('账号数据格式异常')
   }
-  if ('auto_pause_on_expired' in account || 'extra' in account ||
+  if ('auto_pause_on_expired' in account ||
       Object.keys(account.credentials ?? {}).some(key => key !== 'model_mapping')) {
-    throw new Error('请仅授权账户查看与用量统计')
+    throw new Error('请仅授权账户查看、用量统计和额度读取')
   }
+  const quota = readQuota(account.extra, now)
   const groups = serverGroups(account)
   const end = groups ? account.schedule_ends_at : account.expires_at
   const expires = end == null ? undefined : Date.parse(end)
   const [kind, label, until] = state(account, now, groups, expires)
   return {
     id: account.id, name: account.name, platform: account.platform, kind, label, until,
-    groups, expires,
+    groups, expires, quota,
     stats: account.stats_readable === true
   }
 }

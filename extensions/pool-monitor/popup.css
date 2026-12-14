@@ -60,9 +60,11 @@ form svg { color: #107761; }
 .search svg { position: absolute; left: 11px; top: 9px; width: 16px; color: #687c80; }
 ul { margin: 0; padding: 0 18px; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
 ul p { text-align: center; color: #5d7074; margin-top: 90px; }
-li { gap: 10px; height: 57px; }
+li { column-gap: 10px; min-height: 57px; padding: 8px 0; flex-wrap: wrap; }
+.quota { flex-basis: 100%; padding-left: 17px; font-size: 12px; color: #385c66; }
+.quota summary { cursor: pointer; padding-top: 3px; }
 li + li { border-top: 1px solid #edf1f0; }
-li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+li::before { flex-shrink: 0; content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
 li span { color: var(--ink); text-align: right; font-weight: 600; font-size: 13px; }
 li small { font-weight: 400; margin-top: 2px; }
 footer { justify-content: space-between; padding: 8px 18px; border-top: 1px solid #e2eae8; background: #f7f9f9; }
@@ -125,9 +127,23 @@ select { font: inherit; font-size: 13px; max-width: 190px; color: inherit; borde
 #forecast summary span { font-size: 12px; color: #516469; margin-left: auto; white-space: pre-wrap; text-align: right; }
 #forecast summary::after { content: ""; width: 6px; height: 6px; border: solid #587075; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: 0 4px 3px; }
 #forecast details[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+#balance { margin-top: 5px; }
+#forecast #balance summary { min-height: 31px; }
+#balance summary { color: #09665a; }
+#reserve small { margin: 5px 0; white-space: normal; }
+#reserve { margin-bottom: 10px; }
 #model, #decision { margin-bottom: 10px; }
-#model strong { font-size: 12px; font-weight: 500; white-space: normal; }
-#limits { font-size: 12px; }
+#model strong, #decision strong { font-size: 12px; font-weight: 500; white-space: normal; }
+#verdict { margin: 7px 0; padding: 6px 9px; border-radius: 7px; background: #e8f6ef; color: #0e694c; }
+#verdict.warning { background: #fff3e3; color: #904405; }
+#verdict.pending { background: #eff3f7; color: #40566b; }
+#verdict strong { font-size: 14px; white-space: normal; }
+#verdict small { color: inherit; white-space: normal; margin-top: 2px; }
+#limits { font-size: 12px; margin: 5px 0 12px; }
+#capacity > small { color: #176956; }
+#verdict:not([hidden]) + #outlook .plot { height: 60px; }
+#verdict:not([hidden]) + #outlook .metrics { margin-block: 7px 4px; }
+#verdict:not([hidden]) + #outlook .headline { margin-block: 3px; }
 #limits input { height: 33px; margin-top: 4px; }
 #model small, #decision small, #summary small { white-space: normal; margin: 4px 0; }
 #summary { margin: 10px 0; }
@@ -148,6 +164,9 @@ select { font: inherit; font-size: 13px; max-width: 190px; color: inherit; borde
   #selectors select { max-width: 90px; padding: 0 2px; }
   #reading, #coverage, #signal { font-size: 11px; }
   #tools { gap: 5px; }
+  #verdict strong { font-size: 13px; }
+  #outlook .metrics small { font-size: 11px; }
+  #verdict small { font-size: 11px; }
   #forecast summary { font-size: 12px; }
   #forecast summary span { font-size: 11px; }
   #horizon { gap: 0; }

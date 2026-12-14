@@ -1,3 +1,5 @@
+import { quotaBlocked } from './quota.mjs'
+
 const hour = 3600
 const quantiles = ['p50', 'p80', 'p90', 'p95']
 const nonnegative = n => Number.isSafeInteger(n) && n >= 0
@@ -81,27 +83,62 @@ export function chartSeries(plan, metric, quantile, horizon, hours, backtest) {
   return { actual, values, slots, upper, focus: selected.indexOf(Math.max(...selected)) }
 }
 
-export function capacity(plan, rows, limits, horizon = 24) {
+// Compare against observed busy hours, without assuming the pool was saturated.
+// Slice by platform and authorization in readHistory before deriving references.
+export function capacityReference(hours = [], currentHour, timezone, manual = {}) {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, dateStyle: 'short' })
+  const recent = hours.filter(h => h.at < currentHour && h.at >= currentHour - 28 * 24 * hour &&
+    h.requests > 0 && Number.isSafeInteger(h.active) && h.active > 0 && h.active <= h.requests)
+  const limits = {}
+  const sources = {}
+  const samples = {}
+  for (const key of ['requests', 'tokens']) {
+    const valid = recent.filter(h => h[key] > 0)
+    const days = new Set(valid.map(h => day.format(h.at * 1000))).size
+    samples[key] = { hours: valid.length, days }
+    if (Number.isSafeInteger(manual[key]) && manual[key] > 0) {
+      limits[key] = manual[key]
+      sources[key] = 'manual'
+    } else if (valid.length >= 24 && days >= 3 && valid.some(h => h.at >= currentHour - 7 * 24 * hour)) {
+      // Select the busiest fifth by pool traffic, then use the median so
+      // a single unusual hour cannot set the reference for the entire pool.
+      const busy = valid.sort((a, b) => b[key] - a[key]).slice(0, Math.ceil(valid.length / 5))
+      const rates = busy.map(h => h[key] / h.active).sort((a, b) => a - b)
+      const mid = Math.floor(rates.length / 2)
+      limits[key] = Math.max(1, Math.floor((rates[mid] + rates[Math.floor((rates.length - 1) / 2)]) / 2))
+      sources[key] = 'history'
+      samples[key].busy = busy.length
+    }
+  }
+  return { limits, sources, samples }
+}
+
+export function capacity(plan, rows, limits, horizon = 24, quantile = 'p90') {
   if (!plan.ready) return { status: plan.status }
   const metrics = ['requests', 'tokens'].filter(key => Number.isSafeInteger(limits[key]) && limits[key] > 0)
-  if (!metrics.length) return { status: '尚未设置单号小时容量' }
   const slots = plan.slots.slice(0, horizon).map(({ at, label }, i) => {
-    const viable = rows.filter(row => row.kind !== 'off' && (!row.expires || row.expires >= (at + hour) * 1000))
-    const available = viable.filter(row => row.kind === 'ok' ||
-      (row.kind === 'limited' && row.until <= at * 1000)).length
+    // Count only whole hours of service. A 503 pause, error or manual stop
+    // needs a fresh server status, even in the all-limits-lifted scenario.
+    const viable = rows.filter(row => (row.kind === 'ok' || row.kind === 'limited') &&
+      !quotaBlocked(row.quota, at * 1000) &&
+      (row.expires == null || row.expires >= (at + hour) * 1000))
+    const normal = viable.filter(row => row.kind === 'ok').length
+    const recovered = viable.filter(row => row.kind === 'limited' && row.until <= at * 1000).length
+    const available = normal + recovered
     const gaps = metrics.map(key => ({
       key,
-      shortage: Math.max(0, plan[key].p90[i] - viable.length * limits[key]),
-      risk: Math.max(0, plan[key].p90[i] - available * limits[key])
+      shortage: Math.max(0, plan[key][quantile][i] - viable.length * limits[key]),
+      risk: Math.max(0, plan[key][quantile][i] - available * limits[key])
     }))
-    return { label, available, gaps, short: gaps.some(g => g.shortage), risk: gaps.some(g => g.risk) }
+    const required = metrics.length ? Math.max(...metrics.map(key => Math.ceil(plan[key][quantile][i] / limits[key]))) : null
+    const noSupply = available === 0 && (plan.requests[quantile][i] > 0 || plan.tokens[quantile][i] > 0)
+    const short = gaps.some(g => g.shortage) || (noSupply && viable.length === 0)
+    return { label, available, recovered, normal, potential: viable.length, required, gaps, short,
+      risk: noSupply || gaps.some(g => g.risk), noSupply }
   })
   const hoursShort = slots.filter(slot => slot.short).length
   const hoursAtRisk = slots.filter(slot => slot.risk).length
-  let status = '预计容量充足'
-  if (plan.confidence === 'low') status = '低置信度，仅供观察'
-  else if (hoursShort >= 3) status = '多时段缺口，需复核容量'
-  else if (hoursShort) status = '短时缺口，继续观察'
-  else if (hoursAtRisk) status = '可用容量偏低'
-  return { status, slots, hoursShort, hoursAtRisk }
+  const first = slots.find(slot => slot.risk)
+  const sustained = slots.find((slot, i) => slot.short && slots[i + 1]?.short)
+  return { slots, hoursShort, hoursAtRisk, first, sustained, metrics }
 }

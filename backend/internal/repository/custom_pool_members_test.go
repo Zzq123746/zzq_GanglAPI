@@ -44,6 +44,9 @@ func TestScopedPoolMembersSingleQuery(t *testing.T) {
 	result, err := repo.ScopedPoolMembers(ctx)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
+	require.Len(t, result[0].Supply, 1)
+	require.Equal(t, []service.PoolSupply{{ID: 3, Expires: now.Unix()}, {ID: 8, Ready: now.Unix()}}, result[1].Supply)
+	result[0].Supply, result[1].Supply = nil, nil
 	require.Equal(t, []service.PoolMembers{
 		{Platform: "anthropic", AccountIDs: []int64{9}, Available: 1},
 		{Platform: "openai", AccountIDs: []int64{3, 7, 8, 10, 12}, Available: 1, Paused503: 1, Limited: 1, Failed: 1, Disabled: 1, Expiring24h: 1},

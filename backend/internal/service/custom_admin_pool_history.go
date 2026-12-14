@@ -15,21 +15,23 @@ type PoolHistoryDay struct {
 }
 
 type PoolHistoryHour struct {
-	At       int64 `json:"at"`
-	Requests int64 `json:"requests"`
-	Tokens   int64 `json:"tokens"`
+	ActiveAccounts int   `json:"active_accounts,omitempty"` // Distinct accounts with recorded usage in this hour.
+	At             int64 `json:"at"`
+	Requests       int64 `json:"requests"`
+	Tokens         int64 `json:"tokens"`
 }
 
 type PoolHistoryPlatform struct {
-	Platform   string            `json:"platform"`
-	Accounts   int               `json:"accounts"`
-	AccountIDs []int64           `json:"account_ids"`
-	Days       []PoolHistoryDay  `json:"days"`
-	Hours      []PoolHistoryHour `json:"hours"`
-	Forecast   *PoolForecast     `json:"forecast,omitempty"`
-	Health     *PoolMembers      `json:"health,omitempty"`
-	Reports    []PoolPeriod      `json:"reports,omitempty"`
-	Anomaly    string            `json:"anomaly,omitempty"`
+	Platform    string            `json:"platform"`
+	Accounts    int               `json:"accounts"`
+	AccountIDs  []int64           `json:"account_ids"`
+	Days        []PoolHistoryDay  `json:"days"`
+	Hours       []PoolHistoryHour `json:"hours"`
+	Forecast    *PoolForecast     `json:"forecast,omitempty"`
+	Health      *PoolMembers      `json:"health,omitempty"`
+	Reports     []PoolPeriod      `json:"reports,omitempty"`
+	TokenReport *PoolTokenReport  `json:"token_report,omitempty"`
+	Anomaly     string            `json:"anomaly,omitempty"`
 }
 
 type PoolHistory struct {

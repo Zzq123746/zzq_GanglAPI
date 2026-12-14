@@ -33,6 +33,13 @@ func scopedQuotaProjection(s *entsql.Selector) string {
 	return "CASE WHEN lower(" + s.C(dbaccount.FieldType) + ") IN ('apikey','bedrock','service_account') THEN jsonb_strip_nulls(jsonb_build_object(" + strings.Join(fields, ", ") + ")) ELSE '{}'::jsonb END AS pool_quota"
 }
 
+func scopedUsageProjection(s *entsql.Selector) string {
+	extra := s.C(dbaccount.FieldExtra)
+	return "jsonb_strip_nulls(jsonb_build_object('codex_usage_updated_at', " + extra + "->'codex_usage_updated_at'," +
+		" 'codex_5h_used_percent', " + extra + "->'codex_5h_used_percent', 'codex_5h_reset_at', " + extra + "->'codex_5h_reset_at'," +
+		" 'codex_7d_used_percent', " + extra + "->'codex_7d_used_percent', 'codex_7d_reset_at', " + extra + "->'codex_7d_reset_at')) AS extra"
+}
+
 func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.PaginationParams, platform, kind, status, search string, groupID int64) ([]service.Account, int64, error) {
 	principal := adminaccess.FromContext(ctx)
 	if principal == nil {
@@ -179,7 +186,7 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 			a.CreatedAt = identity.CreatedAt
 		}
 	}
-	// 仅为本页已获额度权限的账户批量加载三个周额度快照字段。
+	// 仅为本页已获额度权限的账户批量加载5 小时和 7 天额度快照。
 	usageIDs := make([]int64, 0, len(accounts))
 	usageAccounts := make(map[int64]*service.Account)
 	for i := range accounts {
@@ -195,10 +202,7 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 			Extra json.RawMessage `json:"extra"`
 		}
 		err := r.client.Account.Query().Where(dbaccount.IDIn(usageIDs...)).Select(dbaccount.FieldID).
-			Aggregate(func(s *entsql.Selector) string {
-				extra := s.C(dbaccount.FieldExtra)
-				return "jsonb_strip_nulls(jsonb_build_object('codex_usage_updated_at', " + extra + "->'codex_usage_updated_at', 'codex_7d_used_percent', " + extra + "->'codex_7d_used_percent', 'codex_7d_reset_at', " + extra + "->'codex_7d_reset_at')) AS extra"
-			}).Scan(ctx, &snapshots)
+			Aggregate(scopedUsageProjection).Scan(ctx, &snapshots)
 		if err != nil {
 			return nil, 0, err
 		}

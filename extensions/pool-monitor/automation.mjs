@@ -1,4 +1,5 @@
-import { forecast, capacity } from './forecast.mjs'
+import { tokenOutlook } from './quota.mjs'
+import { forecast, capacity, capacityReference } from './forecast.mjs'
 import { digest } from './digest.mjs'
 
 export function limitKey(origin, platform) {
@@ -34,15 +35,27 @@ export function monitor({ snapshot, history, origin, limits, previous }) {
       if (!previous?.signals?.includes(key) && !messages.includes(message)) messages.push(message)
     }
     const settings = limits[limitKey(origin, platform.platform)]
-    if (snapshot.verified === false || !settings || !Object.keys(settings).length) continue
+    if (snapshot.verified === false) continue
     const plan = forecast(platform.forecast, history.current_hour, history.timezone)
     if (!plan.ready || plan.confidence === 'low') continue
     const members = rows.filter(row => row.stats && row.platform === platform.platform)
-    const result = capacity(plan, members, settings)
-    if (result.hoursAtRisk > 0) risks.push(platform.platform)
-  }
-  if (risks.some(platform => !previous?.risks?.includes(platform))) {
-    messages.push('未来 24 小时 P90 用量存在容量风险')
+    const { limits: reference, sources } = capacityReference(platform.hours, history.current_hour, history.timezone, settings)
+    const manual = Object.keys(reference).filter(k => sources[k] === 'manual')
+    const custom = manual.length && capacity(plan, members, Object.fromEntries(manual.map(k => [k, reference[k]])))
+    const typical = capacity(plan, members, reference, 24, 'p50')
+    const balance = tokenOutlook(platform.tokenReport, 24)
+    if (balance?.complete && balance.sustained) {
+      risks.push(platform.platform)
+      if (!previous?.risks?.includes(platform.platform)) messages.push(platform.platform + ' 预计整池 Token 持续紧张，请复核容量')
+      continue
+    }
+    if (!custom?.first && (!typical.sustained || balance || platform.platform === 'openai')) continue
+    risks.push(platform.platform)
+    if (!previous?.risks?.includes(platform.platform)) {
+      const start = (typical.sustained || custom.first).label.split(' GMT')[0]
+      messages.push(platform.platform + ' ' + start + (typical.sustained ?
+        ' 起即使解除限流，常规用量仍可能连续两小时超出承载范围' : ' 高需求可能超过手动设置的容量'))
+    }
   }
   const summary = digest(history, previous?.summary)
   const labels = { daily: '日报', weekly: '周报', monthly: '月报' }

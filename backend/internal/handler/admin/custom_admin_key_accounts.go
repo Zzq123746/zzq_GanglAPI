@@ -113,7 +113,7 @@ func scopedAdminAccountDTO(a *service.Account, p adminaccess.Policy) gin.H {
 		if extra == nil {
 			extra = gin.H{}
 		}
-		for _, key := range []string{"codex_usage_updated_at", "codex_7d_used_percent", "codex_7d_reset_at"} {
+		for _, key := range []string{"codex_usage_updated_at", "codex_5h_used_percent", "codex_5h_reset_at", "codex_7d_used_percent", "codex_7d_reset_at"} {
 			if value, ok := a.Extra[key]; ok {
 				extra[key] = value
 			}

@@ -1,3 +1,4 @@
+import { quotaLabel } from './quota.mjs'
 import { matchesStatus, permissionFor, siteOrigin } from './pool.mjs'
 import { renderAnalytics } from './analytics.mjs'
 import { limitKey } from './automation.mjs'
@@ -26,6 +27,21 @@ function renderList() {
     const name = element('strong', row.name || '未命名')
     name.title = row.name
     info.append(name, element('small', row.platform + ' · #' + row.id))
+    if (row.quota) {
+      const clock = value => new Date(value).toLocaleString('zh-CN', {
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+      })
+      const details = document.createElement('details')
+      details.className = 'quota'
+      const summary = element('summary', quotaLabel(row.quota))
+      details.append(summary)
+      if (row.quota.observed) details.append(element('small', '采样 ' + clock(row.quota.observed)))
+      for (const key of ['5h', '7d']) {
+        if (row.quota[key]?.reset) details.append(element('small', key + ' 重置 ' + clock(row.quota[key].reset)))
+      }
+      if (!row.quota.observed) details.append(element('small', '暂无有效采样时间'))
+      li.append(details)
+    }
     const label = !row.groups && row.kind === 'ok' ? '待核实' : row.label
     const status = element('span', row.confirmed ? label + ' · 持续' : label)
     if (row.groups?.length > 1) {
@@ -43,7 +59,7 @@ function renderList() {
         month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
       }) + ' 恢复'))
     }
-    li.append(info, status)
+    li.prepend(info, status)
     list.append(li)
   }
   if (!list.childElementCount) list.append(element('p', rows.length ? '无匹配账号' : '授权范围内暂无账号'))

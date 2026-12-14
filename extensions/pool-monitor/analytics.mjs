@@ -1,4 +1,5 @@
-import { forecast, capacity, chartSeries } from './forecast.mjs'
+import { quotaCondition, tokenOutlook } from './quota.mjs'
+import { forecast, capacity, capacityReference, chartSeries } from './forecast.mjs'
 import { buildReports, reportCSV, hourlyReport } from './reports.mjs'
 import { limitKey } from './automation.mjs'
 
@@ -11,7 +12,7 @@ const cycle = $('#cycle')
 let data
 let reports
 let pool
-let metric = 'requests'
+let metric = 'tokens'
 let selectedHour = 0
 let view
 let plan
@@ -83,31 +84,156 @@ function showCycle() {
 let horizon = 24
 let backtest = false
 let plotted
-let risk
+let reference
 const percent = n => n == null ? '暂无' : (n * 100).toFixed(1) + '%'
 
+function showBalance() {
+  const panel = $('#balance')
+  const report = pool.tokenReport
+  panel.hidden = backtest || !report || !data.snapshot.verified
+  if (panel.hidden) return
+  const label = seconds => new Date(seconds * 1000).toLocaleString('zh-CN', {
+    timeZone: data.history.timezone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  })
+  const reserve = $('#reserve')
+  reserve.replaceChildren()
+  const note = text => reserve.append(node('small', text))
+  const summary = $('#balance summary strong')
+  const outlook = tokenOutlook(report, horizon)
+  const high = tokenOutlook(report, horizon, 'high')
+  const missing = report.eligible - report.known
+  summary.textContent = !report.known ? '整池 Token 余量未知' :
+    (missing ? '已知约剩 ' : '整池约剩 ') + short(report.remaining) + ' Token'
+  $('#balance summary span').textContent = '覆盖 ' + report.known + '/' + report.eligible
+  panel.classList.toggle('caution', Boolean(outlook?.first || missing))
+  note(label(report.at) + ' 采样 · 近 10 分钟用了 ' + short(report.ten) + ' Token，近 1 小时用了 ' + short(report.hour) + '。')
+  note('统计范围 ' + members.length + ' 个号，' + report.eligible + ' 个正常或暂时受限，' + report.waiting + ' 个待恢复，' + missing + ' 个余量未知。')
+  if (report.reset) note('最近一次额度重置预计在 ' + label(report.reset) + '。')
+  if (report.waiting) {
+    note('等待恢复的账号目前另有约 ' + short(report.waitingTokens) + ' 已知 Token，暂不计入可用量。')
+    if (report.recoveries.length) {
+      const batches = new Map()
+      for (const at of report.recoveries) batches.set(label(at), (batches.get(label(at)) ?? 0) + 1)
+      for (const [at, n] of batches) note(at + ' 预计恢复 ' + n + ' 个号')
+    }
+    if (report.uncertain) note(report.uncertain + ' 个号将在恢复前到期，已排除。')
+  }
+  if (outlook) {
+    note('从现在起约 ' + horizon + ' 小时，常规需求约 ' + short(outlook.demand) + ' Token。' +
+      (outlook.first ? '预计 ' + label(outlook.first.at) + ' 所在时段开始紧张，已知余量合计差约 ' + short(outlook.gap) + '。' :
+        '预计到时还剩约 ' + short(outlook.remaining) + '。'))
+    if (outlook.last) {
+      note(!outlook.afterKnown ? '最后一批恢复超出本次观察时段。' :
+        outlook.afterGap ? '最后一批恢复后仍有约 ' + short(outlook.afterGap) + ' Token 缺口。' : '最后一批恢复后，已知余量预计能覆盖后续需求。')
+      note('若恢复推迟 30 分钟，常规需求下预计总缺口约 ' + short(outlook.delayedGap) + ' Token。')
+    }
+    if (high) note('高需求情形预计总缺口约 ' + short(high.gap) + ' Token。')
+    if (missing) note('未计入余量未知的账号，暂不能据此确认整池需要扩容。')
+  } else {
+    note('需要授权额度读取，并有近期的双窗口使用率、重置时间和对应的用量日志。')
+  }
+  note('按各账号过去的消耗比例估算，模型、缓存和外部用量变化都会影响结果。')
+}
+
 function showCapacity() {
-  risk = data.snapshot.verified ? capacity(plan, members, limits, horizon) : null
-  $('#capacity summary span').textContent = !risk ? '请更新服务端核实可用数量' :
-    !risk.slots ? '未设单号上限，暂无法判断' :
-      plan.confidence === 'low' ? '预测不稳定，仅供参考' :
-        risk.hoursAtRisk ? '高需求时可能有 ' + risk.hoursAtRisk + ' 小时不够' : '预计够用（按高需求）'
-  $('#capacity').classList.toggle('caution', Boolean(risk?.hoursAtRisk))
+  const verified = data.snapshot.verified
+  const quantile = $('#quantile').value
+  const risk = verified ? capacity(plan, members, reference.limits, horizon, quantile) : null
+  const summary = $('#verdict')
   const decision = $('#decision')
   decision.replaceChildren()
-  if (risk?.slots) {
-    decision.append(node('small', '按高需求（P90）和已填写的上限估算，' + risk.hoursAtRisk + ' 小时可能不够，全部恢复后仍有 ' +
-      risk.hoursShort + ' 小时不足。'))
-    const slot = risk.slots[selectedHour]
-    const detail = slot.gaps.filter(g => g.risk).map(g => short(g.risk) + (g.key === 'requests' ? ' 次请求' : ' Token'))
-    decision.append(node('small', slot.label.split(' GMT')[0] + ' 预计可用 ' + slot.available + ' 个号，' +
-      (slot.risk ? '还差 ' + detail.join(' / ') : '预计够用')))
-  } else if (risk) {
-    decision.append(node('small', '填写一个账号每小时能稳定处理的请求次数或 Token 数量，至少填一项。'))
-  }
+  const manual = Object.values(reference.sources).filter(v => v === 'manual').length
+  const partial = risk?.metrics.length < 2
+  const source = manual === 2 ? '手动设置' : manual ? '含手动设置' : '自动估算'
+  $('#capacity summary span').textContent = !risk ? '请更新服务端' :
+    risk.metrics.length ? source + (partial ? ' · 仅' + (risk.metrics[0] === 'requests' ? '请求' : 'Token') : '') : '正在积累样本'
   for (const [i, button] of [...$('.chart').children].entries()) {
-    button.classList.toggle('warn', Boolean(risk?.slots?.[i].risk))
+    button.classList.toggle('warn', Boolean(risk?.slots[i].risk))
   }
+  if (!verified) {
+    summary.className = 'pending'
+    summary.replaceChildren(node('strong', '请更新服务端，核实账号可用数'))
+    return
+  }
+  const { first, hoursAtRisk, hoursShort, metrics, slots } = risk
+  const slot = slots[selectedHour]
+  const when = slot.label.split(' GMT')[0]
+  const low = plan.confidence === 'low'
+  const candidates = members.filter(row => row.kind === 'ok' || row.kind === 'limited')
+  const quota = quotaCondition(candidates)
+  const hasQuota = members.some(row => row.quota)
+  const incomplete = pool.platform === 'openai' && quota.full < candidates.length
+  const cautious = low || partial || incomplete || quota.low > 0
+  const worst = slots.reduce((a, b) => b.required - b.available > a.required - a.available ? b : a)
+  const context = horizon + ' 小时内'
+  let title
+  let reason
+  if (first) {
+    title = context + '有 ' + hoursAtRisk + ' 小时可能不够用'
+    reason = first.label.split(' GMT')[0] + ' 起' + (first.noSupply ? '无可用号' : '有压力')
+    if (slots.some(s => s.potential > s.available)) {
+      reason += hoursShort ? '，解限后仍有 ' + hoursShort + ' 小时紧张' : '，解限后有望缓解'
+    } else if (first.required && first.risk) {
+      reason += '，需约 ' + first.required + ' 个，预计可用 ' + first.available + ' 个'
+    }
+  } else if (!metrics.length) {
+    title = '还在积累用量，暂不能判断是否够用'
+    reason = '已记录 ' + reference.samples.requests.hours + ' 个活跃小时，需至少 24 小时并覆盖 3 天'
+  } else {
+    title = context + (cautious ? '用量在参考范围内' : '预计够用')
+    reason = '最紧张时约需 ' + worst.required + ' 个号，预计可用 ' + worst.available + ' 个'
+  }
+  const caveat = !metrics.length ? '' : low ? ' · 谨慎参考' : partial ? ' · 仅一项指标' : ''
+  summary.className = first || quota.low ? 'warning' : cautious ? 'pending' : ''
+  summary.replaceChildren(node('strong', title + caveat), node('small', reason))
+
+  if (hasQuota || incomplete) {
+    const line = !hasQuota ? '额度未授权，仅按历史用量估算' :
+      '双窗口额度已核实 ' + quota.full + '/' + candidates.length + ' · 低余额 ' + quota.low + ' · 已用完 ' + quota.blocked
+    summary.append(node('small', line))
+  }
+  const balance = tokenOutlook(pool.tokenReport, horizon)
+  if (balance && quantile === 'p50') {
+    const outlook = balance.complete && balance.sustained && !low ? (balance.last ? '恢复后仍持续紧张，建议评估扩容' : 'Token 持续紧张，建议评估扩容') :
+      !balance.complete ? '余量覆盖不全，暂缓扩容判断' :
+      balance.first ? (balance.last && balance.afterKnown && !balance.afterGap ? '恢复前有缺口，恢复后预计够用' : 'Token 可能吃紧，建议关注') :
+        first ? '余量可覆盖，小时用量偏高' : low ? '暂无明显缺口，预测需谨慎' : 'Token 暂无缺口，暂不建议扩容'
+    summary.className = balance.first || first ? 'warning' : low || !balance.complete ? 'pending' : ''
+    summary.replaceChildren(node('strong', outlook), node('small', '近 10 分钟用 ' + short(pool.tokenReport.ten) + ' · 从现在起 ' + horizon + 'h 需约 ' + short(balance.demand) + ' Token'))
+    const wait = balance.recovery ? '首批约 ' + Math.ceil((balance.recovery - pool.tokenReport.at) / 60) + ' 分钟后恢复' : ''
+    const gap = balance.first ? new Date(balance.first.at * 1000).toLocaleTimeString('zh-CN', {
+      timeZone: data.history.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }) + ' 起可能不足' : ''
+    if (gap || wait) summary.append(node('small', [gap, wait].filter(Boolean).join(' · ')))
+  }
+  const timing = slot.recovered ? '，含预计恢复的 ' + slot.recovered + ' 个号' : ''
+  decision.append(node('strong', when + ' 预计可用 ' + slot.available + ' 个号' + timing))
+  if (slot.available) {
+    const avg = key => short(Math.round(plan[key][quantile][selectedHour] / slot.available))
+    decision.append(node('small', '均摊后每号需处理约 ' + avg('requests') + ' 次请求、' + avg('tokens') + ' Token。'))
+  }
+  if (slot.required != null && !(slot.noSupply && slot.required === 0)) {
+    decision.append(node('small', '按所选用量约需 ' + number(slot.required) + ' 个号' +
+      (slot.risk ? '，预计少 ' + number(slot.required - slot.available) + ' 个。' : '，预计能覆盖。')))
+  }
+  if (slot.potential > slot.available) {
+    decision.append(node('small', '若临时限制解除，可用 ' + slot.potential + ' 个号。' +
+      (slot.short && slot.required ? '仍差约 ' + number(slot.required - slot.potential) + ' 个。' : '')))
+  }
+  if (hasQuota) {
+    decision.append(node('small', '正常及临时受限账号中，' + quota.known + ' 个有近期额度记录。任一窗口剩余不超过 10% 时提示低余额，耗尽则等重置。'))
+  } else if (incomplete) {
+    decision.append(node('small', '在受限密钥中勾选「读取及主动刷新授权账户额度与快照」后刷新插件，即可查看已采样的余额。'))
+  }
+  for (const key of ['requests', 'tokens']) {
+    const name = key === 'requests' ? '次请求' : 'Token'
+    const sample = reference.samples[key]
+    const value = reference.limits[key]
+    const basis = reference.sources[key] === 'manual' ? '手动设置' : '取 ' + sample.busy + ' 个忙时的中位数'
+    decision.append(node('small', value ? '每号每小时参考 ' + number(value) + ' ' + name + '，' + basis + '。' :
+      (key === 'requests' ? '请求' : 'Token') + ' 样本不足，已记录 ' + sample.hours + ' 小时，覆盖 ' + sample.days + ' 天。'))
+  }
+  decision.append(node('small', '按近 28 天忙时的实际用量估算，真实上限可能不同。503 暂停和错误账号需确认恢复后才计入。'))
 }
 
 function selectHour(i) {
@@ -223,7 +349,7 @@ function drawChart() {
   plotted = chartSeries(plan, metric, quantile, horizon, pool.hours, backtest)
   $('#compare').setAttribute('aria-pressed', backtest)
   $('#compare').textContent = backtest ? '返回预测' : '回看24h'
-  $('#horizon').hidden = $('#quantile').hidden = $('#capacity').hidden = backtest
+  $('#horizon').hidden = $('#quantile').hidden = $('#capacity').hidden = $('#verdict').hidden = backtest
   $('#replay').hidden = !backtest
   const totals = node('div')
   totals.className = 'metrics'
@@ -231,7 +357,7 @@ function drawChart() {
     const group = backtest ? plan[key].recent.p50 : plan[key][quantile].slice(0, horizon)
     const total = group.reduce((a, b) => a + b, 0)
     const switcher = node('button')
-    switcher.append(node('small', (backtest ? '24 小时预测' : horizon + ' 小时预计') + name + '量'), node('b', short(total)))
+    switcher.append(node('small', (backtest ? '24 小时预测' : '下个整点起 ' + horizon + 'h ') + name + '量'), node('b', short(total)))
     switcher.title = '逐小时 ' + (backtest ? 'P50' : quantile.toUpperCase()) + ' 之和 · ' + number(total)
     switcher.setAttribute('aria-pressed', key === metric)
     switcher.onclick = () => {
@@ -272,6 +398,7 @@ function drawChart() {
     $('#outlook').append(summary)
   }
   showQuality()
+  showBalance()
   selectHour(plotted.focus)
 }
 
@@ -279,12 +406,14 @@ function showForecast() {
   plan = forecast(pool.forecast, data.history.current_hour, data.history.timezone)
   $('#signal').textContent = pool.anomaly === 'spike' ? '上小时请求突增' :
     pool.anomaly === 'drop' ? '上小时请求骤降' : ''
-  $('#selectors').hidden = $('#quality').hidden = $('#capacity').hidden = !plan.ready
+  $('#selectors').hidden = $('#quality').hidden = $('#capacity').hidden = $('#verdict').hidden = !plan.ready
   if (!plan.ready) {
     backtest = false
+    showBalance()
     $('#outlook').replaceChildren(node('p', plan.status))
     return
   }
+  reference = capacityReference(pool.hours, data.history.current_hour, data.history.timezone, limits)
   $('#compare').hidden = !plan.requests.recent || !plan.tokens.recent
   if ($('#compare').hidden) backtest = false
   drawChart()
@@ -331,7 +460,7 @@ function update() {
   $('#health').hidden = !health
   $('#analytics').hidden = health
   const ready = Boolean(history && !history.error && !data.error)
-  $('#interval').textContent = health ? '每 5 分钟刷新' : '用量每小时刷新'
+  $('#interval').textContent = health ? '每 5 分钟刷新' : '每 10 分钟分析'
   $('#updated').textContent = health || ready ?
     '更新于 ' + new Date(health ? snapshot.updated : history.updated).toLocaleString('zh-CN') : ''
   $('#notice').textContent = ready ? '' : data.error ? '状态同步失败，统计已暂停' :
@@ -389,6 +518,7 @@ for (const key of ['requests', 'tokens']) {
     }
     chrome.storage.local.set({ [lastScope]: limits })
     data.limits[lastScope] = limits
+    reference = capacityReference(pool.hours, data.history.current_hour, data.history.timezone, limits)
     showCapacity()
     $('#capacity').scrollIntoView({ block: 'nearest' })
   }

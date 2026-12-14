@@ -93,7 +93,7 @@ func TestScopedAdminPermissionsPostgresFilters(t *testing.T) {
 
 func TestScopedAdminPermissionsWeeklySnapshotPostgres(t *testing.T) {
 	client, db := scopedPermissionsTestDB(t)
-	_, err := db.Exec(`UPDATE accounts SET credentials = '{"email":"test@example.com","access_token":"SECRET"}', extra = '{"email":"test@example.com","codex_usage_updated_at":"2026-10-25T00:00:00Z","codex_7d_used_percent":90,"codex_7d_reset_at":"2026-10-30T00:00:00Z","private":"SECRET"}'`)
+	_, err := db.Exec(`UPDATE accounts SET credentials = '{"email":"test@example.com","access_token":"SECRET"}', extra = '{"email":"test@example.com","codex_usage_updated_at":"2026-10-25T00:00:00Z","codex_5h_used_percent":40,"codex_5h_reset_at":"2026-10-25T02:00:00Z","codex_7d_used_percent":90,"codex_7d_reset_at":"2026-10-30T00:00:00Z","private":"SECRET"}'`)
 	require.NoError(t, err)
 	repo := newAccountRepositoryWithSQL(client, db, nil)
 	for _, tc := range []struct {
@@ -132,6 +132,8 @@ func TestScopedAdminPermissionsWeeklySnapshotPostgres(t *testing.T) {
 				}
 				if tc.want && row.ID == 1 {
 					want["codex_usage_updated_at"] = "2026-10-25T00:00:00Z"
+					want["codex_5h_used_percent"] = float64(40)
+					want["codex_5h_reset_at"] = "2026-10-25T02:00:00Z"
 					want["codex_7d_used_percent"] = float64(90)
 					want["codex_7d_reset_at"] = "2026-10-30T00:00:00Z"
 				}

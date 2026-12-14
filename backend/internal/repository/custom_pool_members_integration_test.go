@@ -46,6 +46,9 @@ func TestScopedPoolMembersPostgresRefresh(t *testing.T) {
 	repo := newAccountRepositoryWithSQL(nil, tx, nil)
 	result, err := repo.ScopedPoolMembers(ctx)
 	require.NoError(t, err)
+	for i := range result {
+		result[i].Supply = nil
+	}
 	require.Equal(t, []service.PoolMembers{
 		{Platform: "anthropic", AccountIDs: []int64{11}, Available: 1},
 		{Platform: "openai", AccountIDs: []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, Available: 2, Paused503: 1, Limited: 1, Failed: 1, Disabled: 1, Expiring24h: 1},
@@ -54,6 +57,9 @@ func TestScopedPoolMembersPostgresRefresh(t *testing.T) {
 	require.NoError(t, err)
 	result, err = repo.ScopedPoolMembers(ctx)
 	require.NoError(t, err)
+	for i := range result {
+		result[i].Supply = nil
+	}
 	require.Equal(t, []service.PoolMembers{
 		{Platform: "openai", AccountIDs: []int64{1}, Available: 1, Expiring24h: 1},
 	}, result)
@@ -105,4 +111,21 @@ func TestScopedPoolMatchesDashboard(t *testing.T) {
 	_, err = integrationDB.Exec(`UPDATE accounts SET extra='{"quota_limit":10,"quota_used":10}' WHERE type='apikey' AND id IN (SELECT account_id FROM account_groups WHERE group_id=$1)`, group)
 	require.NoError(t, err)
 	check(14)
+
+	_, err = integrationDB.Exec(`UPDATE accounts SET extra = '{"codex_5h_used_percent":40,"codex_7d_used_percent":73,"private":"SECRET"}' WHERE type='oauth' AND id IN (SELECT account_id FROM account_groups WHERE group_id=$1)`, group)
+	require.NoError(t, err)
+	principal := adminaccess.FromContext(ctx)
+	principal.Policy.Rules = append(principal.Policy.Rules, adminaccess.Rule{Permissions: []string{"accounts.usage.read"}, GroupIDs: []int64{group}, AccountTypes: []string{"oauth"}})
+	rows, _, err := repo.ScopedAdminList(ctx, pagination.PaginationParams{Page: 1, PageSize: 100}, "", "", "", "", 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 17)
+	for _, row := range rows {
+		require.NotContains(t, row.Extra, "private")
+		if row.Type == "oauth" {
+			require.Equal(t, float64(40), row.Extra["codex_5h_used_percent"])
+			require.Equal(t, float64(73), row.Extra["codex_7d_used_percent"])
+		} else {
+			require.NotContains(t, row.Extra, "codex_5h_used_percent")
+		}
+	}
 }

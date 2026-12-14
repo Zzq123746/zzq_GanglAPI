@@ -13,14 +13,15 @@ import (
 )
 
 type PoolMembers struct {
-	Platform    string  `json:"-"`
-	AccountIDs  []int64 `json:"-"`
-	Available   int     `json:"available"`
-	Paused503   int     `json:"paused_503"`
-	Limited     int     `json:"limited"`
-	Failed      int     `json:"failed"`
-	Disabled    int     `json:"disabled"`
-	Expiring24h int     `json:"expiring_24h"`
+	Platform    string       `json:"-"`
+	Supply      []PoolSupply `json:"-"`
+	AccountIDs  []int64      `json:"-"`
+	Available   int          `json:"available"`
+	Paused503   int          `json:"paused_503"`
+	Limited     int          `json:"limited"`
+	Failed      int          `json:"failed"`
+	Disabled    int          `json:"disabled"`
+	Expiring24h int          `json:"expiring_24h"`
 }
 
 type PoolPeriod struct {
@@ -37,6 +38,7 @@ type poolMonitorStore interface {
 	ScopedPoolHistoryReader
 	ScopedPoolToday(context.Context) (*PoolHistory, error)
 	ScopedPoolMembers(context.Context) ([]PoolMembers, error)
+	ScopedPoolLoad(context.Context, time.Time, []PoolMembers) (map[string]PoolLoad, error)
 	LoadPoolCache(context.Context, string) (*PoolHistory, error)
 	TouchPoolCache(context.Context, string) error
 	SavePoolCache(context.Context, string, *PoolHistory) error
@@ -118,6 +120,19 @@ func matchesPool(h *PoolHistory, members []PoolMembers) bool {
 	return true
 }
 
+// Older cache entries have usage totals but no historical account counts.
+// Backfill them once, including on an upgrade during the current day.
+func missingPoolActivity(h *PoolHistory) bool {
+	for _, p := range h.Platforms {
+		for _, hour := range p.Hours {
+			if hour.At >= h.CurrentHour-28*86400 && hour.Requests > 0 && hour.ActiveAccounts == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func samePoolHealth(h *PoolHistory, members []PoolMembers) bool {
 	for i, p := range h.Platforms {
 		a, b := p.Health, members[i]
@@ -169,10 +184,10 @@ func (m *poolMonitor) refresh(ctx context.Context, store poolMonitorStore, id st
 	now := timezone.Now()
 	midnight := timezone.StartOfDay(now)
 	current := now.Add(-time.Duration(now.Minute()) * time.Minute).Truncate(time.Minute).Unix()
-	full := !matchesPool(cached, members) || cached.Today != now.Format(time.DateOnly) ||
+	full := !matchesPool(cached, members) || missingPoolActivity(cached) || cached.Today != now.Format(time.DateOnly) ||
 		cached.Timezone != now.Location().String() || cached.CurrentHour > current ||
 		(current-midnight.Unix())%3600 != 0
-	changed := full || !background || cached.CurrentHour != current
+	changed := full || !background || cached.CurrentHour != current || now.Unix()/600 != cached.SampledAt/600
 	if !changed && samePoolHealth(cached, members) {
 		// Don't rewrite a 90-day JSON document for an unchanged heartbeat.
 		return cached, store.TouchPoolCache(ctx, id)
@@ -195,6 +210,10 @@ func (m *poolMonitor) refresh(ctx context.Context, store poolMonitorStore, id st
 	if !matchesPool(cached, members) || cached.CurrentHour != current {
 		return nil, errors.New("号池或时间窗口已变化")
 	}
+	loads, err := store.ScopedPoolLoad(ctx, now, members)
+	if err != nil {
+		return nil, err
+	}
 	for i := range cached.Platforms {
 		p := &cached.Platforms[i]
 		p.Health = &members[i]
@@ -202,6 +221,10 @@ func (m *poolMonitor) refresh(ctx context.Context, store poolMonitorStore, id st
 			p.Forecast = ForecastPoolHours(p.Hours, current, now.Location())
 			p.Anomaly = poolTrafficSignal(p.Hours, current)
 			p.Reports = closedPoolPeriods(p.Hours, midnight)
+		}
+		p.TokenReport = nil
+		if load, ok := loads[p.Platform]; ok {
+			p.TokenReport = assessPoolTokens(now, current, members[i], load, p.Forecast)
 		}
 	}
 	cached.SampledAt = now.Unix()

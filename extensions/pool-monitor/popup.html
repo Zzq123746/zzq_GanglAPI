@@ -24,7 +24,7 @@
     <label>受限管理员密钥<input type="password" id="key" required autocomplete="off" placeholder="adm_sc_…"></label>
     <label class="remember"><input id="remember" type="checkbox">在这台设备记住站点与密钥</label>
     <button id="connect">连接号池</button>
-    <small><svg><use href="lucide.svg#shield"/></svg>受限权限 · 账号查看与用量统计</small>
+    <small><svg><use href="lucide.svg#shield"/></svg>受限权限 · 账号查看、用量统计、额度读取（可选）</small>
   </form>
   <main hidden>
     <div id="tabs" role="group" aria-label="监测视图">
@@ -66,18 +66,24 @@
           </select>
           <button id="compare" aria-pressed="false">回看24h</button>
         </div>
+        <details id="balance" hidden>
+          <summary><strong></strong><span></span></summary>
+          <div id="reserve"></div>
+        </details>
+        <div id="verdict" role="status" hidden></div>
         <div id="outlook"></div>
         <details id="quality">
           <summary><strong></strong><span></span></summary>
           <div id="model"></div>
         </details>
         <details id="capacity">
-          <summary><strong>容量够用吗？</strong><span></span></summary>
-          <div id="limits">
-          <label>每个号每小时请求上限<input id="requests" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
-          <label>每个号每小时 Token 上限<input id="tokens" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
-          </div>
+          <summary><strong>容量怎么算？</strong><span></span></summary>
           <div id="decision" aria-live="polite"></div>
+          <small>手动设置可选，留空自动估算</small>
+          <div id="limits">
+            <label>每号每小时请求数<input id="requests" type="number" min="1" max="1000000000000" placeholder="自动估算"></label>
+            <label>每号每小时 Token 数<input id="tokens" type="number" min="1" max="1000000000000" placeholder="自动估算"></label>
+          </div>
         </details>
       </div>
       <div id="reports" hidden>

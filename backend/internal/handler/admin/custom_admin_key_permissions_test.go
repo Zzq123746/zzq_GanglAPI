@@ -102,7 +102,7 @@ func TestScopedAdminPermissionPaginationContract(t *testing.T) {
 }
 
 func (s *scopedPermissionAccountService) GetAccount(context.Context, int64) (*service.Account, error) {
-	return &service.Account{ID: 1, Platform: "openai", Type: "oauth", GroupIDs: []int64{2, 3}, Credentials: map[string]any{"email": "test@example.com", "plan_type": "plus", "access_token": "SECRET"}, Extra: map[string]any{"email": "test@example.com", "codex_usage_updated_at": "2026-10-24T00:00:00Z", "codex_7d_used_percent": 100, "codex_7d_reset_at": "2026-10-30T00:00:00Z", "private": "SECRET"}}, nil
+	return &service.Account{ID: 1, Platform: "openai", Type: "oauth", GroupIDs: []int64{2, 3}, Credentials: map[string]any{"email": "test@example.com", "plan_type": "plus", "access_token": "SECRET"}, Extra: map[string]any{"email": "test@example.com", "codex_usage_updated_at": "2026-10-24T00:00:00Z", "codex_5h_used_percent": 40, "codex_5h_reset_at": "2026-10-24T02:00:00Z", "codex_7d_used_percent": 100, "codex_7d_reset_at": "2026-10-30T00:00:00Z", "private": "SECRET"}}, nil
 }
 
 func TestScopedAdminPermissionIdentityAndUsageAreIndependent(t *testing.T) {
@@ -123,7 +123,9 @@ func TestScopedAdminPermissionIdentityAndUsageAreIndependent(t *testing.T) {
 		require.Contains(t, w.Body.String(), `"group_ids":[2]`)
 		a := adminaccess.Account{ID: 1, GroupIDs: []int64{2}, Type: "oauth", Platform: "openai"}
 		require.Equal(t, policy.AllowsAccount("accounts.identity.read", a), strings.Contains(w.Body.String(), "test@example.com"))
-		require.Equal(t, policy.AllowsAccount("accounts.usage.read", a), strings.Contains(w.Body.String(), "codex_7d_used_percent"))
+		for _, key := range []string{"codex_5h_used_percent", "codex_5h_reset_at", "codex_7d_used_percent", "codex_7d_reset_at", "codex_usage_updated_at"} {
+			require.Equal(t, policy.AllowsAccount("accounts.usage.read", a), strings.Contains(w.Body.String(), key))
+		}
 		w = httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/admin/accounts/1/usage?source=active&force=true", nil))
 		want := 404

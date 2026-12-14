@@ -19,6 +19,10 @@ type poolStoreStub struct {
 	reads, increments, saves, touches int
 }
 
+func (s *poolStoreStub) ScopedPoolLoad(context.Context, time.Time, []PoolMembers) (map[string]PoolLoad, error) {
+	return nil, nil
+}
+
 func (s *poolStoreStub) ScopedPoolMembers(context.Context) ([]PoolMembers, error) {
 	return s.scope, nil
 }
@@ -42,7 +46,7 @@ func poolWindow(m PoolMembers) *PoolHistory {
 	at := now.Add(-time.Duration(now.Minute()) * time.Minute).Truncate(time.Minute).Unix()
 	p := PoolHistoryPlatform{Platform: m.Platform, Accounts: len(m.AccountIDs), AccountIDs: m.AccountIDs,
 		Days:  []PoolHistoryDay{{Date: now.Format(time.DateOnly), Requests: 2}},
-		Hours: []PoolHistoryHour{{At: at, Requests: 2}}}
+		Hours: []PoolHistoryHour{{At: at, Requests: 2, ActiveAccounts: 1}}}
 	return &PoolHistory{Today: now.Format(time.DateOnly), Timezone: now.Location().String(), CurrentHour: at, Platforms: []PoolHistoryPlatform{p}}
 }
 func (s *poolStoreStub) ScopedPoolHistory(context.Context) (*PoolHistory, error) {
@@ -100,4 +104,21 @@ func TestPoolMonitorCalendarAndSignal(t *testing.T) {
 	hours[1].Requests = 100
 	require.Equal(t, "spike", poolTrafficSignal(hours, today.Unix()))
 	require.Equal(t, "drop", poolTrafficSignal(hours[2:], today.Unix()))
+}
+
+func TestPoolMonitorBackfillsActivityOnce(t *testing.T) {
+	member := PoolMembers{Platform: "openai", AccountIDs: []int64{7}, Available: 1}
+	store := &poolStoreStub{scope: []PoolMembers{member}, saved: poolWindow(member)}
+	store.saved.Platforms[0].Hours[0].ActiveAccounts = 0
+	var monitor poolMonitor
+	for range 2 {
+		h, err := monitor.refresh(context.Background(), store, "key", false)
+		require.NoError(t, err)
+		require.Equal(t, 1, h.Platforms[0].Hours[0].ActiveAccounts)
+	}
+	require.Equal(t, 1, store.reads)
+	require.Equal(t, 1, store.increments)
+	p := &store.saved.Platforms[0]
+	p.Hours = append(p.Hours, PoolHistoryHour{At: store.saved.CurrentHour - 29*86400, Requests: 1})
+	require.False(t, missingPoolActivity(store.saved))
 }

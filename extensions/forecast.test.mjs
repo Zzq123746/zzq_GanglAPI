@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { forecast, capacity, chartSeries } from './pool-monitor/forecast.mjs'
+import { forecast, capacity, capacityReference, chartSeries } from './pool-monitor/forecast.mjs'
 import { readPool, trackHealth } from './pool-monitor/pool.mjs'
 import { readHistory } from './pool-monitor/history.mjs'
 
@@ -99,7 +99,7 @@ test('P90 capacity reflects expiry, recovery, and the selected horizon', () => {
   assert.equal(capacity(plan, [rows[0], restricted], { requests: 80 }, 6).hoursShort, 0)
   assert.equal(capacity(plan, rows, { tokens: 100 }).hoursShort, 24)
   assert.equal(capacity(plan, [{ ...rows[0], expires: now * 1000 }], { requests: 1000 }).slots[0].available, 0)
-  assert.equal(capacity(plan, rows, {}).slots, undefined)
+  assert.equal(capacity(plan, rows, {}).slots[0].required, null)
 })
 
 test('old servers and invalid predictions preserve usage reports', async () => {
@@ -155,5 +155,51 @@ test('503 pauses never return to available capacity just because a timer elapsed
   const result = capacity(plan, accounts, { requests: 6 })
   assert.ok(result.slots.every(slot => slot.available === 15 && slot.gaps[0].risk === 10))
   assert.equal(result.hoursAtRisk, 24)
-  assert.equal(result.hoursShort, 0)
+  assert.equal(result.hoursShort, 24)
+})
+
+test('busy hours use observed activity, reject stale and incomplete samples, allow overrides', () => {
+  const hours = Array.from({ length: 48 }, (_, i) => ({
+    at: now - (i * 2 + 1) * 3600, active: 2, requests: i < 10 ? 200 : 80, tokens: 800
+  }))
+  hours[0].requests = 100000
+  hours[1].active = 1
+  hours.push({ at: now, requests: 1e8, tokens: 1e8, active: 1 })
+  hours.push({ at: now - 29 * 86400, requests: 1e8, tokens: 1e8, active: 1 })
+  const ref = list => capacityReference(list, now, 'UTC')
+  assert.deepEqual(ref(hours).limits, { requests: 100, tokens: 400 })
+  assert.deepEqual(ref(hours).samples.requests, { hours: 48, days: 4, busy: 10 })
+  assert.deepEqual(ref(hours.slice(0, 23)).limits, {})
+  assert.deepEqual(ref(hours.slice(0, 24)).limits, {})
+  assert.deepEqual(ref(hours.map(h => ({ ...h, active: null }))).limits, {})
+  assert.deepEqual(ref(hours.map(h => ({ ...h, at: h.at - 8 * 86400 }))).limits, {})
+  assert.deepEqual(capacityReference(hours, now, 'UTC', { requests: 180 }).limits, { requests: 180, tokens: 400 })
+})
+
+test('a temporary limit is distinct from a persistent shortfall, and scenarios follow the chart', () => {
+  const plan = forecast(model(), now, 'UTC')
+  const limited = { kind: 'limited', until: (now + 5400) * 1000 }
+  const accounts = [{ kind: 'ok' }, limited, { kind: 'paused' }, { kind: 'error' }]
+  const usual = capacity(plan, accounts, { requests: 40 }, 3, 'p50')
+  assert.equal(usual.hoursAtRisk, 1)
+  assert.equal(usual.slots[0].required, 2)
+  assert.equal(usual.slots[0].potential, 2)
+  assert.equal(usual.slots[1].recovered, 1)
+  assert.equal(usual.hoursShort, 0)
+  const high = capacity(plan, accounts, { requests: 40 }, 3, 'p90')
+  assert.equal(high.hoursShort, 3)
+  assert.equal(high.sustained, high.slots[0])
+  assert.equal(capacity(plan, [], {}, 2).hoursAtRisk, 2)
+  assert.equal(capacity(plan, accounts, { tokens: 60 }, 1, 'p50').slots[0].required, 3)
+})
+
+test('only valid per-hour active counts enter capacity estimates without hiding reports', async () => {
+  for (const active_accounts of [1, 0, null, 2, '1', undefined]) {
+    const response = structuredClone(data)
+    response.platforms[0].hours.push({ at: data.current_hour, requests: 1, tokens: 20, active_accounts })
+    response.platforms[0].days.push({ date: data.today, requests: 1, tokens: 20 })
+    const history = await readHistory(config, { rows, updated: 1 }, null,
+      async () => Response.json({ code: 0, data: response }))
+    assert.equal(history.platforms[0].hours[0].active, active_accounts === 1 ? 1 : null)
+  }
 })
