@@ -71,7 +71,7 @@ func (r *accountRepository) ScopedPoolMembers(ctx context.Context) ([]service.Po
 		m.Disabled += counts.Unschedulable
 		if counts.Available == 1 || (a.Status == service.StatusActive && a.Schedulable && counts.Paused503 == 0 &&
 			(a.IsRateLimited() || a.IsOverloaded() || (a.TempUnschedulableUntil != nil && a.TempUnschedulableUntil.After(time.Now()))) &&
-			!(a.SupportsAccountQuota() && a.IsQuotaExceeded())) {
+			(!a.SupportsAccountQuota() || !a.IsQuotaExceeded())) {
 			entry := service.PoolSupply{ID: a.ID}
 			for _, until := range []*time.Time{a.RateLimitResetAt, a.OverloadUntil, a.TempUnschedulableUntil} {
 				if until != nil && until.After(time.Now()) {
