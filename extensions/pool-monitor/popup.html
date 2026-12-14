@@ -18,16 +18,18 @@
     </nav>
   </header>
   <p id="error" role="alert"></p>
+  <p id="loading" role="status">正在恢复连接…</p>
   <form hidden autocomplete="off">
     <label>GanglAPI 站点<input type="url" id="site" required placeholder="https://api.example.com" spellcheck="false"></label>
     <label>受限管理员密钥<input type="password" id="key" required autocomplete="off" placeholder="adm_sc_…"></label>
-    <small><svg><use href="lucide.svg#shield"/></svg>账号查看 · 用量统计（可选） · 仅本次会话</small>
+    <label class="remember"><input id="remember" type="checkbox">在这台设备记住站点与密钥</label>
     <button id="connect">连接号池</button>
+    <small><svg><use href="lucide.svg#shield"/></svg>受限权限 · 账号查看与用量统计</small>
   </form>
   <main hidden>
     <div id="tabs" role="group" aria-label="监测视图">
-      <button data-view="health" aria-pressed="true">账号状态</button>
-      <button data-view="forecast" aria-pressed="false">容量预测</button>
+      <button data-view="health" aria-pressed="false">账号状态</button>
+      <button data-view="forecast" aria-pressed="true">容量预测</button>
       <button data-view="reports" aria-pressed="false">用量报告</button>
     </div>
     <section id="health">
@@ -44,11 +46,11 @@
       <div id="tools">
         <select id="platform" aria-label="统计平台"></select>
         <small id="coverage"></small>
+        <p id="signal" role="status"></p>
       </div>
       <div id="forecast" hidden>
-        <div id="model"><strong></strong><small></small></div>
-        <p id="signal" role="status"></p>
         <div id="selectors">
+          <strong id="replay" hidden>最近 24 个完整小时</strong>
           <div id="horizon" role="group" aria-label="预测时长">
             <button data-value="1">1h</button>
             <button data-value="3">3h</button>
@@ -56,19 +58,27 @@
             <button data-value="12">12h</button>
             <button data-value="24" aria-pressed="true">24h</button>
           </div>
-          <div id="quantile" role="group" aria-label="小时预测分位数">
-            <button data-value="p50">P50</button>
-            <button data-value="p80">P80</button>
-            <button data-value="p90" aria-pressed="true">P90</button>
-            <button data-value="p95">P95</button>
-          </div>
+          <select id="quantile" aria-label="小时预测分位数">
+            <option value="p50">常规 P50</option>
+            <option value="p80">偏高 P80</option>
+            <option value="p90">高需求 P90</option>
+            <option value="p95">高峰 P95</option>
+          </select>
+          <button id="compare" aria-pressed="false">24h 回测</button>
         </div>
         <div id="outlook"></div>
-        <div id="limits">
+        <details id="quality">
+          <summary><strong></strong><span></span></summary>
+          <div id="model"><strong></strong><small></small></div>
+        </details>
+        <details id="capacity">
+          <summary><strong>单号容量</strong><span></span></summary>
+          <div id="limits">
           <label>单号每小时请求容量<input id="requests" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
           <label>单号每小时 Token 容量<input id="tokens" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
-        </div>
-        <div id="decision" aria-live="polite"></div>
+          </div>
+          <div id="decision" aria-live="polite"></div>
+        </details>
       </div>
       <div id="reports" hidden>
         <details id="digest"><summary>已结算周期汇总</summary><div></div></details>

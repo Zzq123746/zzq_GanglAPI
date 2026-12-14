@@ -20,6 +20,14 @@ function series(raw) {
     result[key] = points
     previous = points
   }
+  if (raw.learned === true) result.learned = true
+  const recent = raw.recent
+  if (raw.tested >= 24 && recent && ['p50', 'p90'].every(k =>
+    Array.isArray(recent[k]) && recent[k].length === 24 && recent[k].every(nonnegative) &&
+    nonnegative(recent[k].reduce((a, b) => a + b, 0))) &&
+      recent.p90.every((n, i) => n >= recent.p50[i])) {
+    result.recent = { p50: recent.p50, p90: recent.p90 }
+  }
   return result
 }
 
@@ -48,12 +56,29 @@ export function forecast(raw, currentHour, timezone) {
     timeZone: timezone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
     day: '2-digit', month: '2-digit', timeZoneName: 'shortOffset'
   })
-  const slots = model.requests.p50.map((_, i) => {
-    const at = currentHour + (i + 1) * hour
+  const makeSlots = start => model.requests.p50.map((_, i) => {
+    const at = currentHour + (i + start) * hour
     const p = Object.fromEntries(clock.formatToParts(at * 1000).map(part => [part.type, part.value]))
     return { at, slot: p.hour, label: p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute + ' ' + p.timeZoneName }
   })
-  return { ...model, ready: true, slots }
+  return { ...model, ready: true, slots: makeSlots(1), past: makeSlots(-24) }
+}
+
+export function chartSeries(plan, metric, quantile, horizon, hours, backtest) {
+  const slots = backtest ? plan.past : plan.slots.slice(0, horizon)
+  const series = plan[metric]
+  const readings = new Map(hours.map(h => [h.at, h[metric]]))
+  const oldest = plan.past.at(-1).at - (plan.sample_hours - 1) * hour
+  const actual = slots.map(({ at }) => {
+    const ref = backtest ? at : at - 24 * hour
+    if (ref < oldest || ref > plan.past.at(-1).at) return null
+    return readings.get(ref) ?? 0
+  })
+  const values = backtest ? series.recent.p50 : series[quantile].slice(0, horizon)
+  const upper = backtest ? series.recent.p90 : series.p90.slice(0, horizon)
+  const lower = backtest ? values : series.p50.slice(0, horizon)
+  const selected = backtest ? actual.map((n, i) => Math.abs(n - values[i])) : values
+  return { actual, values, slots, lower, upper, focus: selected.indexOf(Math.max(...selected)) }
 }
 
 export function capacity(plan, rows, limits, horizon = 24) {

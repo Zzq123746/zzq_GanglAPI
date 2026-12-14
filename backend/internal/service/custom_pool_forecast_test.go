@@ -105,6 +105,56 @@ func TestForecastPoolHoursPeaksAndQuantiles(t *testing.T) {
 	}
 }
 
+func TestForecastPoolRecentBacktestBlindToTargets(t *testing.T) {
+	hours := poolTestTraffic()
+	before := ForecastPoolHours(hours, poolTestNow, time.UTC)
+	require.NotNil(t, before.Requests.Recent)
+	for i := range poolDay + 1 {
+		hours[i].Requests *= 20
+		hours[i].Tokens *= 10
+	}
+	after := ForecastPoolHours(hours, poolTestNow, time.UTC)
+	require.Equal(t, before.Requests.Recent, after.Requests.Recent)
+	require.Equal(t, before.Tokens.Recent, after.Tokens.Recent)
+	require.NotEqual(t, before.Requests.P50, after.Requests.P50)
+	require.Equal(t, "low", after.Confidence)
+}
+
+func TestForecastPoolProfileAndRegression(t *testing.T) {
+	var slots [4*poolWeek + poolDay + 1]int
+	values := make([]float64, 4*poolWeek)
+	for i := range slots {
+		slots[i] = i % poolWeek
+		if i < len(values) {
+			values[i] = 100
+			if i%poolWeek < poolDay || i%poolWeek >= 6*poolDay {
+				values[i] = 25
+			}
+		}
+	}
+	values[len(values)-1] = 5000
+	profile, scale := poolProfile(values, slots[:])
+	require.Equal(t, 1.0, scale)
+	require.Equal(t, 25.0, profile[0])
+	require.Equal(t, 100.0, profile[23])
+	var models [poolDay]poolModels
+	for i := range models {
+		models[i] = poolModels{100, 0}
+	}
+	var regression poolRegressor
+	for range 8 {
+		regression.learn(models, values[:poolDay], poolModels{0.8, 0.2})
+	}
+	require.Less(t, regression.learnedLoss, regression.baseLoss)
+	require.Less(t, regression.coef[0], 0.5)
+	var total float64
+	for _, weight := range regression.coef {
+		require.GreaterOrEqual(t, weight, 0.0)
+		total += weight
+	}
+	require.InDelta(t, 1, total, 1e-9)
+}
+
 func BenchmarkForecastPoolHours(b *testing.B) {
 	hours := poolTestTraffic()
 	b.ReportAllocs()

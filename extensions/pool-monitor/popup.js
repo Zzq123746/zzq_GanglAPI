@@ -1,5 +1,6 @@
 import { permissionFor, siteOrigin } from './pool.mjs'
 import { renderAnalytics } from './analytics.mjs'
+import { limitKey } from './automation.mjs'
 
 const $ = selector => document.querySelector(selector)
 const filters = { all: '全部', ok: '正常', limited: '受限', error: '异常', off: '停用' }
@@ -73,8 +74,9 @@ function renderCounts() {
 
 async function render() {
   const state = await chrome.storage.session.get()
-  state.limits = await chrome.storage.local.get()
   const { config, snapshot, error } = state
+  const keys = state.history?.platforms?.map(p => limitKey(config.origin, p.platform)) ?? []
+  state.limits = await chrome.storage.local.get(keys)
   const confirmed = new Set(state.review?.incidents.filter(item => item.confirmed).map(item => item.id))
   const labels = { daily: '日报', weekly: '周报', monthly: '月报' }
   const items = state.review?.summary.items ?? []
@@ -82,12 +84,14 @@ async function render() {
   $('#digest div').replaceChildren(...items.map(item =>
     element('small', labels[item.key] + ' · ' + item.end + ' 截止 · ' + item.requests.toLocaleString() +
       ' 请求 · ' + item.tokens.toLocaleString() + ' Token')))
-  renderAnalytics(state)
+  $('#loading').hidden = true
+  if (!config || snapshot) renderAnalytics(state)
   $('form').hidden = !!config
-  $('main').hidden = $('nav').hidden = !config
+  $('main').hidden = !snapshot
+  $('nav').hidden = !config
   $('#host').textContent = config ? new URL(config.origin).host : 'GanglAPI'
-  $('#error').textContent = error ? error + '。以下为上次记录。' : ''
-  if (!config) {
+  $('#error').textContent = error ? error + (snapshot ? '。以下为上次记录。' : '。等待重新同步。') : ''
+  if (!snapshot) {
     selected = 'all'
     search.value = ''
     rows = []
@@ -109,6 +113,7 @@ async function submit(action) {
   try {
     const message = { action }
     if (action === 'connect') {
+      message.remember = $('#remember').checked
       message.origin = siteOrigin($('#site').value)
       message.key = $('#key').value.trim()
       if (!await chrome.permissions.request(permissionFor(message.origin))) {
@@ -116,6 +121,7 @@ async function submit(action) {
       }
     }
     const result = await chrome.runtime.sendMessage(message)
+    if (action === 'disconnect' && !result.error) $('form').reset()
     await render()
     if (result.error && !$('#error').textContent) $('#error').textContent = result.error
   } catch (err) {
@@ -153,4 +159,9 @@ search.oninput = renderList
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session') render()
 })
-render()
+async function openPopup() {
+  const result = await chrome.runtime.sendMessage({ action: 'restore' }).catch(() => ({ error: '连接服务未响应' }))
+  await render()
+  if (result.error && !$('#error').textContent) $('#error').textContent = result.error
+}
+openPopup()

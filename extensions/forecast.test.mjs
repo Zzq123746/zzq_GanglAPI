@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { forecast, capacity } from './pool-monitor/forecast.mjs'
+import { forecast, capacity, chartSeries } from './pool-monitor/forecast.mjs'
 import { readPool, trackHealth } from './pool-monitor/pool.mjs'
 import { readHistory } from './pool-monitor/history.mjs'
 
@@ -39,6 +39,32 @@ test('forecast follows server stages and uses the next whole hour in the server 
     assert.equal(forecast(raw, now, 'UTC').ready, false)
   }
   assert.match(forecast(null, now, 'UTC').status, /需更新/)
+})
+
+test('replay compares the last closed day and highlights the largest absolute miss', () => {
+  const raw = model()
+  raw.requests.recent = { p50: Array(24).fill(50), p90: Array(24).fill(100) }
+  const plan = forecast(raw, now, 'UTC')
+  const hours = [
+    { at: now - 24 * 3600, requests: 20 },
+    { at: now - 3600, requests: 220 },
+    { at: now, requests: 9000 }
+  ]
+  const replay = chartSeries(plan, 'requests', 'p95', 1, hours, true)
+  assert.equal(replay.actual.length, 24)
+  assert.equal(replay.actual[0], 20)
+  assert.equal(replay.actual[1], 0)
+  assert.equal(replay.actual[23], 220)
+  assert.equal(replay.focus, 23)
+  assert.equal(replay.values[0], 50)
+  const ahead = chartSeries(plan, 'requests', 'p95', 24, hours, false)
+  assert.equal(ahead.actual[22], 220)
+  assert.equal(ahead.actual[23], null)
+  assert.equal(ahead.values[0], 110)
+  raw.requests.recent.p90[2] = 20
+  const malformed = forecast(raw, now, 'UTC')
+  assert.equal(malformed.requests.recent, undefined)
+  assert.equal(malformed.ready, true)
 })
 
 test('malformed or crossing quantiles cannot drive capacity decisions', () => {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GanglAPI 号池监控",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "GanglAPI 号池健康监测、用量预测与日周月报。",
   "minimum_chrome_version": "102",
   "icons": { "128": "icon.png" },
