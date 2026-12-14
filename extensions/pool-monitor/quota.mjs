@@ -96,7 +96,7 @@ export function tokenOutlook(report, hours, scenario = 'typical') {
   const trim = list => list.filter(s => s.at < end).map(s => {
     if (s.end <= end) return s
     const fraction = (end - s.at) / (s.end - s.at)
-    return { ...s, demand: Math.round(s.demand * fraction), gap: Math.round(s.gap * fraction) }
+    return { ...s, end, demand: Math.round(s.demand * fraction), gap: Math.round(s.gap * fraction) }
   })
   const steps = trim(report[scenario])
   const complete = report.known === report.eligible
@@ -105,10 +105,74 @@ export function tokenOutlook(report, hours, scenario = 'typical') {
   const last = report.recoveries.at(-1)
   const after = last ? steps.filter(s => s.at >= last) : steps
   const gap = list => list.reduce((sum, s) => sum + s.gap, 0)
+  // A step spanning the recovery has no separate before/after totals.
+  const overlaps = Boolean(last && steps.some(s => s.at < last && s.end > last && s.gap))
   const afterGap = gap(after)
   const delayed = trim(report.delayed ?? [])
   const sustained = after.some((s, i) => s.gap > 0 && after[i + 1]?.gap > 0)
-  return { complete, first, gap: gap(steps), recovery, last, afterGap, sustained,
+  return { complete, first, gap: gap(steps), recovery, last, afterGap, overlaps, sustained,
     afterKnown: after.length > 0, delayedGap: gap(delayed), remaining: steps.at(-1)?.remaining,
     demand: steps.reduce((sum, s) => sum + s.demand, 0), steps }
+}
+
+// The report has aggregate coverage, not the IDs of the measured accounts.
+// Bound how many unmeasured accounts could help instead of adding an invented
+// balance or applying a per-account reference to the measured accounts twice.
+export function assessTokens(report, hours, members, hourly, scenario = 'typical') {
+  const outlook = tokenOutlook(report, hours, scenario)
+  if (!outlook) return null
+  const missing = report.eligible - report.known
+  const result = { ...outlook, missing, status: 'covered' }
+  if (!outlook.first) return result
+  const temporary = outlook.last && outlook.afterKnown && !outlook.afterGap && !outlook.overlaps
+  result.status = temporary ? 'temporary' : 'watch'
+  if (outlook.complete) {
+    if (outlook.sustained) result.status = 'pressure'
+    return result
+  }
+  if (outlook.sustained) result.status = 'review'
+  if (!Number.isSafeInteger(hourly) || hourly <= 0) return result
+
+  const candidates = members.filter(row => row.kind === 'ok' || row.kind === 'limited')
+  // Account status refreshes twice as often as the balance report.
+  if (candidates.length !== report.eligible) return result
+  const bounds = ({ at, end }) => {
+    const waiting = report.waiting - report.recoveries.filter(t => t <= at).length
+    const ready = report.eligible - report.waiting + report.recoveries.filter(t => t < end).length
+    let whole = 0
+    let any = 0
+    for (const row of candidates) {
+      const until = row.kind === 'ok' ? 0 : row.until
+      const expires = row.expires ?? Infinity
+      if (until <= at * 1000 && expires >= end * 1000 && !quotaBlocked(row.quota, at * 1000)) whole++
+      const stop = Math.min(end * 1000, expires)
+      if (Math.max(at * 1000, until) < stop && !quotaBlocked(row.quota, stop - 1)) any++
+    }
+    // Without shared IDs the unavailable sets may overlap, or be disjoint.
+    return { fewest: Math.max(0, whole - report.known - waiting),
+      most: Math.min(missing, ready, any) }
+  }
+  let saved = 0
+  let residual = 0
+  let previous = false
+  let direct = true
+  for (const step of outlook.steps) {
+    const rate = hourly * (step.end - step.at) / 3600
+    const { fewest, most } = bounds(step)
+    // Conservative case: count only whole intervals and cover gaps as they occur.
+    if (step.gap > Math.round(fewest * rate)) direct = false
+    // Optimistic case: allow partial availability for the whole interval and
+    // let earlier work save known tokens, even across a reset. Idle throughput
+    // cannot be banked, and later recovery cannot undo an earlier shortfall.
+    saved += Math.min(step.demand, Math.round(most * rate))
+    const deficit = Math.max(0, step.gap - saved)
+    saved = Math.max(0, saved - step.gap)
+    residual += deficit
+    const after = deficit > 0 && (!outlook.last || step.at >= outlook.last)
+    if (previous && after) result.status = 'pressure'
+    previous = after
+  }
+  result.residual = residual
+  if (direct) result.status = 'supported'
+  return result
 }

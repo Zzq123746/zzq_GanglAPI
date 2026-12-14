@@ -1,4 +1,4 @@
-import { tokenOutlook } from './quota.mjs'
+import { assessTokens } from './quota.mjs'
 import { forecast, capacity, capacityReference } from './forecast.mjs'
 import { digest } from './digest.mjs'
 
@@ -26,6 +26,7 @@ export function monitor({ snapshot, history, origin, limits, previous }) {
   if (confirmed) messages.push(confirmed + ' 个账号持续异常或受限')
   if (recovered) messages.push(recovered + ' 个账号状态恢复')
   const risks = []
+  const reviews = []
   const signals = []
   for (const platform of history?.platforms ?? []) {
     if (platform.anomaly === 'spike' || platform.anomaly === 'drop') {
@@ -43,15 +44,26 @@ export function monitor({ snapshot, history, origin, limits, previous }) {
     const manual = Object.keys(reference).filter(k => sources[k] === 'manual')
     const custom = manual.length && capacity(plan, members, Object.fromEntries(manual.map(k => [k, reference[k]])))
     const typical = capacity(plan, members, reference, 24, 'p50')
-    const balance = tokenOutlook(platform.tokenReport, 24)
-    if (balance?.complete && balance.sustained) {
+    const balance = assessTokens(platform.tokenReport, 24, members, reference.tokens)
+    if (balance?.status === 'pressure') {
       risks.push(platform.platform)
-      if (!previous?.risks?.includes(platform.platform)) messages.push(platform.platform + ' 预计整池 Token 持续紧张，请复核容量')
+      if (!previous?.risks?.includes(platform.platform) || previous.reviews?.includes(platform.platform)) {
+        messages.push(platform.platform + (balance.complete ? ' 预计整池 Token 持续紧张，请复核容量' :
+          ' 计入未测账号的参考用量后仍可能持续紧张，请评估扩容'))
+      }
+      continue
+    }
+    if (balance?.status === 'review' && !custom?.first) {
+      risks.push(platform.platform)
+      reviews.push(platform.platform)
+      if (!previous?.risks?.includes(platform.platform)) {
+        messages.push(platform.platform + ' 已知余量持续不足，请核实其余 ' + balance.missing + ' 个账号的额度')
+      }
       continue
     }
     if (!custom?.first && (!typical.sustained || balance || platform.platform === 'openai')) continue
     risks.push(platform.platform)
-    if (!previous?.risks?.includes(platform.platform)) {
+    if (!previous?.risks?.includes(platform.platform) || previous.reviews?.includes(platform.platform)) {
       const start = (typical.sustained || custom.first).label.split(' GMT')[0]
       messages.push(platform.platform + ' ' + start + (typical.sustained ?
         ' 起即使解除限流，常规用量仍可能连续两小时超出承载范围' : ' 高需求可能超过手动设置的容量'))
@@ -60,5 +72,5 @@ export function monitor({ snapshot, history, origin, limits, previous }) {
   const summary = digest(history, previous?.summary)
   const labels = { daily: '日报', weekly: '周报', monthly: '月报' }
   if (summary.due.length) messages.push(summary.due.map(k => labels[k]).join('、') + '已生成')
-  return { updated, incidents, risks, signals, summary, messages }
+  return { updated, incidents, risks, reviews, signals, summary, messages }
 }

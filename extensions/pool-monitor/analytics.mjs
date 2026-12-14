@@ -1,4 +1,4 @@
-import { quotaCondition, tokenOutlook } from './quota.mjs'
+import { assessTokens, quotaCondition, tokenOutlook } from './quota.mjs'
 import { forecast, capacity, capacityReference, chartSeries } from './forecast.mjs'
 import { buildReports, reportCSV, hourlyReport } from './reports.mjs'
 import { limitKey } from './automation.mjs'
@@ -85,9 +85,11 @@ let horizon = 24
 let backtest = false
 let plotted
 let reference
+let balance
 const percent = n => n == null ? '暂无' : (n * 100).toFixed(1) + '%'
 
 function showBalance() {
+  balance = null
   const panel = $('#balance')
   const report = pool.tokenReport
   panel.hidden = backtest || !report || !data.snapshot.verified
@@ -101,6 +103,10 @@ function showBalance() {
   const summary = $('#balance summary strong')
   const outlook = tokenOutlook(report, horizon)
   const high = tokenOutlook(report, horizon, 'high')
+  const scenario = { p50: 'typical', p90: 'high' }[$('#quantile').value]
+  if (plan.ready && scenario) {
+    balance = assessTokens(report, horizon, members, reference.limits.tokens, scenario)
+  }
   const missing = report.eligible - report.known
   summary.textContent = !report.known ? '整池 Token 余量未知' :
     (missing ? '已知约剩 ' : '整池约剩 ') + short(report.remaining) + ' Token'
@@ -121,18 +127,63 @@ function showBalance() {
   if (outlook) {
     note('从现在起约 ' + horizon + ' 小时，常规需求约 ' + short(outlook.demand) + ' Token。' +
       (outlook.first ? '预计 ' + label(outlook.first.at) + ' 所在时段开始紧张，已知余量合计差约 ' + short(outlook.gap) + '。' :
-        '预计到时还剩约 ' + short(outlook.remaining) + '。'))
+        '预计到时已知账号还剩约 ' + short(outlook.remaining) + '。'))
     if (outlook.last) {
-      note(!outlook.afterKnown ? '最后一批恢复超出本次观察时段。' :
-        outlook.afterGap ? '最后一批恢复后仍有约 ' + short(outlook.afterGap) + ' Token 缺口。' : '最后一批恢复后，已知余量预计能覆盖后续需求。')
-      note('若恢复推迟 30 分钟，常规需求下预计总缺口约 ' + short(outlook.delayedGap) + ' Token。')
+      note(!outlook.afterKnown ? '本时段内未覆盖最后一批恢复后的完整计算时段。' :
+        outlook.overlaps && !outlook.afterGap ? '恢复所在时段有缺口，之后的完整时段预计够用。' :
+        outlook.afterGap ? '最后一批恢复后，已知余量仍差约 ' + short(outlook.afterGap) + ' Token。' : '最后一批恢复后，已知余量预计能覆盖后续需求。')
+      note('若恢复推迟 30 分钟，常规需求下已知余量差约 ' + short(outlook.delayedGap) + ' Token。')
     }
-    if (high) note('高需求情形预计总缺口约 ' + short(high.gap) + ' Token。')
-    if (missing) note('未计入余量未知的账号，暂不能据此确认整池需要扩容。')
+    if (high) note('高需求情形下已知余量差约 ' + short(high.gap) + ' Token。')
+    if (missing) {
+      note('以上余量和缺口仅按有数据的 ' + report.known + ' 个号计算。其余 ' + missing + ' 个号的余量未知。')
+      if (plan.ready && reference.limits.tokens && balance?.first && balance.residual == null) {
+        note('账号状态与余量采样范围有变化，先按已知余量判断，等待下次同步。')
+      } else if (plan.ready && reference.limits.tokens) {
+        const source = reference.sources.tokens === 'manual' ? '手动设置' : '历史忙时'
+        note('判断能否补足缺口时，按' + source + '每号每小时 ' + short(reference.limits.tokens) +
+          ' Token 估算。先看能否逐段补足，再看提前分担用量能否避免缺口。实际还取决于剩余额度。')
+      } else note('缺少忙时样本，暂按已知余量提示需要分担的用量。')
+    }
   } else {
     note('需要授权额度读取，并有近期的双窗口使用率、重置时间和对应的用量日志。')
   }
   note('按各账号过去的消耗比例估算，模型、缓存和外部用量变化都会影响结果。')
+}
+
+function showTokenVerdict(summary, hourlyRisk, low) {
+  const { missing, status, first, recovery, last, afterKnown, afterGap } = balance
+  const report = pool.tokenReport
+  const basis = reference.sources.tokens === 'manual' ? '按手动设置' : '按历史忙时'
+  const titles = {
+    covered: hourlyRisk ? '已知余量预计够用，留意用量高峰' : '已知余量预计够用，暂不建议扩容',
+    supported: basis + '估算，其余账号有望补足',
+    temporary: '恢复前可能吃紧，恢复后预计够用',
+    watch: last && !afterKnown ? '恢复前可能吃紧，留意限流' : 'Token 可能吃紧，建议关注',
+    review: '已知余量持续不足，先核实其余账号',
+    pressure: (last ? '恢复后仍' : 'Token ') + '可能持续吃紧，' + (low ? '先复核用量' : '建议评估扩容')
+  }
+  summary.className = hourlyRisk || (first && status !== 'supported') ? 'warning' :
+    low || status === 'supported' ? 'pending' : ''
+  const note = text => summary.append(node('small', text))
+  summary.replaceChildren(node('strong', titles[status] + (low ? ' · 谨慎参考' : '')))
+  note('近 10 分钟用 ' + short(report.ten) + ' · 未来 ' + horizon + 'h 需约 ' + short(balance.demand) + ' Token')
+  if (first && missing) {
+    note('其余 ' + missing + ' 个号需合计分担约 ' + short(balance.gap) + ' Token')
+    if (balance.residual) note(basis + '乐观估算，仍差约 ' + short(balance.residual) + ' Token')
+  }
+  const minutes = recovery && Math.ceil((recovery - report.at) / 60)
+  const wait = recovery ? '首批约 ' + minutes + ' 分钟后恢复' : ''
+  const gap = first ? new Date(first.at * 1000).toLocaleTimeString('zh-CN', {
+    timeZone: data.history.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }) + ' 起已知量可能不足' : ''
+  if (wait && (!first || first.at >= recovery) && recovery < report.at + horizon * 3600) {
+    note('预计能撑到首批恢复（约 ' + minutes + ' 分钟后）')
+    if (gap) note(gap)
+  } else if (gap || wait) note([gap, wait].filter(Boolean).join(' · '))
+  if (missing && first && last && afterKnown && afterGap && status === 'review') {
+    note('全部恢复后仍需分担约 ' + short(afterGap) + ' Token')
+  }
 }
 
 function showCapacity() {
@@ -192,20 +243,7 @@ function showCapacity() {
       '双窗口额度已核实 ' + quota.full + '/' + candidates.length + ' · 低余额 ' + quota.low + ' · 已用完 ' + quota.blocked
     summary.append(node('small', line))
   }
-  const balance = tokenOutlook(pool.tokenReport, horizon)
-  if (balance && quantile === 'p50') {
-    const outlook = balance.complete && balance.sustained && !low ? (balance.last ? '恢复后仍持续紧张，建议评估扩容' : 'Token 持续紧张，建议评估扩容') :
-      !balance.complete ? '余量覆盖不全，暂缓扩容判断' :
-      balance.first ? (balance.last && balance.afterKnown && !balance.afterGap ? '恢复前有缺口，恢复后预计够用' : 'Token 可能吃紧，建议关注') :
-        first ? '余量可覆盖，小时用量偏高' : low ? '暂无明显缺口，预测需谨慎' : 'Token 暂无缺口，暂不建议扩容'
-    summary.className = balance.first || first ? 'warning' : low || !balance.complete ? 'pending' : ''
-    summary.replaceChildren(node('strong', outlook), node('small', '近 10 分钟用 ' + short(pool.tokenReport.ten) + ' · 从现在起 ' + horizon + 'h 需约 ' + short(balance.demand) + ' Token'))
-    const wait = balance.recovery ? '首批约 ' + Math.ceil((balance.recovery - pool.tokenReport.at) / 60) + ' 分钟后恢复' : ''
-    const gap = balance.first ? new Date(balance.first.at * 1000).toLocaleTimeString('zh-CN', {
-      timeZone: data.history.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-    }) + ' 起可能不足' : ''
-    if (gap || wait) summary.append(node('small', [gap, wait].filter(Boolean).join(' · ')))
-  }
+  if (balance) showTokenVerdict(summary, first, low)
   const timing = slot.recovered ? '，含预计恢复的 ' + slot.recovered + ' 个号' : ''
   decision.append(node('strong', when + ' 预计可用 ' + slot.available + ' 个号' + timing))
   if (slot.available) {
@@ -519,6 +557,7 @@ for (const key of ['requests', 'tokens']) {
     chrome.storage.local.set({ [lastScope]: limits })
     data.limits[lastScope] = limits
     reference = capacityReference(pool.hours, data.history.current_hour, data.history.timezone, limits)
+    showBalance()
     showCapacity()
     $('#capacity').scrollIntoView({ block: 'nearest' })
   }

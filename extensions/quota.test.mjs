@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readQuota, quotaCondition, quotaBlocked, quotaLabel, checkedTokenReport, tokenOutlook } from './pool-monitor/quota.mjs'
+import { readQuota, quotaCondition, quotaBlocked, quotaLabel, checkedTokenReport, tokenOutlook, assessTokens } from './pool-monitor/quota.mjs'
 import { readPool } from './pool-monitor/pool.mjs'
 import { readHistory } from './pool-monitor/history.mjs'
 import { monitor } from './pool-monitor/automation.mjs'
@@ -76,21 +76,97 @@ test('10-minute intervals refresh usage and a quota permission change invalidate
   assert.equal(calls, 3)
 })
 
-test('alerts require a sustained post-recovery deficit and adequate coverage', () => {
+const members = n => Array.from({ length: n }, () => ({ kind: 'ok' }))
+
+test('8/15 coverage can be sufficient even when demand exceeds current reserves', () => {
+  const input = { ...sample(), known: 8, eligible: 15, remaining: 61852000, last_ten: 3416000,
+    last_hour: 8100000, recoveries: [at + 112 * 60], next_recovery: at + 112 * 60 }
+  input.typical = input.typical.map(s => ({ ...s, gap: 0, demand: 480000 }))
+  const report = checkedTokenReport(input, 15, at)
+  const result = assessTokens(report, 24, members(15))
+  assert.equal(result.missing, 7)
+  assert.equal(result.recovery, at + 112 * 60)
+  assert.ok(result.demand > input.remaining)
+  assert.equal(result.status, 'covered')
+  assert.equal(assessTokens(report, 24, members(15), 1000, 'high').status, 'supported')
+  assert.equal(assessTokens({ ...report, known: 0 }, 24, members(15), 1000), null)
+  assert.equal(assessTokens(null, 24, members(15)), null)
+})
+
+test('unknown balances are not counted as reserves and only missing accounts can offset the gap', () => {
+  const input = { ...sample(), eligible: 15, known: 8, waiting: 0, recoveries: [], next_recovery: 0 }
+  const report = checkedTokenReport(input, 15, at)
+  const rows = members(15)
+  assert.equal(assessTokens(report, 1, rows).status, 'review')
+  const pressure = assessTokens(report, 1, rows, 30)
+  assert.equal(pressure.status, 'pressure')
+  assert.equal(pressure.residual, 30)
+  assert.equal(pressure.gap, 100)
+  assert.equal(assessTokens(report, 1, rows, 48).status, 'supported')
+  assert.equal(assessTokens(report, 1, members(14), 48).status, 'review')
+  assert.equal(report.remaining, input.remaining)
+  assert.equal(report.typical[0].gap, 50)
+  assert.equal(assessTokens({ ...report, known: 15 }, 1, rows, 600).status, 'pressure')
+})
+
+test('gaps before recovery remain visible and later capacity cannot cancel them', () => {
+  const report = checkedTokenReport({ ...sample(), known: 1 }, 2, at)
+  const limited = { kind: 'limited', until: (at + 1200) * 1000 }
+  const rows = [limited, { kind: 'ok', expires: now + 1200000 }, { kind: 'paused' }]
+  const result = assessTokens(report, 1, rows, 6)
+  assert.equal(result.status, 'temporary')
+  assert.equal(result.residual, 98)
+  const later = { ...report, recoveries: [at + 3600] }
+  assert.equal(assessTokens(later, 1, rows, 6).status, 'watch')
+  assert.equal(assessTokens({ ...report, recoveries: [at + 900] }, 1, rows, 6).status, 'watch')
+  const blocked = { kind: 'ok', quota: { '5h': { remaining: 0, reset: now + 1200000 } } }
+  const offline = [limited, blocked, { kind: 'paused' }, { kind: 'error' }, { kind: 'off' }]
+  assert.equal(assessTokens(report, 1, offline, 600).residual, 100)
+  // The expiring account can serve 50 of the first interval's 90 tokens.
+  assert.equal(assessTokens(report, 1, [limited, { kind: 'ok', expires: now + 600000 }], 300).residual, 50)
+})
+
+test('earlier load sharing may save measured quota but unused throughput is never banked', () => {
+  const input = { ...sample(), known: 1, waiting: 0, recoveries: [], next_recovery: 0 }
+  const report = checkedTokenReport(input, 2, at)
+  report.typical = report.typical.map((s, i) => ({ ...s, gap: i === 2 || i === 3 ? 50 : 0 }))
+  const result = assessTokens(report, 1, members(2), 150)
+  assert.equal(result.status, 'review')
+  assert.equal(result.residual, 0)
+  report.typical[0].demand = report.typical[1].demand = 0
+  assert.equal(assessTokens(report, 1, members(2), 150).status, 'pressure')
+})
+
+test('alerts distinguish incomplete evidence from sustained pressure and notify on escalation', () => {
   const input = sample()
   const values = Array(24).fill(540)
   const metric = { p50: values, p80: values, p90: values, p95: values, tested: 240,
     weights: { daily: 1 }, wape: 0.2, baseline_wape: 0.3, coverage90: 0.9 }
   const forecast = { stage: 'weekly', confidence: 'medium', sample_hours: 300, active_hours: 280, requests: metric, tokens: metric }
   const snapshot = { rows: [1, 2].map(id => ({ id, stats: true, kind: 'ok', platform: 'openai' })), updated: now, verified: true }
+  const hours = []
   const check = previous => monitor({ origin: config.origin, snapshot, previous, limits: {}, history: { start: '2026-12-01',
     today: '2026-12-14', timezone: 'UTC', current_hour: at,
-    platforms: [{ platform: 'openai', days: [], hours: [], forecast, tokenReport: checkedTokenReport(input, 2, at) }] } })
+    platforms: [{ platform: 'openai', days: [], hours, forecast, tokenReport: checkedTokenReport(input, 2, at) }] } })
   assert.deepEqual(check().risks, [])
   input.typical[2].gap = input.typical[3].gap = 80
   const result = check()
   assert.deepEqual(result.risks, ['openai'])
   assert.equal(check(result).messages.length, 0)
   input.known--
+  const review = check()
+  assert.deepEqual(review.risks, ['openai'])
+  assert.match(review.messages[0], /核实其余 1 个账号/)
+  assert.deepEqual(check(review).messages, [])
+  for (let i = 1; i <= 72; i++) hours.push({ at: at - i * 3600, requests: 10, tokens: 60, active: 2 })
+  const elevated = check(review)
+  assert.match(elevated.messages[0], /评估扩容/)
+  assert.deepEqual(check(elevated).messages, [])
+  for (const hour of hours) hour.tokens = 2400
+  input.waiting = input.next_recovery = 0
+  input.recoveries = []
   assert.deepEqual(check().risks, [])
+  for (const hour of hours) hour.tokens = 60
+  forecast.confidence = 'low'
+  assert.deepEqual(check().messages, [])
 })
