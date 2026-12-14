@@ -54,3 +54,12 @@ test('capacity risks are scoped by site and platform and notified on transition 
   assert.deepEqual(monitor(input).messages, [])
   assert.deepEqual(monitor(input).risks, [])
 })
+
+test('persistent 503 pauses notify once, then notify again on recovery', () => {
+  const first = tick(0, undefined, 'paused')
+  const repeat = tick(5, first, 'paused')
+  assert.equal(repeat.messages.length, 1)
+  const still = tick(10, repeat, 'paused')
+  assert.equal(still.messages.length, 0)
+  assert.match(tick(15, still, 'ok').messages.join(''), /恢复/)
+})

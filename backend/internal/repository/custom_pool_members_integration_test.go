@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
@@ -17,6 +18,7 @@ func TestScopedPoolMembersPostgresRefresh(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.Exec(`
 		CREATE TEMP TABLE accounts(id bigint, platform text, type text, deleted_at timestamptz,
+			overload_probe_state text DEFAULT '', auto_pause_on_expired boolean DEFAULT true, extra jsonb DEFAULT '{}',
 			status text DEFAULT 'active', schedulable boolean DEFAULT true, expires_at timestamptz,
 			rate_limit_reset_at timestamptz, overload_until timestamptz, temp_unschedulable_until timestamptz);
 		CREATE TEMP TABLE account_groups(account_id bigint, group_id bigint);
@@ -29,7 +31,7 @@ func TestScopedPoolMembersPostgresRefresh(t *testing.T) {
 		UPDATE accounts SET expires_at=now()+interval '24 hours' WHERE id IN (1,3,7,8);
 		UPDATE accounts SET expires_at=now()+interval '25 hours', overload_until=now() WHERE id=2;
 		UPDATE accounts SET rate_limit_reset_at=now()+interval '1 hour' WHERE id=3;
-		UPDATE accounts SET overload_until=now()+interval '2 hours' WHERE id=4;
+		UPDATE accounts SET overload_probe_state='paused', overload_until=now()+interval '2 hours' WHERE id=4;
 		UPDATE accounts SET temp_unschedulable_until=now()+interval '3 hours' WHERE id IN (4,5);
 		UPDATE accounts SET expires_at=now() WHERE id=6;
 		UPDATE accounts SET status='error', schedulable=false WHERE id=7;
@@ -46,7 +48,7 @@ func TestScopedPoolMembersPostgresRefresh(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []service.PoolMembers{
 		{Platform: "anthropic", AccountIDs: []int64{11}, Available: 1},
-		{Platform: "openai", AccountIDs: []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, Available: 2, Limited: 3, Failed: 3, Disabled: 2, Expiring24h: 1},
+		{Platform: "openai", AccountIDs: []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, Available: 2, Paused503: 1, Limited: 1, Failed: 1, Disabled: 1, Expiring24h: 1},
 	}, result)
 	_, err = tx.Exec("DELETE FROM account_groups WHERE group_id=2 AND account_id <> 1")
 	require.NoError(t, err)
@@ -55,4 +57,52 @@ func TestScopedPoolMembersPostgresRefresh(t *testing.T) {
 	require.Equal(t, []service.PoolMembers{
 		{Platform: "openai", AccountIDs: []int64{1}, Available: 1, Expiring24h: 1},
 	}, result)
+}
+
+func TestScopedPoolMatchesDashboard(t *testing.T) {
+	var group int64
+	require.NoError(t, integrationDB.QueryRow("INSERT INTO groups(name,platform) VALUES('pool-monitor-availability','openai') RETURNING id").Scan(&group))
+	t.Cleanup(func() {
+		_, _ = integrationDB.Exec("DELETE FROM accounts WHERE id IN (SELECT account_id FROM account_groups WHERE group_id=$1)", group)
+		_, _ = integrationDB.Exec("DELETE FROM groups WHERE id=$1", group)
+	})
+	_, err := integrationDB.Exec(`
+		WITH inserted AS (
+			INSERT INTO accounts(name,platform,type,overload_probe_state,expires_at,auto_pause_on_expired)
+			SELECT 'pool-'||i, 'openai', CASE WHEN i=1 THEN 'apikey' ELSE 'oauth' END,
+			       CASE WHEN i>15 THEN 'paused' WHEN i=2 THEN 'protected' ELSE '' END,
+			       CASE WHEN i=3 THEN now()-interval '1 hour' END, i<>3
+			FROM generate_series(1,17) i RETURNING id
+		)
+		INSERT INTO account_groups(account_id,group_id) SELECT id,$1 FROM inserted`, group)
+	require.NoError(t, err)
+	ctx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{
+		{Permissions: []string{"accounts.read", "accounts.stats.read"}, GroupIDs: []int64{group}, AccountTypes: []string{"oauth", "apikey"}},
+	}}})
+	repo := newAccountRepositoryWithSQL(integrationEntClient, integrationDB, nil)
+	check := func(available int) {
+		t.Helper()
+		want, err := repo.CountAvailability(ctx, "openai", "", "", "", group, "")
+		require.NoError(t, err)
+		require.Equal(t, service.AccountAvailabilityCounts{Total: 17, Available: available, Paused503: 2}, want)
+		rows, total, err := repo.ScopedAdminList(ctx, pagination.PaginationParams{Page: 1, PageSize: 100}, "", "", "", "", 0)
+		require.NoError(t, err)
+		require.EqualValues(t, want.Total, total)
+		var got service.AccountAvailabilityCounts
+		for i := range rows {
+			got.Count(&rows[i])
+		}
+		require.Equal(t, want, got)
+		pools, err := repo.ScopedPoolMembers(ctx)
+		require.NoError(t, err)
+		require.Len(t, pools, 1)
+		require.Len(t, pools[0].AccountIDs, want.Total)
+		require.Equal(t, want.Available, pools[0].Available)
+		require.Equal(t, want.Paused503, pools[0].Paused503)
+		require.Zero(t, pools[0].Expiring24h)
+	}
+	check(15)
+	_, err = integrationDB.Exec(`UPDATE accounts SET extra='{"quota_limit":10,"quota_used":10}' WHERE type='apikey' AND id IN (SELECT account_id FROM account_groups WHERE group_id=$1)`, group)
+	require.NoError(t, err)
+	check(14)
 }

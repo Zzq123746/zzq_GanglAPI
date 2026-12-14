@@ -30,7 +30,7 @@
 
 | 权限 | 用途 |
 | --- | --- |
-| `accounts.read` | 查看脱敏账户列表及详情，包含账号状态、已记录的异常类别和统计权限标记 |
+| `accounts.read` | 查看脱敏账户列表及详情，包含账号状态、调度分类 `availability`、到期自动暂停时间 `schedule_ends_at`（启用时）、已记录的异常类别和统计权限标记 |
 | `accounts.identity.read` | 账户邮箱、套餐、订阅到期及创建时间；列表/详情仍需 `accounts.read` |
 | `accounts.usage.read` | 单个及批量账户额度查询、主动刷新，以及列表/详情中的周额度快照 |
 | `accounts.stats.read` | 单个/批量今日统计与历史统计，包含请求数、Token 和费用 |

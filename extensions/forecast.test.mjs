@@ -148,3 +148,12 @@ test('401 is an authorization signal only and recovery is tracked on the next sn
   trackHealth(recovered, next)
   assert.equal(recovered.rows[0].recovered, recovered.updated)
 })
+
+test('503 pauses never return to available capacity just because a timer elapsed', () => {
+  const plan = forecast(model(), now, 'UTC')
+  const accounts = Array.from({ length: 17 }, (_, i) => ({ kind: i < 15 ? 'ok' : 'paused', until: now * 1000 }))
+  const result = capacity(plan, accounts, { requests: 6 })
+  assert.ok(result.slots.every(slot => slot.available === 15 && slot.gaps[0].risk === 10))
+  assert.equal(result.hoursAtRisk, 24)
+  assert.equal(result.hoursShort, 0)
+})

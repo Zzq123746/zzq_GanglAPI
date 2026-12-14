@@ -18,6 +18,21 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
+// Only project the fields IsSchedulable needs for quota windows. These fields
+// are for server-side classification and are never included in the scoped DTO.
+func scopedQuotaProjection(s *entsql.Selector) string {
+	keys := []string{
+		"quota_limit", "quota_used", "quota_reset_timezone",
+		"quota_daily_limit", "quota_daily_used", "quota_daily_start", "quota_daily_reset_mode", "quota_daily_reset_hour",
+		"quota_weekly_limit", "quota_weekly_used", "quota_weekly_start", "quota_weekly_reset_mode", "quota_weekly_reset_hour", "quota_weekly_reset_day",
+	}
+	fields := make([]string, 0, len(keys))
+	for _, key := range keys {
+		fields = append(fields, "'"+key+"', "+s.C(dbaccount.FieldExtra)+"->'"+key+"'")
+	}
+	return "CASE WHEN lower(" + s.C(dbaccount.FieldType) + ") IN ('apikey','bedrock','service_account') THEN jsonb_strip_nulls(jsonb_build_object(" + strings.Join(fields, ", ") + ")) ELSE '{}'::jsonb END AS pool_quota"
+}
+
 func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.PaginationParams, platform, kind, status, search string, groupID int64) ([]service.Account, int64, error) {
 	principal := adminaccess.FromContext(ctx)
 	if principal == nil {
@@ -58,7 +73,7 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 	if err != nil {
 		return nil, 0, err
 	}
-	// SQL 只投影模型映射子字段，不加载 Token、API Key、接入地址或其他凭证。
+	// SQL 只投影模型映射和调度所需的配额子字段，不加载 Token、API Key、接入地址或其他凭证。
 	var rows []struct {
 		ID                      int64
 		Name                    string
@@ -68,6 +83,9 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 		Status                  string
 		ErrorMessage            *string `json:"error_message"`
 		Schedulable             bool
+		OverloadProbeState      string          `json:"overload_probe_state"`
+		AutoPauseOnExpired      bool            `json:"auto_pause_on_expired"`
+		PoolQuota               json.RawMessage `json:"pool_quota"`
 		Concurrency             int
 		Priority                int
 		ExpiresAt               *time.Time      `json:"expires_at"`
@@ -80,11 +98,12 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 	err = q.Offset(p.Offset()).Limit(p.Limit()).Order(dbaccount.ByID()).
 		Select(dbaccount.FieldID, dbaccount.FieldName, dbaccount.FieldNotes, dbaccount.FieldPlatform, dbaccount.FieldType,
 			dbaccount.FieldStatus, dbaccount.FieldErrorMessage, dbaccount.FieldSchedulable, dbaccount.FieldConcurrency,
+			dbaccount.FieldOverloadProbeState, dbaccount.FieldAutoPauseOnExpired,
 			dbaccount.FieldPriority, dbaccount.FieldExpiresAt, dbaccount.FieldRateLimitResetAt, dbaccount.FieldOverloadUntil,
 			dbaccount.FieldTempUnschedulableUntil, dbaccount.FieldTempUnschedulableReason).
 		Aggregate(func(s *entsql.Selector) string {
 			return s.C(dbaccount.FieldCredentials) + "->'model_mapping' AS model_mapping"
-		}).Scan(ctx, &rows)
+		}, scopedQuotaProjection).Scan(ctx, &rows)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -108,6 +127,13 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 			credentials = map[string]any{"model_mapping": mapping}
 		}
 		a := service.Account{ID: row.ID, Name: row.Name, Notes: row.Notes, Platform: row.Platform, Type: row.Type, Status: row.Status, Schedulable: row.Schedulable, Concurrency: row.Concurrency, Priority: row.Priority, GroupIDs: groups, Credentials: credentials, ExpiresAt: row.ExpiresAt, RateLimitResetAt: row.RateLimitResetAt, OverloadUntil: row.OverloadUntil, TempUnschedulableUntil: row.TempUnschedulableUntil}
+		a.OverloadProbeState = row.OverloadProbeState
+		a.AutoPauseOnExpired = row.AutoPauseOnExpired
+		if a.SupportsAccountQuota() {
+			if err := json.Unmarshal(row.PoolQuota, &a.Extra); err != nil {
+				return nil, 0, err
+			}
+		}
 		if row.ErrorMessage != nil {
 			a.ErrorMessage = *row.ErrorMessage
 		}

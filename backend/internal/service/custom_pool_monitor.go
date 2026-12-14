@@ -16,6 +16,7 @@ type PoolMembers struct {
 	Platform    string  `json:"-"`
 	AccountIDs  []int64 `json:"-"`
 	Available   int     `json:"available"`
+	Paused503   int     `json:"paused_503"`
 	Limited     int     `json:"limited"`
 	Failed      int     `json:"failed"`
 	Disabled    int     `json:"disabled"`
@@ -120,7 +121,7 @@ func matchesPool(h *PoolHistory, members []PoolMembers) bool {
 func samePoolHealth(h *PoolHistory, members []PoolMembers) bool {
 	for i, p := range h.Platforms {
 		a, b := p.Health, members[i]
-		if a == nil || p.Forecast == nil || a.Available != b.Available || a.Limited != b.Limited ||
+		if a == nil || p.Forecast == nil || a.Available != b.Available || a.Paused503 != b.Paused503 || a.Limited != b.Limited ||
 			a.Failed != b.Failed || a.Disabled != b.Disabled || a.Expiring24h != b.Expiring24h {
 			return false
 		}

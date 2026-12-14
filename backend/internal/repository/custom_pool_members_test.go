@@ -4,8 +4,10 @@ package repository
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
@@ -15,8 +17,9 @@ import (
 
 func TestScopedPoolMembersSingleQuery(t *testing.T) {
 	matcher := sqlmock.QueryMatcherFunc(func(expected, actual string) error {
+		projected := regexp.MustCompile(`"accounts"\."extra"->'quota_[a-z_]+'`).ReplaceAllString(actual, "")
 		for _, forbidden := range []string{"credentials", "extra", "error_message", "usage_logs"} {
-			require.NotContains(t, strings.ToLower(actual), forbidden)
+			require.NotContains(t, strings.ToLower(projected), forbidden)
 		}
 		return sqlmock.QueryMatcherRegexp.Match(expected, actual)
 	})
@@ -28,17 +31,22 @@ func TestScopedPoolMembersSingleQuery(t *testing.T) {
 		{Permissions: []string{"accounts.read"}, AccountTypes: []string{"oauth"}, GroupIDs: []int64{3}},
 		{Permissions: []string{"accounts.stats.read"}, AccountTypes: []string{"oauth"}, GroupIDs: []int64{5}},
 	}}})
-	mock.ExpectQuery(`WITH authorized AS .*"deleted_at" IS NULL.*\$1.*\$2.*\$3.*\$4.*array_agg\(id ORDER BY id\).*GROUP BY platform ORDER BY platform`).
+	now := time.Now().Add(time.Hour)
+	mock.ExpectQuery(`SELECT .*"overload_probe_state".*"deleted_at" IS NULL.*\$1.*\$2.*\$3.*\$4.*ORDER BY "platform", "id"`).
 		WithArgs("oauth", int64(3), "oauth", int64(5)).
-		WillReturnRows(sqlmock.NewRows([]string{"platform", "ids", "available", "limited", "failed", "disabled", "expiring"}).
-			AddRow("anthropic", "{9}", 1, 0, 0, 0, 0).
-			AddRow("openai", "{3,7,8,10,12,13,14}", 2, 1, 1, 3, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "type", "status", "schedulable", "probe", "auto", "expires", "rate", "overload", "temp", "quota"}).
+			AddRow(9, "anthropic", "oauth", "active", true, "", true, nil, nil, nil, nil, "{}").
+			AddRow(3, "openai", "oauth", "active", true, "protected", true, &now, nil, nil, nil, "{}").
+			AddRow(7, "openai", "oauth", "active", true, "paused", true, nil, &now, nil, nil, "{}").
+			AddRow(8, "openai", "oauth", "active", true, "", true, nil, &now, nil, nil, "{}").
+			AddRow(10, "openai", "oauth", "error", false, "", true, nil, nil, nil, nil, "{}").
+			AddRow(12, "openai", "oauth", "active", false, "paused", true, nil, nil, nil, nil, "{}"))
 	result, err := repo.ScopedPoolMembers(ctx)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 	require.Equal(t, []service.PoolMembers{
 		{Platform: "anthropic", AccountIDs: []int64{9}, Available: 1},
-		{Platform: "openai", AccountIDs: []int64{3, 7, 8, 10, 12, 13, 14}, Available: 2, Limited: 1, Failed: 1, Disabled: 3, Expiring24h: 1},
+		{Platform: "openai", AccountIDs: []int64{3, 7, 8, 10, 12}, Available: 1, Paused503: 1, Limited: 1, Failed: 1, Disabled: 1, Expiring24h: 1},
 	}, result)
 }
 

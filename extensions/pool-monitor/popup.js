@@ -1,9 +1,9 @@
-import { permissionFor, siteOrigin } from './pool.mjs'
+import { matchesStatus, permissionFor, siteOrigin } from './pool.mjs'
 import { renderAnalytics } from './analytics.mjs'
 import { limitKey } from './automation.mjs'
 
 const $ = selector => document.querySelector(selector)
-const filters = { all: '全部', ok: '正常', limited: '受限', error: '异常', off: '停用' }
+const filters = { ok: '正常可用', paused: '503 不可调度', limited: '限流中', error: '错误账号', off: '不可调度', all: '账号总数' }
 const search = $('input[type=search]')
 let selected = 'all'
 let rows = []
@@ -18,7 +18,7 @@ function renderList() {
   const query = search.value.toLowerCase().trim()
   const list = document.createDocumentFragment()
   for (const row of rows) {
-    if (selected !== 'all' && row.kind !== selected) continue
+    if (!matchesStatus(row, selected)) continue
     if (!(row.name + ' #' + row.id + ' ' + row.platform).toLowerCase().includes(query)) continue
     const li = document.createElement('li')
     li.className = row.kind
@@ -26,8 +26,11 @@ function renderList() {
     const name = element('strong', row.name || '未命名')
     name.title = row.name
     info.append(name, element('small', row.platform + ' · #' + row.id))
-    const status = element('span', row.confirmed ? row.label + ' · 持续' : row.label)
-    if (row.kind === 'error') {
+    const label = !row.groups && row.kind === 'ok' ? '待核实' : row.label
+    const status = element('span', row.confirmed ? label + ' · 持续' : label)
+    if (row.groups?.length > 1) {
+      status.append(element('small', row.kind === 'paused' ? '同时为错误账号' : '同时限流中'))
+    } else if (row.kind === 'error') {
       status.append(element('small', row.since ?
         '首次记录 ' + new Date(row.since).toLocaleString('zh-CN', {
           month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
@@ -47,21 +50,17 @@ function renderList() {
   $('ul').replaceChildren(list)
 }
 
-function renderCounts() {
-  $('#bar').replaceChildren()
+function renderCounts(verified) {
+  if (!verified) selected = 'all'
+  $('#legacy').hidden = verified
   $('#filters').replaceChildren()
   for (const [kind, label] of Object.entries(filters)) {
-    const count = kind === 'all' ? rows.length : rows.filter(row => row.kind === kind).length
-    if (kind !== 'all' && count) {
-      const segment = document.createElement('div')
-      segment.className = kind
-      segment.style.flex = count
-      $('#bar').append(segment)
-    }
+    const count = rows.filter(row => matchesStatus(row, kind)).length
     const button = document.createElement('button')
+    button.disabled = !verified && kind !== 'all'
     button.className = kind
     button.setAttribute('aria-pressed', selected === kind)
-    button.append(element('b', count), label)
+    button.append(element('span', label), element('b', button.disabled ? '—' : count))
     button.onclick = () => {
       selected = kind
       for (const item of $('#filters').children) item.setAttribute('aria-pressed', item === button)
@@ -101,7 +100,7 @@ async function render() {
   $('#key').value = ''
   rows = snapshot.rows
   for (const row of rows) if (confirmed.has(row.id)) row.confirmed = true
-  renderCounts()
+  renderCounts(snapshot.verified === true)
   renderList()
 }
 

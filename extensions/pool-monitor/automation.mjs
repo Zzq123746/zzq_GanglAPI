@@ -15,7 +15,7 @@ export function monitor({ snapshot, history, origin, limits, previous }) {
   for (const row of rows) {
     const last = earlier.get(row.id)
     if (row.kind === 'ok' && last?.confirmed) recovered++
-    if (row.kind !== 'error' && row.kind !== 'limited') continue
+    if (!['error', 'limited', 'paused'].includes(row.kind)) continue
     const same = last?.label === row.label && updated - previous.updated <= 12 * 60000
     const since = same ? last.since : updated
     const persistent = updated - since >= 5 * 60000
@@ -34,7 +34,7 @@ export function monitor({ snapshot, history, origin, limits, previous }) {
       if (!previous?.signals?.includes(key) && !messages.includes(message)) messages.push(message)
     }
     const settings = limits[limitKey(origin, platform.platform)]
-    if (!settings || !Object.keys(settings).length) continue
+    if (snapshot.verified === false || !settings || !Object.keys(settings).length) continue
     const plan = forecast(platform.forecast, history.current_hour, history.timezone)
     if (!plan.ready || plan.confidence === 'low') continue
     const members = rows.filter(row => row.stats && row.platform === platform.platform)

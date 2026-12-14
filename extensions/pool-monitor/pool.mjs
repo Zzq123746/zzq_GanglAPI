@@ -26,15 +26,40 @@ const signals = new Map([
   ['subscription_inactive', '订阅异常']
 ])
 
-function state(account, now) {
+const statusFields = {
+  ok: 'available', paused: 'paused_503', limited: 'rate_limited', error: 'errors', off: 'unschedulable'
+}
+
+// The dashboard counts errors independently and some rows only affect the total.
+// Preserve those memberships separately from the row's most useful explanation.
+function serverGroups(account) {
+  if (!('availability' in account)) return undefined
+  const counts = account.availability
+  if (counts?.total !== 1 || Object.values(statusFields).some(field => ![0, 1].includes(counts[field]))) {
+    throw new Error('账号调度统计格式异常')
+  }
+  const groups = Object.keys(statusFields).filter(kind => counts[statusFields[kind]])
+  if (groups.filter(kind => kind !== 'error').length > 1 ||
+      (groups.includes('ok') && groups.length > 1)) throw new Error('账号调度统计冲突')
+  return groups
+}
+
+export function matchesStatus(row, kind) {
+  return kind === 'all' || Boolean(row.groups?.includes(kind))
+}
+
+function state(account, now, groups, expires) {
+  if (groups?.includes('ok')) return ['ok', '正常可用']
+  if (groups?.includes('paused')) return ['paused', '503 不可调度']
+  if (groups?.includes('off')) return ['off', '不可调度']
   if (account.status === 'inactive') return ['off', '已停用']
   if (signals.has(account.health_signal)) {
     return ['error', signals.get(account.health_signal), Date.parse(account.temp_unschedulable_until) || undefined]
   }
-  if (account.status === 'error') return ['error', '出错']
+  if (account.status === 'error') return ['error', groups ? '错误账号' : '出错']
   if (account.status !== 'active') return ['error', '状态未知']
   if (!account.schedulable) return ['off', '调度关闭']
-  if (account.expires_at && Date.parse(account.expires_at) <= now) return ['error', '已到期']
+  if (expires != null && expires <= now) return ['error', '已到期']
   // Multiple restrictions may overlap; the last one to lift determines recovery.
   let latest = now
   let reason
@@ -45,13 +70,15 @@ function state(account, now) {
       reason = label
     }
   }
-  return reason ? ['limited', reason, latest] : ['ok', '正常']
+  if (reason) return ['limited', groups?.includes('limited') ? '限流中' : reason, latest]
+  if (groups) return groups.includes('limited') ? ['limited', '限流中'] : ['off', '暂不可用']
+  return ['ok', '正常']
 }
 
 function summarize(account, now) {
   if (!Number.isSafeInteger(account?.id) || typeof account.name !== 'string' ||
       typeof account.platform !== 'string' || typeof account.schedulable !== 'boolean' ||
-      ['expires_at', ...timers.map(([key]) => key)].some(key =>
+      ['expires_at', 'schedule_ends_at', ...timers.map(([key]) => key)].some(key =>
         account[key] != null && !Number.isFinite(Date.parse(account[key])))) {
     throw new Error('账号数据格式异常')
   }
@@ -59,10 +86,13 @@ function summarize(account, now) {
       Object.keys(account.credentials ?? {}).some(key => key !== 'model_mapping')) {
     throw new Error('请仅授权账户查看与用量统计')
   }
-  const [kind, label, until] = state(account, now)
+  const groups = serverGroups(account)
+  const end = groups ? account.schedule_ends_at : account.expires_at
+  const expires = end == null ? undefined : Date.parse(end)
+  const [kind, label, until] = state(account, now, groups, expires)
   return {
     id: account.id, name: account.name, platform: account.platform, kind, label, until,
-    expires: Date.parse(account.expires_at) || undefined,
+    groups, expires,
     stats: account.stats_readable === true
   }
 }
@@ -73,7 +103,7 @@ export function trackHealth(snapshot, previous) {
     const last = prior.get(row.id)
     if (!last || last.platform !== row.platform) continue
     if (row.kind === 'ok') {
-      if (last.kind === 'error' || last.kind === 'limited') row.recovered = snapshot.updated
+      if (['error', 'limited', 'paused'].includes(last.kind)) row.recovered = snapshot.updated
       else if (last.recovered > snapshot.updated - 3600000) row.recovered = last.recovered
     } else if (row.kind === 'error' && row.label === last.label) {
       row.since = last.since ?? previous.updated
@@ -121,7 +151,7 @@ export async function readPool({ origin, key }, request = fetch) {
     }
     if (rows.length === total) break
   }
-  const order = { error: 0, limited: 1, off: 2, ok: 3 }
+  const order = { error: 0, paused: 1, limited: 2, off: 3, ok: 4 }
   rows.sort((a, b) => order[a.kind] - order[b.kind] || (a.until - b.until || a.id - b.id))
-  return { rows, updated: now }
+  return { rows, updated: now, verified: rows.every(row => row.groups != null) }
 }

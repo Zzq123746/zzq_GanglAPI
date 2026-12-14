@@ -67,7 +67,7 @@ async function sync(input, force, restoreOnly) {
     }
     await session.set({ config: active, snapshot, history, review: next, error: '' })
     if (!config || !await chrome.alarms.get(alarm)) chrome.alarms.create(alarm, { periodInMinutes: 5 })
-    const count = snapshot.rows.filter(row => ['error', 'limited'].includes(row.kind)).length
+    const count = snapshot.rows.filter(row => ['error', 'limited', 'paused'].includes(row.kind)).length
     const warning = history?.error || next.risks.length || next.signals.length
     await badge(count > 999 ? '999+' : count ? String(count) : warning ? '!' : '')
     await announce(next.messages).catch(() => {})

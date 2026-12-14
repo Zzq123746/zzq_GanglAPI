@@ -77,6 +77,7 @@ func TestScopedAdminAccountDTOHealthAndStatsAreScoped(t *testing.T) {
 	require.Equal(t, true, scopedAdminAccountDTO(a, p)["stats_readable"])
 	p.Rules = p.Rules[1:]
 	dto = scopedAdminAccountDTO(a, p)
+	require.NotContains(t, dto, "availability")
 	require.NotContains(t, dto, "health_signal")
 	require.NotContains(t, dto, "stats_readable")
 }
@@ -195,4 +196,14 @@ func TestScopedAdminBulkUpdateValidatesTargetsAndRedactsResults(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestScopedAdminAccountDTOAvailability(t *testing.T) {
+	p := adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.read"}, AllGroups: true, AccountTypes: []string{"oauth"}}}}
+	a := &service.Account{ID: 1, Type: "oauth", GroupIDs: []int64{1}, Status: "active", Schedulable: true, OverloadProbeState: "paused"}
+	require.Equal(t, service.AccountAvailabilityCounts{Total: 1, Paused503: 1}, scopedAdminAccountDTO(a, p)["availability"])
+	a.Schedulable = false
+	require.Equal(t, service.AccountAvailabilityCounts{Total: 1, Unschedulable: 1}, scopedAdminAccountDTO(a, p)["availability"])
+	a.OverloadProbeState, a.Schedulable = "protected", true
+	require.Equal(t, service.AccountAvailabilityCounts{Total: 1, Available: 1}, scopedAdminAccountDTO(a, p)["availability"])
 }

@@ -33,7 +33,7 @@
       <button data-view="reports" aria-pressed="false">用量报告</button>
     </div>
     <section id="health">
-    <div id="bar" aria-hidden="true"></div>
+    <p id="legacy" hidden>请更新 GanglAPI 服务端后刷新，当前无法核实 503 和可用数量。</p>
     <div id="filters" role="group" aria-label="状态筛选"></div>
     <div class="search">
       <svg><use href="lucide.svg#search"/></svg>
@@ -58,24 +58,24 @@
             <button data-value="12">12h</button>
             <button data-value="24" aria-pressed="true">24h</button>
           </div>
-          <select id="quantile" aria-label="小时预测分位数">
-            <option value="p50">常规 P50</option>
-            <option value="p80">偏高 P80</option>
-            <option value="p90">高需求 P90</option>
-            <option value="p95">高峰 P95</option>
+          <select id="quantile" aria-label="预计用量场景">
+            <option value="p50">常规用量</option>
+            <option value="p80">偏高用量</option>
+            <option value="p90">高需求</option>
+            <option value="p95">极高需求</option>
           </select>
-          <button id="compare" aria-pressed="false">24h 回测</button>
+          <button id="compare" aria-pressed="false">回看24h</button>
         </div>
         <div id="outlook"></div>
         <details id="quality">
           <summary><strong></strong><span></span></summary>
-          <div id="model"><strong></strong><small></small></div>
+          <div id="model"></div>
         </details>
         <details id="capacity">
-          <summary><strong>单号容量</strong><span></span></summary>
+          <summary><strong>容量够用吗？</strong><span></span></summary>
           <div id="limits">
-          <label>单号每小时请求容量<input id="requests" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
-          <label>单号每小时 Token 容量<input id="tokens" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
+          <label>每个号每小时请求上限<input id="requests" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
+          <label>每个号每小时 Token 上限<input id="tokens" type="number" min="1" max="1000000000000" placeholder="未设置"></label>
           </div>
           <div id="decision" aria-live="polite"></div>
         </details>

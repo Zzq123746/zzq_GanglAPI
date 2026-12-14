@@ -59,7 +59,8 @@ export function forecast(raw, currentHour, timezone) {
   const makeSlots = start => model.requests.p50.map((_, i) => {
     const at = currentHour + (i + start) * hour
     const p = Object.fromEntries(clock.formatToParts(at * 1000).map(part => [part.type, part.value]))
-    return { at, slot: p.hour, label: p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute + ' ' + p.timeZoneName }
+    const end = Object.fromEntries(clock.formatToParts((at + hour) * 1000).map(part => [part.type, part.value]))
+    return { at, slot: p.hour, end: end.hour + ':' + end.minute, label: p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute + ' ' + p.timeZoneName }
   })
   return { ...model, ready: true, slots: makeSlots(1), past: makeSlots(-24) }
 }
@@ -76,9 +77,8 @@ export function chartSeries(plan, metric, quantile, horizon, hours, backtest) {
   })
   const values = backtest ? series.recent.p50 : series[quantile].slice(0, horizon)
   const upper = backtest ? series.recent.p90 : series.p90.slice(0, horizon)
-  const lower = backtest ? values : series.p50.slice(0, horizon)
   const selected = backtest ? actual.map((n, i) => Math.abs(n - values[i])) : values
-  return { actual, values, slots, lower, upper, focus: selected.indexOf(Math.max(...selected)) }
+  return { actual, values, slots, upper, focus: selected.indexOf(Math.max(...selected)) }
 }
 
 export function capacity(plan, rows, limits, horizon = 24) {

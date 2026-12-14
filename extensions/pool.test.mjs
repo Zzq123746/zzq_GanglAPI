@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readPool, siteOrigin, permissionFor } from './pool-monitor/pool.mjs'
+import { matchesStatus, readPool, trackHealth, siteOrigin, permissionFor } from './pool-monitor/pool.mjs'
 
 const config = { origin: 'https://example.com', key: 'adm_sc_' + 'a'.repeat(24) + '_' + 'b'.repeat(64) }
 const account = { id: 1, name: 'A', platform: 'openai', status: 'active', schedulable: true }
@@ -54,4 +54,46 @@ test('partial, duplicate, privileged and invalid responses fail closed', async (
     await assert.rejects(readPool(config, async () => result))
   }
   assert.deepEqual((await readPool(config, async () => page([]))).rows, [])
+})
+
+const available = { total: 1, available: 1, paused_503: 0, rate_limited: 0, errors: 0, unschedulable: 0 }
+
+test('dashboard and account filters agree about 503 pauses and recovery', async () => {
+  const paused = { ...available, available: 0, paused_503: 1 }
+  const items = Array.from({ length: 17 }, (_, i) => ({
+    ...account, id: i + 1, stats_readable: true, availability: i < 15 ? available : paused
+  }))
+  const snapshot = await readPool(config, async () => page(items))
+  assert.equal(snapshot.verified, true)
+  const matching = key => snapshot.rows.filter(row => matchesStatus(row, key))
+  assert.equal(matching('all').length, 17)
+  assert.equal(matching('ok').length, 15)
+  assert.deepEqual(matching('paused').map(row => row.id), [16, 17])
+  assert.ok(matching('paused').every(row => row.kind === 'paused' && row.label === '503 不可调度'))
+  items[16].availability = available
+  const after = await readPool(config, async () => page(items))
+  trackHealth(after, snapshot)
+  assert.equal(after.rows.find(row => row.id === 17).recovered, after.updated)
+})
+
+test('dashboard counters may overlap or only include a row in the total', async () => {
+  const empty = { ...available, available: 0 }
+  const items = [
+    { status: 'error', availability: { ...empty, errors: 1, rate_limited: 1 } },
+    { schedulable: false, availability: { ...empty, unschedulable: 1 } },
+    { availability: empty }, { availability: available, expires_at: '2020-01-01T00:00:00Z' }
+  ].map((a, i) => ({ ...account, id: i + 1, ...a }))
+  const { rows } = await readPool(config, async () => page(items))
+  for (const [key, expected] of Object.entries({ all: [1, 2, 3, 4], ok: [4], off: [2], error: [1], limited: [1], paused: [] })) {
+    assert.deepEqual(rows.filter(row => matchesStatus(row, key)).map(row => row.id), expected)
+  }
+  assert.equal(rows[2].kind, 'off')
+  assert.equal(rows[3].expires, undefined)
+})
+
+test('legacy responses remain unverified and malformed counts are rejected', async () => {
+  assert.equal((await readPool(config, async () => page([account]))).verified, false)
+  for (const availability of [null, {}, { ...available, paused_503: 1 }, { ...available, errors: 2 }]) {
+    await assert.rejects(readPool(config, async () => page([{ ...account, availability }])))
+  }
 })

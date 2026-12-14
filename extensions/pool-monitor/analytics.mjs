@@ -87,38 +87,44 @@ let risk
 const percent = n => n == null ? '暂无' : (n * 100).toFixed(1) + '%'
 
 function showCapacity() {
-  risk = capacity(plan, members, limits, horizon)
-  $('#capacity summary span').textContent = risk.slots ? risk.status : '未设置，暂无法判断缺口'
-  $('#capacity').classList.toggle('caution', Boolean(risk.hoursAtRisk))
+  risk = data.snapshot.verified ? capacity(plan, members, limits, horizon) : null
+  $('#capacity summary span').textContent = !risk ? '请更新服务端核实可用数量' :
+    !risk.slots ? '未设单号上限，暂无法判断' :
+      plan.confidence === 'low' ? '预测不稳定，仅供参考' :
+        risk.hoursAtRisk ? '高需求时可能有 ' + risk.hoursAtRisk + ' 小时不够' : '预计够用（按高需求）'
+  $('#capacity').classList.toggle('caution', Boolean(risk?.hoursAtRisk))
   const decision = $('#decision')
   decision.replaceChildren()
-  if (risk.slots) {
-    decision.append(node('small', 'P90 预计 ' + risk.hoursAtRisk + ' 小时有风险，全部恢复后仍有 ' +
+  if (risk?.slots) {
+    decision.append(node('small', '按高需求（P90）和已填写的上限估算，' + risk.hoursAtRisk + ' 小时可能不够，全部恢复后仍有 ' +
       risk.hoursShort + ' 小时不足。'))
     const slot = risk.slots[selectedHour]
-    const detail = slot.gaps.map(g => (g.key === 'requests' ? '请求 ' : 'Token ') + short(g.risk))
-    decision.append(node('small', '所选小时预计可用 ' + slot.available + ' 个，缺口 ' + detail.join(' / ')))
+    const detail = slot.gaps.filter(g => g.risk).map(g => short(g.risk) + (g.key === 'requests' ? ' 次请求' : ' Token'))
+    decision.append(node('small', slot.label.split(' GMT')[0] + ' 预计可用 ' + slot.available + ' 个号，' +
+      (slot.risk ? '还差 ' + detail.join(' / ') : '预计够用')))
+  } else if (risk) {
+    decision.append(node('small', '填写一个账号每小时能稳定处理的请求次数或 Token 数量，至少填一项。'))
   }
   for (const [i, button] of [...$('.chart').children].entries()) {
-    button.classList.toggle('warn', Boolean(risk.slots?.[i].risk))
+    button.classList.toggle('warn', Boolean(risk?.slots?.[i].risk))
   }
 }
 
 function selectHour(i) {
   selectedHour = i
-  const { slots, actual, values, focus } = plotted
+  const { slots, actual, values } = plotted
   const delta = values[i] - actual[i]
   const reading = $('#reading')
   const when = slots[i].label.split(' GMT')[0]
-  const selected = backtest ? '回测 ' : i === focus ? '峰值 ' : '预测 '
-  reading.replaceChildren(node('span', when), node('b', selected + short(values[i])))
-  if (actual[i] != null) reading.append(node('span', (backtest ? '实测 ' : '同期 ') + short(actual[i])))
+  const unit = metric === 'requests' ? ' 次' : ' Token'
+  reading.replaceChildren(node('span', when + '–' + slots[i].end), node('b', '预计 ' + short(values[i]) + unit))
+  if (actual[i] != null) reading.append(node('span', (backtest ? '实际 ' : '前一天 ') + short(actual[i]) + unit))
   if (backtest) {
     const label = node('b', delta === 0 ? '吻合' : (delta > 0 ? '高估 ' : '低估 ') + short(Math.abs(delta)))
     label.className = delta < 0 ? 'under' : ''
     reading.append(label)
-  } else if ($('#quantile').value !== 'p90') {
-    reading.append(node('span', 'P90 ' + short(plotted.upper[i])))
+  } else {
+    $('#scenario').textContent = when + ' 高需求估计为 ' + number(plotted.upper[i]) + unit + '（P90）。'
   }
   for (const [index, button] of [...$('.chart').children].entries()) {
     button.setAttribute('aria-pressed', index === i)
@@ -129,8 +135,8 @@ function selectHour(i) {
 }
 
 function plotLines() {
-  const { slots, actual, values, lower, upper } = plotted
-  const max = Math.max(1, ...upper, ...values, ...actual)
+  const { slots, actual, values } = plotted
+  const max = Math.max(1, ...values, ...actual)
   const step = 10 ** Math.floor(Math.log10(max))
   plotted.top = Math.ceil(max / step * 2) * step / 2
   const area = node('div')
@@ -152,14 +158,14 @@ function plotLines() {
     svg.append(line)
   }
   if (slots.length === 1) {
-    for (const [name, series] of [['upper', upper], ['past', actual], ['curve', values]]) {
+    for (const [name, series] of [['past', actual], ['curve', values]]) {
       if (series[0] == null) continue
       const y = 100 - series[0] / plotted.top * 100
       path(name, ['100,' + y, '300,' + y])
     }
   } else {
-    path('band', [...points(upper), ...points(lower).reverse()], true)
-    path('upper', points(upper))
+    const edge = 200 / slots.length
+    path('fill', [edge + ',100', ...points(values), (400 - edge) + ',100'], true)
     path('past', points(actual))
     path('curve', points(values))
   }
@@ -186,23 +192,37 @@ function plotLines() {
 function showQuality() {
   const series = plan[metric]
   const stages = { live: '短时估计', daily: '日周期', weekly: '周周期', ensemble: '组合模型' }
-  const levels = { low: '低', medium: '中', high: '高' }
-  const poor = plan.confidence === 'low' || series.wape > 0.4 || series.coverage90 < 0.8
+  const poor = plan.confidence === 'low' || series.wape > 0.4 || series.coverage90 == null || series.coverage90 < 0.8
   $('#quality').classList.toggle('caution', poor)
-  $('#quality summary strong').textContent = poor ? '预测需谨慎' : levels[plan.confidence] + '置信度'
-  $('#quality summary span').textContent = series.tested ?
-    '综合误差 ' + percent(series.wape) + '   P90 覆盖 ' + percent(series.coverage90) : '分位数尚未校准'
-  $('#model strong').textContent = (series.learned ? '回归加权' : stages[plan.stage]) +
-    ' · 样本 ' + number(plan.sample_hours) + 'h · 活跃 ' + number(plan.active_hours) + 'h'
-  $('#model small').textContent = data.history.timezone + ' · 回测 ' + number(series.tested) +
-    'h · 基线误差 ' + percent(series.baseline_wape)
+  $('#quality summary strong').textContent = '预测准吗？'
+  $('#quality summary span').textContent = series.wape == null ? '样本较少，仅供参考' :
+    (poor ? '谨慎参考 · ' : '') + '历史误差 ' + percent(series.wape)
+  const model = $('#model')
+  model.replaceChildren()
+  if (backtest) {
+    model.append(node('small', '用更早的记录模拟最近 24 小时，再和实际用量对比。'))
+  } else {
+    const detail = node('strong')
+    detail.id = 'scenario'
+    model.append(detail, node('small', '常规用量取每小时的中间值（P50）。偏高、高需求和极高需求分别对应 P80、P90 和 P95。'))
+  }
+  if (series.wape != null) {
+    model.append(node('small', '回看 ' + number(series.tested) + ' 小时，常规预测每小时与实际相差的数量相加，占实际总量的 ' +
+      percent(series.wape) + '，越低越准。'))
+  }
+  if (series.coverage90 != null) {
+    model.append(node('small', '过去有 ' + percent(series.coverage90) + ' 的回测时段，实际用量没有超过高需求估计。'))
+  }
+  model.append(node('small', (series.learned ? '回归加权' : stages[plan.stage]) +
+    ' · 历史 ' + number(plan.sample_hours) + ' 小时 · 有请求 ' + number(plan.active_hours) + ' 小时'),
+    node('small', data.history.timezone + ' · 基准预测误差 ' + percent(series.baseline_wape)))
 }
 
 function drawChart() {
   const quantile = $('#quantile').value
   plotted = chartSeries(plan, metric, quantile, horizon, pool.hours, backtest)
   $('#compare').setAttribute('aria-pressed', backtest)
-  $('#compare').textContent = backtest ? '返回预测' : '24h 回测'
+  $('#compare').textContent = backtest ? '返回预测' : '回看24h'
   $('#horizon').hidden = $('#quantile').hidden = $('#capacity').hidden = backtest
   $('#replay').hidden = !backtest
   const totals = node('div')
@@ -211,7 +231,7 @@ function drawChart() {
     const group = backtest ? plan[key].recent.p50 : plan[key][quantile].slice(0, horizon)
     const total = group.reduce((a, b) => a + b, 0)
     const switcher = node('button')
-    switcher.append(node('small', (backtest ? '回测 ' : '预计 ') + name + '量'), node('b', short(total)))
+    switcher.append(node('small', (backtest ? '24 小时预测' : horizon + ' 小时预计') + name + '量'), node('b', short(total)))
     switcher.title = '逐小时 ' + (backtest ? 'P50' : quantile.toUpperCase()) + ' 之和 · ' + number(total)
     switcher.setAttribute('aria-pressed', key === metric)
     switcher.onclick = () => {
@@ -223,22 +243,36 @@ function drawChart() {
   }
   const legend = node('div')
   legend.className = 'legend'
-  legend.append(node('span', backtest ? '回测 P50' : '预测 ' + quantile.toUpperCase()), node('span', 'P50 至 P90'))
-  if (plotted.actual.some(v => v != null)) legend.append(node('span', backtest ? '实际用量' : '24 小时前'))
+  legend.append(node('span', backtest ? '模拟预测' : '预计用量'))
+  if (plotted.actual.some(v => v != null)) legend.append(node('span', backtest ? '实际用量' : '前一天同期'))
+  const range = node('small', plotted.slots[0].label.slice(6, 11) + '–' + plotted.slots.at(-1).end)
+  range.title = data.history.timezone
+  legend.append(range)
+  const headline = node('div')
+  headline.className = 'headline'
+  const focus = plotted.focus
+  const unit = metric === 'requests' ? ' 次请求' : ' Token'
+  const when = plotted.slots[focus].label.split(' GMT')[0]
+  const peak = plotted.values[focus]
+  headline.textContent = backtest ? '偏差最大在 ' + when : horizon === 1 ? when + ' 起一小时预计 ' + short(peak) + unit :
+    '预计 ' + when + ' 最忙，约 ' + short(peak) + unit
+  if (!backtest && plotted.values.every(n => n === peak) && horizon > 1) {
+    headline.textContent = '预计每小时约 ' + short(peak) + unit
+  }
   const reading = node('div')
   reading.id = 'reading'
-  $('#outlook').replaceChildren(totals, legend, plotLines(), reading)
+  $('#outlook').replaceChildren(totals, headline, legend, plotLines(), reading)
   if (backtest) {
     const volume = plotted.actual.reduce((a, b) => a + b, 0)
     const missed = plotted.actual.filter((n, i) => n > plotted.upper[i]).length
     const error = plotted.values.reduce((sum, n, i) => sum + Math.abs(plotted.actual[i] - n), 0)
-    const summary = node('p', '24h 实测 ' + short(volume) + '　误差 ' +
-      percent(volume ? error / volume : null) + '　超过 P90 共 ' + missed + ' 小时')
+    const summary = node('p', '实际合计 ' + short(volume) + unit + ' · 误差 ' +
+      percent(volume ? error / volume : null) + ' · ' + missed + ' 小时超过高需求估计')
     summary.className = 'comparison'
     $('#outlook').append(summary)
   }
-  selectHour(plotted.focus)
   showQuality()
+  selectHour(plotted.focus)
 }
 
 function showForecast() {
@@ -274,7 +308,9 @@ function showPlatform() {
   const all = data.snapshot.rows.filter(row => row.platform === platform.value)
   members = all.filter(row => row.stats)
   const available = members.filter(row => row.kind === 'ok').length
-  $('#coverage').textContent = '可用 ' + available + ' / ' + members.length
+  $('#coverage').textContent = data.snapshot.verified ?
+    (members.length === all.length ? '可用 ' : '统计范围内可用 ') + available + ' / ' + members.length :
+    '可用数待核实，请更新服务端'
   $('#coverage').title = '覆盖 ' + members.length + '/' + all.length + ' · ' + data.history.timezone
   $('#signal').hidden = view !== 'forecast'
   reports = buildReports({ ...data.history, days: pool.days })
