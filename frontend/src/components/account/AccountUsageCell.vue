@@ -125,8 +125,11 @@
       </ClaudeResetCreditsCell>
     </template>
 
-    <!-- OpenAI OAuth accounts: single source from /usage API -->
+    <!-- Keep the observation time visible while the usage API refreshes. -->
     <template v-else-if="account.platform === 'openai' && account.type === 'oauth'">
+      <div v-if="loading && hasOpenAIQuotaObservation" class="mb-1 text-[10px] text-gray-500 dark:text-gray-400">
+        {{ t('common.listLoad.updatingQuota') }}
+      </div>
       <div
         v-if="error || usageInfo?.error || usageInfo?.error_code"
         role="alert"
@@ -786,6 +789,7 @@ import { adminAPI } from '@/api/admin'
 import type { Account, AccountUsageInfo, GeminiCredentials, WindowStats } from '@/types'
 import { buildAccountUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { enqueueUsageRequest } from '@/utils/usageLoadQueue'
+import { cachedOpenAIUsage } from '@/utils/accountUsageRefresh'
 import { formatCompactNumber, formatDateTime } from '@/utils/format'
 import { isOfficialGeminiBaseUrl } from '@/utils/geminiExplicitCache'
 import { supportsAccountQuota } from '@/utils/accountQuota'
@@ -844,8 +848,13 @@ onBeforeUnmount(() => { unmounted.value = true })
 const loading = ref(false)
 const activeQueryLoading = ref(false)
 const error = ref<string | null>(null)
-const usageInfo = ref<AccountUsageInfo | null>(null)
-watch(usageInfo, (usage) => {
+const loadedUsage = ref<AccountUsageInfo | null>(null)
+// A row snapshot is only a placeholder. Never emit it as a successful API read.
+const usageInfo = computed({
+  get: () => loadedUsage.value ?? (loading.value || error.value ? cachedOpenAIUsage(props.account) : null),
+  set: (value: AccountUsageInfo | null) => { loadedUsage.value = value }
+})
+watch(loadedUsage, (usage) => {
   if (usage) emit('usage-loaded', usage)
 })
 const rootRef = ref<HTMLElement | null>(null)

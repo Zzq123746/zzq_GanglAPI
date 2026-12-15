@@ -1,4 +1,25 @@
-import type { Account } from '@/types'
+import type { Account, AccountUsageInfo, UsageProgress } from '@/types'
+
+export function cachedOpenAIUsage(account: Pick<Account, 'platform' | 'type' | 'extra'>): AccountUsageInfo | null {
+  if (account.platform !== 'openai' || account.type !== 'oauth') return null
+  const extra = account.extra ?? {}
+  const observed = extra.codex_usage_updated_at
+  if (typeof observed !== 'string' || !Number.isFinite(Date.parse(observed)) || Date.parse(observed) > Date.now()) return null
+  function readWindow(name: '5h' | '7d'): UsageProgress | null {
+    const used = extra[`codex_${name}_used_percent`]
+    const reset = extra[`codex_${name}_reset_at`]
+    const after = extra[`codex_${name}_reset_after_seconds`]
+    if (typeof used !== 'number' || !Number.isFinite(used) || used < 0) return null
+    const end = typeof reset === 'string' ? Date.parse(reset)
+      : typeof after === 'number' ? Date.parse(String(observed)) + after * 1000 : NaN
+    const remaining = end - Date.now()
+    if (!Number.isFinite(remaining) || remaining <= 0 || end > 8.64e15) return null
+    return { utilization: used, resets_at: new Date(end).toISOString(), remaining_seconds: Math.floor(remaining / 1000) }
+  }
+  const five = readWindow('5h')
+  const week = readWindow('7d')
+  return five || week ? { updated_at: observed, five_hour: five, seven_day: week, seven_day_sonnet: null } : null
+}
 
 const normalizeUsageRefreshValue = (value: unknown): string => {
   if (value == null) return ''

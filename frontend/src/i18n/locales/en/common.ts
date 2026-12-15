@@ -1,5 +1,18 @@
 export default {
   common: {
+    listLoad: {
+      orders: 'Orders could not be loaded.',
+      accounts: 'Accounts could not be loaded.',
+      network: 'Check your network connection.',
+      timeout: 'The request timed out. Try again shortly.',
+      server: 'The server is unavailable. Try again shortly.',
+      limited: 'Too many requests. Try again later.',
+      access: 'Check your sign-in status and permissions.',
+      failed: 'Try again shortly.',
+      requestId: 'Request ID',
+      retry: 'Reload',
+      updatingQuota: 'Updating quota…'
+    },
     loading: 'Loading...',
     submitting: 'Submitting...',
     justNow: 'just now',

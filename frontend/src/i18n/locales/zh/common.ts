@@ -1,5 +1,18 @@
 export default {
   common: {
+    listLoad: {
+      orders: '订单列表加载失败。',
+      accounts: '账号列表加载失败。',
+      network: '连接中断，请检查网络。',
+      timeout: '等待响应超时，请稍后重试。',
+      server: '服务器暂时无法响应，请稍后重试。',
+      limited: '请求过于频繁，请稍后重试。',
+      access: '请检查登录状态和访问权限。',
+      failed: '请稍后重试。',
+      requestId: '请求编号',
+      retry: '重新加载',
+      updatingQuota: '正在更新额度…'
+    },
     loading: '加载中...',
     submitting: '提交中...',
     justNow: '刚刚',

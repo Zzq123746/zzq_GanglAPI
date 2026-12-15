@@ -79,10 +79,25 @@ func Logger() gin.HandlerFunc {
 		}
 
 		l := logger.FromContext(c.Request.Context()).With(fields...)
-		l.Info("http request completed", zap.Time("completed_at", endTime))
+		if isPanelListRead(method, path) && (latency >= 2*time.Second || statusCode >= 500) {
+			l.Warn("slow or failed admin read", zap.Time("completed_at", endTime))
+		} else {
+			l.Info("http request completed", zap.Time("completed_at", endTime))
+		}
 
 		if len(c.Errors) > 0 {
 			l.Warn("http request contains gin errors", zap.String("errors", c.Errors.String()))
 		}
+	}
+}
+
+func isPanelListRead(method, path string) bool {
+	switch method {
+	case "GET":
+		return path == "/api/v1/admin/payment/orders" || path == "/api/v1/admin/accounts"
+	case "POST":
+		return path == "/api/v1/admin/accounts/usage/batch" || path == "/api/v1/admin/accounts/today-stats/batch"
+	default:
+		return false
 	}
 }

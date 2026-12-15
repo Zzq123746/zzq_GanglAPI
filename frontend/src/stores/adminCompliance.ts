@@ -13,6 +13,7 @@ export const useAdminComplianceStore = defineStore('adminCompliance', () => {
   const initialized = ref(false)
   const forceVisible = ref(false)
   let stateVersion = 0
+  let pending: Promise<AdminComplianceStatus> | undefined
 
   const required = computed(() => status.value?.required === true)
   const shouldShow = computed(() => required.value || forceVisible.value)
@@ -25,17 +26,22 @@ export const useAdminComplianceStore = defineStore('adminCompliance', () => {
   })
 
   async function fetchStatus(): Promise<AdminComplianceStatus> {
+    if (pending) return pending
     const version = stateVersion
     loading.value = true
     try {
-      const nextStatus = await adminComplianceAPI.getStatus()
+      pending = adminComplianceAPI.getStatus()
+      const nextStatus = await pending
       if (version !== stateVersion) return nextStatus
       status.value = nextStatus
       initialized.value = true
       forceVisible.value = nextStatus.required
       return nextStatus
     } finally {
-      if (version === stateVersion) loading.value = false
+      if (version === stateVersion) {
+        pending = undefined
+        loading.value = false
+      }
     }
   }
 
@@ -74,6 +80,7 @@ export const useAdminComplianceStore = defineStore('adminCompliance', () => {
 
   function reset(): void {
     stateVersion++
+    pending = undefined
     status.value = null
     loading.value = false
     submitting.value = false

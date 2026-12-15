@@ -272,6 +272,8 @@ apiClient.interceptors.response.use(
         reason: apiData.reason,
         error: apiData.error,
         message: apiData.message || apiData.detail || error.message,
+        requestId: error.response.headers?.['x-request-id'],
+        hasRetryAfter: error.response.headers?.['retry-after'] != null,
         metadata: apiData.metadata,
         retry_after_seconds: parseRetryAfterSeconds(error.response.headers),
       })

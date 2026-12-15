@@ -69,6 +69,19 @@ describe.each(['fetch', 'accept'] as const)('compliance %s across logout', (acti
   })
 })
 
+it('shares concurrent checks and allows a fresh check after a failure', async () => {
+  const pending = deferred()
+  api.getStatus.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(status(false))
+  const store = useAdminComplianceStore()
+  const checks = Promise.allSettled([store.fetchStatus(), store.fetchStatus()])
+  expect(api.getStatus).toHaveBeenCalledTimes(1)
+  pending.reject(new Error('offline'))
+  await checks
+  await store.fetchStatus()
+  expect(api.getStatus).toHaveBeenCalledTimes(2)
+  expect(store.initialized).toBe(true)
+})
+
 it('still updates compliance status during a normal fetch and acceptance', async () => {
   api.getStatus.mockResolvedValue(status(true))
   api.accept.mockResolvedValue(status(false))

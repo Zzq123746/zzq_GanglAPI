@@ -172,7 +172,7 @@ func TestAccountUsageService_GetUsageBatch_BestEffortByAccount(t *testing.T) {
 		cache:        NewUsageCache(),
 	}
 
-	usageByAccount, errorsByAccount, err := svc.GetUsageBatch(context.Background(), []int64{7001, 7002, 7003, 7002}, false)
+	usageByAccount, errorsByAccount, err := svc.GetUsageBatch(context.Background(), []int64{7001, 7002, 7003, 7002, 7004}, false)
 	if err != nil {
 		t.Fatalf("GetUsageBatch() error = %v", err)
 	}
@@ -185,6 +185,9 @@ func TestAccountUsageService_GetUsageBatch_BestEffortByAccount(t *testing.T) {
 		t.Fatalf("expected openai snapshot usage, got %#v", usageByAccount[7002])
 	}
 
+	if errorsByAccount[7004] != ErrAccountNotFound.Error() {
+		t.Fatalf("missing account error lost: %v", errorsByAccount)
+	}
 	if !strings.Contains(strings.ToLower(errorsByAccount[7003]), "does not support usage query") {
 		t.Fatalf("expected API key account error to be preserved, got %q", errorsByAccount[7003])
 	}

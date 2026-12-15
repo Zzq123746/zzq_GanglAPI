@@ -132,6 +132,30 @@ func TestRequestLoggerBoundsIncomingRequestID(t *testing.T) {
 	}
 }
 
+func TestPanelReadFailureLog(t *testing.T) {
+	sink := initMiddlewareTestLoggerWithLevel(t, "warn")
+	router := gin.New()
+	router.Use(RequestLogger(), Logger())
+	for _, path := range []string{"/api/v1/admin/payment/orders", "/api/v1/admin/accounts/usage/batch", "/api/v1/admin/accounts"} {
+		router.Any(path, func(c *gin.Context) { c.Status(http.StatusBadGateway) })
+		method := http.MethodGet
+		if strings.HasSuffix(path, "/batch") {
+			method = http.MethodPost
+		}
+		req := httptest.NewRequest(method, path+"?keyword=private", nil)
+		router.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if len(sink.list()) != 3 || isPanelListRead("POST", "/api/v1/admin/payment/orders") {
+		t.Fatal("unexpected read classification")
+	}
+	for _, event := range sink.list() {
+		path, ok := event.Fields["path"].(string)
+		if !ok || event.Fields["latency_ms"] == nil || strings.Contains(path, "private") {
+			t.Fatal("missing latency or filter leaked")
+		}
+	}
+}
+
 func TestLogger_AccessLogIncludesCoreFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	sink := initMiddlewareTestLogger(t)

@@ -72,7 +72,9 @@ func (s *adminServiceImpl) ListAccounts(ctx context.Context, page, pageSize int,
 		}
 	}
 	params := pagination.PaginationParams{Page: page, PageSize: pageSize, SortBy: sortBy, SortOrder: sortOrder}
+	started := time.Now()
 	accounts, result, err := s.accountRepo.ListWithFilters(ctx, params, platform, accountType, status, search, groupID, privacyMode)
+	logger.AdminQuery(ctx, "accounts.page", started)
 	if err != nil {
 		return nil, 0, err
 	}

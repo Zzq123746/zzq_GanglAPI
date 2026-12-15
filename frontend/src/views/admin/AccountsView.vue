@@ -168,6 +168,7 @@
             </template>
           </AccountTableActions>
         </div>
+        <ListLoadError v-if="listError" class="mt-2" list="accounts" :failure="listError" @retry="load()" />
         <div
           v-if="hasPendingListSync"
           class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200"
@@ -183,6 +184,7 @@
       </template>
       <template #table>
         <AccountBulkActionsBar
+          v-if="!listError"
           :selected-ids="selIds"
           :availability="availability"
           :selected-status="params.status"
@@ -201,7 +203,7 @@
           @select-all-results="handleSelectAllResults"
           @toggle-schedulable="handleBulkToggleSchedulable"
         />
-        <div ref="accountTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="loading && accounts.length > 0">
+        <div v-show="!listError" ref="accountTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="loading && accounts.length > 0">
         <DataTable
           ref="dataTableRef"
           :columns="cols"
@@ -476,7 +478,7 @@
         </DataTable>
         </div>
       </template>
-      <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
+      <template #pagination><Pagination v-if="!listError && pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
     </TablePageLayout>
     <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
@@ -523,6 +525,8 @@ import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import { useTableLoader } from '@/composables/useTableLoader'
+import ListLoadError from '@/components/admin/ListLoadError.vue'
+import { listFailure } from '@/api/admin/listRead'
 import { useSwipeSelect, type SwipeSelectVirtualContext } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
@@ -821,9 +825,13 @@ const usageBatchLoadingByAccountId = ref<Record<string, boolean>>({})
 const usageBatchRequestTokenByAccountId = ref<Record<string, number>>({})
 const usageBatchCache = new Map<number, { data: AccountUsageInfo; ts: number; refreshKey: string }>()
 const USAGE_BATCH_CACHE_TTL = 5 * 60 * 1000
-const pendingUsageBatchIds = new Set<number>()
+// A single slow upstream must not hold all rows until the HTTP deadline.
+// Two requests of three keep the existing six-account concurrency ceiling.
+const pendingUsage = new Map<number, { force: boolean; refreshKey: string; token: number }>()
+const runningUsage = new Map<number, { force: boolean; refreshKey: string; token: number }>()
+const usageControllers = new Set<AbortController>()
+let usageDisposed = false
 let usageBatchFlushTimer: ReturnType<typeof setTimeout> | null = null
-let queuedUsageBatchForce = false
 let usageBatchRequestToken = 0
 
 const buildDefaultTodayStats = (): WindowStats => ({
@@ -869,102 +877,92 @@ const handleAccountUsageLoaded = (accountID: number, usage: AccountUsageInfo) =>
   setUsageBatchState(accountID, usage, null)
 }
 
-const flushQueuedUsageBatch = async () => {
+const flushQueuedUsageBatch = () => {
   usageBatchFlushTimer = null
-  const accountIDs = Array.from(pendingUsageBatchIds)
-  const force = queuedUsageBatchForce
-  const refreshKeys = new Map(accounts.value.map(account => [account.id, buildAccountUsageRefreshKey(account)]))
-  pendingUsageBatchIds.clear()
-  queuedUsageBatchForce = false
+  if (usageDisposed) return
+  while (pendingUsage.size && usageControllers.size < 2) {
+    const ids: number[] = []
+    let force = false
+    for (const [id, job] of pendingUsage) {
+      if (runningUsage.has(id)) continue
+      if (ids.length && job.force !== force) continue
+      pendingUsage.delete(id)
+      if (usageBatchRequestTokenByAccountId.value[id] !== job.token) continue
+      force = job.force
+      ids.push(id)
+      runningUsage.set(id, job)
+      if (ids.length === 3) break
+    }
+    if (!ids.length) break
+    void fetchUsageBatch(ids, force)
+  }
+}
 
-  if (accountIDs.length === 0) return
-
-  const requestTokensByAccount = accountIDs.reduce<Record<string, number>>((acc, accountID) => {
-    acc[String(accountID)] = usageBatchRequestTokenByAccountId.value[String(accountID)] ?? 0
-    return acc
-  }, {})
-
+const fetchUsageBatch = async (ids: number[], force: boolean) => {
+  const controller = new AbortController()
+  usageControllers.add(controller)
   try {
-    const result = await adminAPI.accounts.getBatchUsage(accountIDs, force)
-
-    const usageMap = result.usage ?? {}
-    const errorMap = result.errors ?? {}
-    const now = Date.now()
-    const nextUsage = { ...usageBatchByAccountId.value }
-    const nextErrors = { ...usageBatchErrorByAccountId.value }
-    const nextLoading = { ...usageBatchLoadingByAccountId.value }
-
-    for (const accountID of accountIDs) {
-      const key = String(accountID)
-      if ((usageBatchRequestTokenByAccountId.value[key] ?? 0) !== requestTokensByAccount[key]) {
-        continue
-      }
-      const usage = usageMap[key] ?? null
-      nextUsage[key] = usage
-      nextErrors[key] = errorMap[key] ?? null
-      nextLoading[key] = false
-      if (usage) {
-        usageBatchCache.set(accountID, { data: usage, ts: now, refreshKey: refreshKeys.get(accountID) ?? '' })
+    const result = await adminAPI.accounts.getBatchUsage(ids, force, controller.signal)
+    if (controller.signal.aborted) return
+    for (const id of ids) {
+      const job = runningUsage.get(id)
+      if (!job || usageBatchRequestTokenByAccountId.value[id] !== job.token) continue
+      const usage = result.usage?.[id]
+      const error = result.errors?.[id]
+      if (usage) usageBatchByAccountId.value[id] = usage
+      usageBatchErrorByAccountId.value[id] = error || (usage ? null : t('common.error'))
+      if (usage && !usage.error && !usage.error_code && !error) {
+        usageBatchCache.set(id, { data: usage, ts: Date.now(), refreshKey: job.refreshKey })
       } else {
-        usageBatchCache.delete(accountID)
+        usageBatchCache.delete(id)
       }
     }
-
-    usageBatchByAccountId.value = nextUsage
-    usageBatchErrorByAccountId.value = nextErrors
-    usageBatchLoadingByAccountId.value = nextLoading
   } catch (error) {
-    const nextErrors = { ...usageBatchErrorByAccountId.value }
-    const nextLoading = { ...usageBatchLoadingByAccountId.value }
-    for (const accountID of accountIDs) {
-      const key = String(accountID)
-      if ((usageBatchRequestTokenByAccountId.value[key] ?? 0) !== requestTokensByAccount[key]) {
-        continue
+    if (controller.signal.aborted) return
+    const reason = listFailure(error).reason
+    for (const id of ids) {
+      if (runningUsage.get(id)?.token === usageBatchRequestTokenByAccountId.value[id]) {
+        usageBatchErrorByAccountId.value[id] = t('common.listLoad.' + reason)
+        usageBatchCache.delete(id)
       }
-      nextErrors[key] = 'Failed'
-      nextLoading[key] = false
     }
-    usageBatchErrorByAccountId.value = nextErrors
-    usageBatchLoadingByAccountId.value = nextLoading
-    console.error('Failed to load account usage batch:', error)
+  } finally {
+    for (const id of ids) {
+      if (runningUsage.get(id)?.token === usageBatchRequestTokenByAccountId.value[id]) {
+        usageBatchLoadingByAccountId.value[id] = false
+      }
+      runningUsage.delete(id)
+    }
+    usageControllers.delete(controller)
+    if (usageBatchFlushTimer === null) flushQueuedUsageBatch()
   }
 }
 
 const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
-  if (!isDesktopViewport.value) return
-  if (!accountSupportsBatchUsage(account)) return
-
+  if (usageDisposed || !isDesktopViewport.value || !accountSupportsBatchUsage(account)) return
+  const id = account.id
   const force = options?.force === true
-  const cacheKey = account.id
-  const key = String(cacheKey)
+  const refreshKey = buildAccountUsageRefreshKey(account)
+  const job = pendingUsage.get(id) ?? runningUsage.get(id)
+  if (job && job.token === usageBatchRequestTokenByAccountId.value[id] &&
+      job.refreshKey === refreshKey && (!force || job.force)) return
 
-  if (force) {
-    usageBatchCache.delete(cacheKey)
-  } else {
-    const cached = usageBatchCache.get(cacheKey)
-    if (cached && cached.refreshKey === buildAccountUsageRefreshKey(account) && Date.now() - cached.ts < USAGE_BATCH_CACHE_TTL) {
-      setUsageBatchState(cacheKey, cached.data, null)
-      setUsageBatchLoading(cacheKey, false)
-      return
-    }
+  const cached = usageBatchCache.get(id)
+  if (!force && !job && cached?.refreshKey === refreshKey && Date.now() - cached.ts < USAGE_BATCH_CACHE_TTL) {
+    setUsageBatchState(id, cached.data, null)
+    setUsageBatchLoading(id, false)
+    return
   }
 
-  usageBatchErrorByAccountId.value = {
-    ...usageBatchErrorByAccountId.value,
-    [key]: null
-  }
-  usageBatchRequestTokenByAccountId.value = {
-    ...usageBatchRequestTokenByAccountId.value,
-    [key]: ++usageBatchRequestToken
-  }
-  setUsageBatchLoading(cacheKey, true)
-  pendingUsageBatchIds.add(cacheKey)
-  queuedUsageBatchForce = queuedUsageBatchForce || force
-
-  if (usageBatchFlushTimer !== null) return
-  usageBatchFlushTimer = setTimeout(() => {
-    void flushQueuedUsageBatch()
-  }, 0)
+  // Keep the last observation visible during refresh, including explicit refreshes.
+  if (cached?.refreshKey === refreshKey) usageBatchByAccountId.value[id] = cached.data
+  if (force) usageBatchCache.delete(id)
+  usageBatchErrorByAccountId.value[id] = null
+  const token = ++usageBatchRequestToken
+  usageBatchRequestTokenByAccountId.value[id] = token
+  usageBatchLoadingByAccountId.value[id] = true
+  pendingUsage.set(id, { force, refreshKey, token })
+  if (usageBatchFlushTimer === null) usageBatchFlushTimer = setTimeout(flushQueuedUsageBatch, 0)
 }
 
 const refreshTodayStatsBatch = async () => {
@@ -1181,6 +1179,8 @@ const syncAccountListDerivedParams = () => {
 }
 
 const availability = ref<AccountAvailability | null>(null)
+const listError = ref<ReturnType<typeof listFailure> | null>(null)
+let listRevision = 0
 
 const {
   items: accounts,
@@ -1193,7 +1193,13 @@ const {
   handlePageChange: baseHandlePageChange,
   handlePageSizeChange: baseHandlePageSizeChange
 } = useTableLoader<AccountListItem, any>({
+  onError(error) {
+    listError.value = listFailure(error)
+    pendingTodayStatsRefresh.value = false
+  },
   fetchFn: async (page, pageSize, filters, options) => {
+    listRevision++
+    listError.value = null
     const data = await adminAPI.accounts.list(page, pageSize, { ...filters, include_availability: '1' }, options)
     if (!options?.signal?.aborted) availability.value = data.availability ?? null
     return data
@@ -1280,7 +1286,7 @@ const load = async (options: AccountLoadOptions = {}) => {
   pendingTodayStatsRefresh.value = false
   requestParams.lite = '1'
   await baseLoad()
-  if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
+  if (!listError.value && !loading.value && options.refreshTodayStats !== false) await refreshTodayStatsBatch()
 }
 
 const reload = async () => {
@@ -1289,7 +1295,7 @@ const reload = async () => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = false
   await baseReload()
-  await refreshTodayStatsBatch()
+  if (!listError.value && !loading.value) await refreshTodayStatsBatch()
 }
 
 const buildUpstreamBillingRateFilters = () => {
@@ -1576,6 +1582,8 @@ const mergeAccountsIncrementally = (nextRows: Account[]) => {
 
 const refreshAccountsIncrementally = async () => {
   if (autoRefreshFetching.value) return
+  if (listError.value) return load()
+  const revision = listRevision
   syncAccountListDerivedParams()
   autoRefreshFetching.value = true
   try {
@@ -1597,7 +1605,7 @@ const refreshAccountsIncrementally = async () => {
       { etag: autoRefreshETag.value }
     )
 
-    if (loading.value || contextKey !== upstreamBillingRateContextKey()) return
+    if (revision !== listRevision || loading.value || contextKey !== upstreamBillingRateContextKey()) return
     if (result.etag) {
       autoRefreshETag.value = result.etag
     }
@@ -1619,7 +1627,10 @@ const refreshAccountsIncrementally = async () => {
 }
 
 const handleManualRefresh = async () => {
-  await Promise.all([load(), loadUpstreamBillingProbeGlobalState()])
+  void loadUpstreamBillingProbeGlobalState()
+  await load({ refreshTodayStats: false })
+  if (listError.value || loading.value) return
+  void refreshTodayStatsBatch()
   // Force usage cells to refetch /usage on explicit user refresh.
   usageManualRefreshToken.value += 1
 }
@@ -1685,7 +1696,7 @@ const syncPendingListChanges = async () => {
   hasPendingListSync.value = false
   await load()
   // Keep behavior consistent with manual refresh.
-  usageManualRefreshToken.value += 1
+  if (!listError.value && !loading.value) usageManualRefreshToken.value += 1
 }
 
 const { pause: pauseAutoRefresh, resume: resumeAutoRefresh } = useIntervalFn(
@@ -2717,6 +2728,7 @@ onMounted(async () => {
     loadProxies(),
     adminAPI.groups.getAll()
   ])
+  if (usageDisposed) return
   if (groupsResult.status === 'fulfilled') {
     groups.value = groupsResult.value
   } else {
@@ -2740,7 +2752,9 @@ onUnmounted(() => {
     clearTimeout(usageBatchFlushTimer)
     usageBatchFlushTimer = null
   }
-  pendingUsageBatchIds.clear()
+  usageDisposed = true
+  pendingUsage.clear()
+  for (const controller of usageControllers) controller.abort()
   window.removeEventListener('scroll', handleScroll, true)
   window.removeEventListener('resize', handleViewportResize)
   document.removeEventListener('click', handleClickOutside)

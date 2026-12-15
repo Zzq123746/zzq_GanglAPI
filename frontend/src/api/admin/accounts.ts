@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import { readAdminList } from './listRead'
 import type { OpenAIReferralRefreshResult, OpenAIReferralSendResult } from '@/types/openaiReferrals'
 import type {
   Account,
@@ -73,7 +74,7 @@ export async function list(
     signal?: AbortSignal
   }
 ): Promise<AccountListPage> {
-  const { data } = await apiClient.get<AccountListPage>('/admin/accounts', {
+  const { data } = await readAdminList<AccountListPage>('/admin/accounts', {
     params: {
       page,
       page_size: pageSize,
@@ -155,7 +156,7 @@ export async function listWithEtag(
     headers['If-None-Match'] = options.etag
   }
 
-  const response = await apiClient.get<AccountListPage>('/admin/accounts', {
+  const response = await readAdminList<AccountListPage>('/admin/accounts', {
     params: {
       page,
       page_size: pageSize,
@@ -404,11 +405,11 @@ export interface BatchAccountUsageResponse {
   errors: Record<string, string>
 }
 
-export async function getBatchUsage(accountIds: number[], force?: boolean): Promise<BatchAccountUsageResponse> {
+export async function getBatchUsage(accountIds: number[], force?: boolean, signal?: AbortSignal): Promise<BatchAccountUsageResponse> {
   const { data } = await apiClient.post<BatchAccountUsageResponse>('/admin/accounts/usage/batch', {
     account_ids: accountIds,
     force: force === true
-  })
+  }, { signal })
   return data
 }
 

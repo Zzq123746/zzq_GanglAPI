@@ -197,6 +197,64 @@ describe('admin AccountsView lite account list', () => {
     vi.restoreAllMocks()
   })
 
+  it('distinguishes failure from empty results and can retry the current list', async () => {
+    listAccounts.mockRejectedValueOnce({ status: 502, requestId: 'test-request' })
+    const wrapper = mountView()
+    await flushPromises()
+    const alert = wrapper.get('[role=alert]')
+    expect(alert.text()).toContain('common.listLoad.server')
+    expect(alert.text()).toContain('test-request')
+    expect(getBatchTodayStats).not.toHaveBeenCalled()
+    await alert.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect(wrapper.text()).toContain(listRow.name)
+    wrapper.unmount()
+  })
+
+  it('renders cached windows while two bounded batches run and isolates failures', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'matchMedia').mockImplementation(() => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    }) as unknown as MediaQueryList)
+    const now = Date.now()
+    const extra = {
+      codex_usage_updated_at: new Date(now - 10000).toISOString(),
+      codex_5h_used_percent: 23, codex_5h_reset_at: new Date(now + 3600000).toISOString(),
+      codex_7d_used_percent: 98, codex_7d_reset_at: new Date(now - 1000).toISOString()
+    }
+    const items = Array.from({ length: 8 }, (_, index) => ({ ...listRow, id: index + 1, extra }))
+    listAccounts.mockResolvedValue({ items, total: items.length, pages: 1 })
+    const waiting: Array<{ done: () => void; fail: () => void }> = []
+    getBatchUsage.mockImplementation((ids: number[]) => new Promise((resolve, reject) => {
+      waiting.push({
+        done: () => resolve({ usage: Object.fromEntries(ids.map(id => [id, { five_hour: { utilization: 45 } }])) }),
+        fail: () => reject({ status: 504 })
+      })
+    }))
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getBatchUsage.mock.calls.map(call => call[0])).toEqual([[1, 2, 3], [4, 5, 6]])
+    const cells = wrapper.findAllComponents({ name: 'AccountUsageCell' })
+    expect(cells[0].text()).toContain('common.listLoad.updatingQuota')
+    expect(cells[0].text()).toContain('23%')
+    expect(cells[0].text()).not.toContain('98%')
+    cells[0].props('requestBatchedUsage')(items[0])
+    waiting[1].done()
+    await flushPromises()
+    expect(getBatchUsage.mock.calls[2][0]).toEqual([7, 8])
+    expect(cells[3].props('batchedUsage').five_hour.utilization).toBe(45)
+    waiting[0].fail()
+    await flushPromises()
+    expect(cells[0].text()).toContain('quotaRefreshFailedCached')
+    expect(cells[3].props('batchedUsageError')).toBeNull()
+    expect(getBatchUsage).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+    expect(getBatchUsage.mock.calls[2][2].aborted).toBe(true)
+    waiting[2].done()
+  })
+
   it('opens each availability category on page one within the selected group', async () => {
     const availability = { available: 2, paused_503: 3, rate_limited: 1, errors: 0, unschedulable: 2, total: 8 }
     listAccounts.mockResolvedValue({ items: [listRow], total: 8, pages: 3, availability })
@@ -353,7 +411,7 @@ describe('admin AccountsView lite account list', () => {
     await vi.advanceTimersByTimeAsync(1)
     await flushPromises()
     expect(getBatchUsage).toHaveBeenCalledTimes(1)
-    expect(getBatchUsage).toHaveBeenCalledWith([42], false)
+    expect(getBatchUsage).toHaveBeenCalledWith([42], false, expect.any(AbortSignal))
 
     const next = { ...account, extra: { session_window_utilization: 0.44, passive_usage_7d_utilization: 0.54 }, last_used_at: platform === 'gemini' ? '2026-11-16T10:00:00Z' : null }
     getBatchUsage.mockResolvedValue({ usage: { '42': { five_hour: { utilization: 44 }, seven_day: { utilization: 54 } } }, errors: {} })
@@ -361,7 +419,7 @@ describe('admin AccountsView lite account list', () => {
     await vi.advanceTimersByTimeAsync(6000)
     await flushPromises()
     expect(getBatchUsage).toHaveBeenCalledTimes(2)
-    expect(getBatchUsage).toHaveBeenLastCalledWith([42], false)
+    expect(getBatchUsage).toHaveBeenLastCalledWith([42], false, expect.any(AbortSignal))
     const cell = wrapper.findComponent({ name: 'AccountUsageCell' })
     expect(cell.props('account').last_used_at).toBe(next.last_used_at)
     expect(cell.props('batchedUsage').seven_day.utilization).toBe(54)

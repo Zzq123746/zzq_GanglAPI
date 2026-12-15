@@ -7,9 +7,9 @@
           <div class="flex-1 sm:max-w-64">
             <input v-model="orderSearch" type="text" :placeholder="t('payment.admin.searchOrders')" class="input" @input="debounceLoadOrders" />
           </div>
-          <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-36" @change="loadOrders" />
-          <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" class="w-40" @change="loadOrders" />
-          <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-36" @change="loadOrders" />
+          <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-36" @change="reloadOrders" />
+          <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" class="w-40" @change="reloadOrders" />
+          <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-36" @change="reloadOrders" />
           <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
             <button @click="loadOrders" :disabled="ordersLoading" class="btn btn-secondary" :title="t('common.refresh')">
               <Icon name="refresh" size="md" :class="ordersLoading ? 'animate-spin' : ''" />
@@ -19,7 +19,8 @@
       </div>
 
       <!-- Table -->
-      <OrderTable :orders="orders" :loading="ordersLoading" show-user>
+      <ListLoadError v-if="ordersError" list="orders" :failure="ordersError" @retry="loadOrders" />
+      <OrderTable v-else :orders="orders" :loading="ordersLoading" show-user>
         <template #actions="{ row }">
           <div class="flex items-center gap-1">
             <button @click="showOrderDetail(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-600">
@@ -126,7 +127,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import ListLoadError from '@/components/admin/ListLoadError.vue'
+import { listFailure } from '@/api/admin/listRead'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminPaymentAPI } from '@/api/admin/payment'
@@ -155,6 +158,7 @@ const { t } = useI18n()
 const appStore = useAppStore()
 
 const ordersLoading = ref(false)
+const ordersError = ref<ReturnType<typeof listFailure> | null>(null)
 const orders = ref<PaymentOrder[]>([])
 const orderSearch = ref('')
 const orderFilters = reactive({ status: '', payment_type: '', order_type: '' })
@@ -174,24 +178,60 @@ function paymentAmountSymbol(order: PaymentOrder | null | undefined): string {
 }
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
-function debounceLoadOrders() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => loadOrders(), 300)
+let currentRead: AbortController | undefined
+let disposed = false
+
+function cancelRead() {
+  if (debounceTimer !== null) clearTimeout(debounceTimer)
+  debounceTimer = null
+  currentRead?.abort()
 }
 
-async function loadOrders() {
+onUnmounted(() => {
+  disposed = true
+  cancelRead()
+})
+
+function debounceLoadOrders() {
+  cancelRead()
+  orderPagination.page = 1
+  ordersLoading.value = true
+  debounceTimer = setTimeout(loadOrders, 300)
+}
+
+function reloadOrders() {
+  orderPagination.page = 1
+  return loadOrders()
+}
+
+async function loadOrders(): Promise<void> {
+  if (disposed) return
+  cancelRead()
+  const controller = new AbortController()
+  currentRead = controller
+  ordersError.value = null
   ordersLoading.value = true
   try {
     const res = await adminPaymentAPI.getOrders({
       page: orderPagination.page, page_size: orderPagination.page_size,
       keyword: orderSearch.value || undefined, status: orderFilters.status || undefined,
       payment_type: orderFilters.payment_type || undefined, order_type: orderFilters.order_type || undefined,
-    })
+    }, controller.signal)
+    if (controller.signal.aborted) return
+    const lastPage = Math.max(1, Math.ceil(res.data.total / orderPagination.page_size))
+    if (orderPagination.page > lastPage) {
+      orderPagination.page = lastPage
+      return loadOrders()
+    }
     orders.value = res.data.items || []
     orderPagination.total = res.data.total || 0
   } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally { ordersLoading.value = false }
+    if (controller.signal.aborted) return
+    ordersError.value = listFailure(err)
+    orderPagination.total = 0
+  } finally {
+    if (!controller.signal.aborted) ordersLoading.value = false
+  }
 }
 
 function handleOrderPageChange(page: number) { orderPagination.page = page; loadOrders() }
@@ -247,12 +287,15 @@ async function confirmManualReceipt() {
   } finally { manualConfirming.value = false }
 }
 
+let detailRevision = 0
 async function showOrderDetail(order: PaymentOrder) {
+  const revision = ++detailRevision
   selectedOrder.value = order
   orderAuditLogs.value = []
   showDetailDialog.value = true
   try {
     const res = await adminPaymentAPI.getOrder(order.id)
+    if (disposed || revision !== detailRevision || !showDetailDialog.value || selectedOrder.value?.id !== order.id) return
     const data = res.data as unknown as Record<string, unknown>
     if (data.order) selectedOrder.value = data.order as PaymentOrder
     orderAuditLogs.value = ((data.auditLogs || data.audit_logs || []) as unknown) as AuditLog[]
@@ -270,6 +313,7 @@ async function handleRetryOrder(order: PaymentOrder) {
 }
 
 function openRefundDialog(order: PaymentOrder) {
+  detailRevision++
   selectedOrder.value = order
   refundRequireForce.value = false
   refundWarning.value = ''

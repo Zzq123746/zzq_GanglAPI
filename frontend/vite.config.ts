@@ -125,8 +125,11 @@ export default defineConfig(({ mode }) => {
               return 'vendor-vue'
             }
 
-            // UI 工具库（较大，单独分离）
-            if (id.includes('/@vueuse/') || id.includes('/xlsx/')) {
+            // Keep export and checkout code (including SDK initialization)
+            // behind the existing dynamic imports.
+            if (id.includes('/xlsx/')) return 'vendor-xlsx'
+            if (id.includes('/@airwallex/components-sdk/')) return 'vendor-airwallex'
+            if (id.includes('/@vueuse/')) {
               return 'vendor-ui'
             }
 
