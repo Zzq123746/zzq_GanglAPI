@@ -15,9 +15,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Allow only the named projection needed for the quota deadline. Reading the
+// whole extra column or an unrelated field must still fail both scope tests.
+func stripScopedQuotaProjection(query string) string {
+	query = regexp.MustCompile(`"accounts"\."extra"->'quota_[a-z_]+'`).ReplaceAllString(query, "")
+	return regexp.MustCompile(`"accounts"\."extra"->'codex_(usage_updated_at|(5h|7d)_(used_percent|reset_at|reset_after_seconds))'`).ReplaceAllString(query, "")
+}
+
 func TestScopedPoolMembersSingleQuery(t *testing.T) {
 	matcher := sqlmock.QueryMatcherFunc(func(expected, actual string) error {
-		projected := regexp.MustCompile(`"accounts"\."extra"->'quota_[a-z_]+'`).ReplaceAllString(actual, "")
+		projected := stripScopedQuotaProjection(actual)
 		for _, forbidden := range []string{"credentials", "extra", "error_message", "usage_logs"} {
 			require.NotContains(t, strings.ToLower(projected), forbidden)
 		}
@@ -38,7 +45,8 @@ func TestScopedPoolMembersSingleQuery(t *testing.T) {
 			AddRow(9, "anthropic", "oauth", "active", true, "", true, nil, nil, nil, nil, "{}").
 			AddRow(3, "openai", "oauth", "active", true, "protected", true, &now, nil, nil, nil, "{}").
 			AddRow(7, "openai", "oauth", "active", true, "paused", true, nil, &now, nil, nil, "{}").
-			AddRow(8, "openai", "oauth", "active", true, "", true, nil, &now, nil, nil, "{}").
+			AddRow(8, "openai", "oauth", "active", true, "", true, nil, nil, nil, nil,
+				`{"codex_7d_used_percent":100,"codex_7d_reset_at":"`+now.Format(time.RFC3339)+`"}`).
 			AddRow(10, "openai", "oauth", "error", false, "", true, nil, nil, nil, nil, "{}").
 			AddRow(12, "openai", "oauth", "active", false, "paused", true, nil, nil, nil, nil, "{}"))
 	result, err := repo.ScopedPoolMembers(ctx)

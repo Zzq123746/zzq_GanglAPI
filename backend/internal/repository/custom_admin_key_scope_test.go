@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -44,9 +43,7 @@ func TestScopedAdminAccountListScopesCountAndPageInSQL(t *testing.T) {
 			}
 			// 允许模型映射子字段投影，禁止读取完整 credentials。
 			projected := strings.ReplaceAll(actual, `"accounts"."credentials"->'model_mapping' AS model_mapping`, "model_mapping")
-			projected = regexp.MustCompile(`"accounts"\."extra"->'quota_[a-z_]+'`).ReplaceAllString(projected, "")
-			// Only the canonical window fields used for status classification.
-			projected = regexp.MustCompile(`"accounts"\."extra"->'codex_(usage_updated_at|(5h|7d)_(used_percent|reset_at|reset_after_seconds))'`).ReplaceAllString(projected, "")
+			projected = stripScopedQuotaProjection(projected)
 			if strings.Contains(projected, `"credentials"`) || strings.Contains(projected, `"extra"`) {
 				return fmt.Errorf("读取了敏感字段")
 			}
