@@ -24,6 +24,7 @@ type UserSubscription struct {
 	DailyUsageUSD   float64
 	WeeklyUsageUSD  float64
 	MonthlyUsageUSD float64
+	QuotaPacks      []SubscriptionQuotaPack
 
 	AssignedBy *int64
 	AssignedAt time.Time
@@ -99,7 +100,7 @@ func (s *UserSubscription) NeedsMonthlyReset() bool {
 }
 
 func (s *UserSubscription) NeedsMonthlyResetAt(now time.Time) bool {
-	if s.MonthlyWindowStart == nil {
+	if len(s.QuotaPacks) > 0 || s.MonthlyWindowStart == nil {
 		return false
 	}
 	return !now.Before(s.MonthlyWindowStart.Add(30 * 24 * time.Hour))
@@ -134,6 +135,9 @@ func (s *UserSubscription) canAutomaticallyResetWeeklyAt(now time.Time) bool {
 }
 
 func (s *UserSubscription) canAutomaticallyResetMonthlyAt(now time.Time) bool {
+	if len(s.QuotaPacks) > 0 {
+		return false
+	}
 	_, ok := s.automaticWindowStartAt(s.MonthlyWindowStart, 30*24*time.Hour, now)
 	return ok
 }
@@ -197,7 +201,7 @@ func (s *UserSubscription) WeeklyResetTime() *time.Time {
 }
 
 func (s *UserSubscription) MonthlyResetTime() *time.Time {
-	if s.MonthlyWindowStart == nil {
+	if len(s.QuotaPacks) > 0 || s.MonthlyWindowStart == nil {
 		return nil
 	}
 	t := s.windowResetAnchor(*s.MonthlyWindowStart).Add(30 * 24 * time.Hour)
@@ -219,10 +223,7 @@ func (s *UserSubscription) CheckWeeklyLimit(group *Group, additionalCost float64
 }
 
 func (s *UserSubscription) CheckMonthlyLimit(group *Group, additionalCost float64) bool {
-	if !group.HasMonthlyLimit() {
-		return true
-	}
-	return s.MonthlyUsageUSD+additionalCost <= *group.MonthlyLimitUSD
+	return s.checkMonthlyAt(group, additionalCost, time.Now())
 }
 
 func (s *UserSubscription) CheckAllLimits(group *Group, additionalCost float64) (daily, weekly, monthly bool) {

@@ -41,12 +41,13 @@ var (
 
 // subscriptionCacheData 订阅缓存数据结构（内部使用）
 type subscriptionCacheData struct {
-	Status       string
-	ExpiresAt    time.Time
-	DailyUsage   float64
-	WeeklyUsage  float64
-	MonthlyUsage float64
-	Version      int64
+	Status        string
+	ExpiresAt     time.Time
+	DailyUsage    float64
+	WeeklyUsage   float64
+	MonthlyUsage  float64
+	PackRemaining *float64
+	Version       int64
 }
 
 // 缓存写入任务类型
@@ -430,6 +431,9 @@ func (s *BillingCacheService) GetSubscriptionStatus(ctx context.Context, userID,
 		return nil, err
 	}
 
+	if data.PackRemaining != nil {
+		return data, nil
+	}
 	// 异步建立缓存
 	_ = s.enqueueCacheWrite(cacheWriteTask{
 		kind:             cacheWriteSetSubscription,
@@ -470,14 +474,20 @@ func (s *BillingCacheService) getSubscriptionFromDB(ctx context.Context, userID,
 		return nil, fmt.Errorf("get subscription: %w", err)
 	}
 
-	return &subscriptionCacheData{
+	data := &subscriptionCacheData{
 		Status:       sub.Status,
 		ExpiresAt:    sub.ExpiresAt,
 		DailyUsage:   sub.DailyUsageUSD,
 		WeeklyUsage:  sub.WeeklyUsageUSD,
 		MonthlyUsage: sub.MonthlyUsageUSD,
 		Version:      sub.UpdatedAt.Unix(),
-	}, nil
+	}
+	if len(sub.QuotaPacks) > 0 {
+		totals := sub.PackTotalsAt(time.Now())
+		data.MonthlyUsage = totals.UsedUSD
+		data.PackRemaining = &totals.RemainingUSD
+	}
+	return data, nil
 }
 
 // setSubscriptionCache 设置订阅缓存
@@ -819,7 +829,7 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 		return nil, err
 	}
 	var subscriptionPending, apiKeyPending float64
-	if subscriptionBill && (group.HasDailyLimit() || group.HasWeeklyLimit() || group.HasMonthlyLimit()) {
+	if subscriptionBill && (group.HasDailyLimit() || group.HasWeeklyLimit() || group.HasMonthlyLimit() || len(subscription.QuotaPacks) > 0) {
 		res, subscriptionPending = s.reserveInflightScope(ctx, res, user.ID, inflightSubscriptionScope(subscription.ID), amount)
 	}
 	if apiKey != nil && (apiKey.Quota > 0 || apiKey.HasRateLimits()) {
@@ -854,7 +864,7 @@ func (s *BillingCacheService) checkFixedChargeSubscription(ctx context.Context, 
 	if group.HasWeeklyLimit() && subData.WeeklyUsage+pending > *group.WeeklyLimitUSD {
 		return ErrWeeklyLimitExceeded
 	}
-	if group.HasMonthlyLimit() && subData.MonthlyUsage+pending > *group.MonthlyLimitUSD {
+	if subData.exceedsMonthlyQuota(group, pending) {
 		return ErrMonthlyLimitExceeded
 	}
 	return nil
@@ -1042,10 +1052,24 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userI
 	return nil
 }
 
+func (d *subscriptionCacheData) exceedsMonthlyQuota(group *Group, pending float64) bool {
+	if d.PackRemaining != nil {
+		available := *d.PackRemaining
+		return available <= 0 || pending > available
+	}
+	return group.HasMonthlyLimit() && (d.MonthlyUsage >= *group.MonthlyLimitUSD || d.MonthlyUsage+pending > *group.MonthlyLimitUSD)
+}
+
 // checkSubscriptionEligibility 检查订阅模式资格
 func (s *BillingCacheService) checkSubscriptionEligibility(ctx context.Context, userID int64, group *Group, subscription *UserSubscription) error {
 	// 获取订阅缓存数据
-	subData, err := s.GetSubscriptionStatus(ctx, userID, group.ID)
+	// Pack expiry, mixed grants and exhaustion cannot be represented by the
+	// asynchronously incremented monthly counter. Read the committed grants.
+	read := s.GetSubscriptionStatus
+	if subscription != nil && len(subscription.QuotaPacks) > 0 && s.subRepo != nil {
+		read = s.getSubscriptionFromDB
+	}
+	subData, err := read(ctx, userID, group.ID)
 	if err != nil {
 		if s.circuitBreaker != nil {
 			s.circuitBreaker.OnFailure(err)
@@ -1076,7 +1100,7 @@ func (s *BillingCacheService) checkSubscriptionEligibility(ctx context.Context, 
 		return ErrWeeklyLimitExceeded
 	}
 
-	if group.HasMonthlyLimit() && subData.MonthlyUsage >= *group.MonthlyLimitUSD {
+	if subData.exceedsMonthlyQuota(group, 0) {
 		return ErrMonthlyLimitExceeded
 	}
 

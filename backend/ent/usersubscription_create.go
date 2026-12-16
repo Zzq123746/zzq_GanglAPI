@@ -15,6 +15,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // UserSubscriptionCreate is the builder for creating a UserSubscription entity.
@@ -186,6 +187,12 @@ func (_c *UserSubscriptionCreate) SetNillableMonthlyUsageUsd(v *float64) *UserSu
 	if v != nil {
 		_c.SetMonthlyUsageUsd(*v)
 	}
+	return _c
+}
+
+// SetQuotaPacks sets the "quota_packs" field.
+func (_c *UserSubscriptionCreate) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionCreate {
+	_c.mutation.SetQuotaPacks(v)
 	return _c
 }
 
@@ -472,6 +479,10 @@ func (_c *UserSubscriptionCreate) createSpec() (*UserSubscription, *sqlgraph.Cre
 	if value, ok := _c.mutation.MonthlyUsageUsd(); ok {
 		_spec.SetField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
 		_node.MonthlyUsageUsd = value
+	}
+	if value, ok := _c.mutation.QuotaPacks(); ok {
+		_spec.SetField(usersubscription.FieldQuotaPacks, field.TypeJSON, value)
+		_node.QuotaPacks = value
 	}
 	if value, ok := _c.mutation.AssignedAt(); ok {
 		_spec.SetField(usersubscription.FieldAssignedAt, field.TypeTime, value)
@@ -798,6 +809,24 @@ func (u *UserSubscriptionUpsert) AddMonthlyUsageUsd(v float64) *UserSubscription
 	return u
 }
 
+// SetQuotaPacks sets the "quota_packs" field.
+func (u *UserSubscriptionUpsert) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpsert {
+	u.Set(usersubscription.FieldQuotaPacks, v)
+	return u
+}
+
+// UpdateQuotaPacks sets the "quota_packs" field to the value that was provided on create.
+func (u *UserSubscriptionUpsert) UpdateQuotaPacks() *UserSubscriptionUpsert {
+	u.SetExcluded(usersubscription.FieldQuotaPacks)
+	return u
+}
+
+// ClearQuotaPacks clears the value of the "quota_packs" field.
+func (u *UserSubscriptionUpsert) ClearQuotaPacks() *UserSubscriptionUpsert {
+	u.SetNull(usersubscription.FieldQuotaPacks)
+	return u
+}
+
 // SetAssignedBy sets the "assigned_by" field.
 func (u *UserSubscriptionUpsert) SetAssignedBy(v int64) *UserSubscriptionUpsert {
 	u.Set(usersubscription.FieldAssignedBy, v)
@@ -1119,6 +1148,27 @@ func (u *UserSubscriptionUpsertOne) AddMonthlyUsageUsd(v float64) *UserSubscript
 func (u *UserSubscriptionUpsertOne) UpdateMonthlyUsageUsd() *UserSubscriptionUpsertOne {
 	return u.Update(func(s *UserSubscriptionUpsert) {
 		s.UpdateMonthlyUsageUsd()
+	})
+}
+
+// SetQuotaPacks sets the "quota_packs" field.
+func (u *UserSubscriptionUpsertOne) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.SetQuotaPacks(v)
+	})
+}
+
+// UpdateQuotaPacks sets the "quota_packs" field to the value that was provided on create.
+func (u *UserSubscriptionUpsertOne) UpdateQuotaPacks() *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.UpdateQuotaPacks()
+	})
+}
+
+// ClearQuotaPacks clears the value of the "quota_packs" field.
+func (u *UserSubscriptionUpsertOne) ClearQuotaPacks() *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.ClearQuotaPacks()
 	})
 }
 
@@ -1617,6 +1667,27 @@ func (u *UserSubscriptionUpsertBulk) AddMonthlyUsageUsd(v float64) *UserSubscrip
 func (u *UserSubscriptionUpsertBulk) UpdateMonthlyUsageUsd() *UserSubscriptionUpsertBulk {
 	return u.Update(func(s *UserSubscriptionUpsert) {
 		s.UpdateMonthlyUsageUsd()
+	})
+}
+
+// SetQuotaPacks sets the "quota_packs" field.
+func (u *UserSubscriptionUpsertBulk) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.SetQuotaPacks(v)
+	})
+}
+
+// UpdateQuotaPacks sets the "quota_packs" field to the value that was provided on create.
+func (u *UserSubscriptionUpsertBulk) UpdateQuotaPacks() *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.UpdateQuotaPacks()
+	})
+}
+
+// ClearQuotaPacks clears the value of the "quota_packs" field.
+func (u *UserSubscriptionUpsertBulk) ClearQuotaPacks() *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.ClearQuotaPacks()
 	})
 }
 

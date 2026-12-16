@@ -725,6 +725,16 @@ func MonthlyUsageUsdLTE(v float64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldLTE(FieldMonthlyUsageUsd, v))
 }
 
+// QuotaPacksIsNil applies the IsNil predicate on the "quota_packs" field.
+func QuotaPacksIsNil() predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldIsNull(FieldQuotaPacks))
+}
+
+// QuotaPacksNotNil applies the NotNil predicate on the "quota_packs" field.
+func QuotaPacksNotNil() predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNotNull(FieldQuotaPacks))
+}
+
 // AssignedByEQ applies the EQ predicate on the "assigned_by" field.
 func AssignedByEQ(v int64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldEQ(FieldAssignedBy, v))

@@ -107,6 +107,16 @@ func TestUsageBillingRepositoryApply_DeduplicatesSubscriptionBilling(t *testing.
 		GroupID: group.ID,
 	})
 
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(ctx, "DELETE FROM user_subscriptions WHERE id = $1", subscription.ID)
+		require.NoError(t, err)
+	})
+	now := time.Now().UTC()
+	_, err := client.UserSubscription.UpdateOneID(subscription.ID).SetQuotaPacks([]service.SubscriptionQuotaPack{
+		{OrderID: 1, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), AmountUSD: 110, UsedUSD: 109.70},
+		{OrderID: 2, StartsAt: now.Add(-time.Minute), ExpiresAt: now.Add(2 * time.Hour), AmountUSD: 110},
+	}).Save(ctx)
+	require.NoError(t, err)
 	requestID := uuid.NewString()
 	cmd := &service.UsageBillingCommand{
 		RequestID:        requestID,
@@ -128,6 +138,10 @@ func TestUsageBillingRepositoryApply_DeduplicatesSubscriptionBilling(t *testing.
 	var dailyUsage float64
 	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT daily_usage_usd FROM user_subscriptions WHERE id = $1", subscription.ID).Scan(&dailyUsage))
 	require.InDelta(t, 2.5, dailyUsage, 0.000001)
+	paid, err := client.UserSubscription.Get(ctx, subscription.ID)
+	require.NoError(t, err)
+	require.Equal(t, 110.0, paid.QuotaPacks[0].UsedUSD)
+	require.Equal(t, 2.2, paid.QuotaPacks[1].UsedUSD)
 }
 
 func TestUsageBillingRepositoryApply_RequestFingerprintConflict(t *testing.T) {

@@ -40,6 +40,9 @@ func (r *userSubscriptionRepository) Create(ctx context.Context, sub *service.Us
 		SetMonthlyUsageUsd(sub.MonthlyUsageUSD).
 		SetNillableAssignedBy(sub.AssignedBy)
 
+	if sub.QuotaPacks != nil {
+		builder.SetQuotaPacks(sub.QuotaPacks)
+	}
 	if sub.StartsAt.IsZero() {
 		builder.SetStartsAt(time.Now())
 	} else {
@@ -153,6 +156,11 @@ func (r *userSubscriptionRepository) Update(ctx context.Context, sub *service.Us
 		SetAssignedAt(sub.AssignedAt).
 		SetNotes(sub.Notes)
 
+	if sub.QuotaPacks == nil {
+		builder.ClearQuotaPacks()
+	} else {
+		builder.SetQuotaPacks(sub.QuotaPacks)
+	}
 	updated, err := builder.Save(ctx)
 	if err == nil {
 		applyUserSubscriptionEntityToService(sub, updated)
@@ -432,7 +440,7 @@ func (r *userSubscriptionRepository) ResetWeeklyUsage(ctx context.Context, id in
 
 func (r *userSubscriptionRepository) ResetMonthlyUsage(ctx context.Context, id int64, expectedWindowStart *time.Time, newWindowStart time.Time) error {
 	client := clientFromContext(ctx, r.client)
-	query := client.UserSubscription.Update().Where(usersubscription.IDEQ(id))
+	query := client.UserSubscription.Update().Where(usersubscription.IDEQ(id), usersubscription.QuotaPacksIsNil())
 	if expectedWindowStart == nil {
 		query = query.Where(usersubscription.MonthlyWindowStartIsNil())
 	} else {
@@ -468,13 +476,13 @@ func (r *userSubscriptionRepository) translateConditionalWindowReset(ctx context
 // IncrementUsage 原子性地累加订阅用量。
 // 限额检查已在请求前由 BillingCacheService.CheckBillingEligibility 完成，
 // 此处仅负责记录实际消费，确保消费数据的完整性。
-func (r *userSubscriptionRepository) IncrementUsage(ctx context.Context, id int64, costUSD float64) error {
-	const updateSQL = `
+const updateSubscriptionUsageSQL = `
 		UPDATE user_subscriptions us
 		SET
 			daily_usage_usd = us.daily_usage_usd + $1,
 			weekly_usage_usd = us.weekly_usage_usd + $1,
 			monthly_usage_usd = us.monthly_usage_usd + $1,
+			quota_packs = gangl_charge_quota_packs(us.quota_packs, $1::numeric, statement_timestamp()),
 			updated_at = NOW()
 		FROM groups g
 		WHERE us.id = $2
@@ -483,8 +491,9 @@ func (r *userSubscriptionRepository) IncrementUsage(ctx context.Context, id int6
 			AND g.deleted_at IS NULL
 	`
 
+func (r *userSubscriptionRepository) IncrementUsage(ctx context.Context, id int64, costUSD float64) error {
 	client := clientFromContext(ctx, r.client)
-	result, err := client.ExecContext(ctx, updateSQL, costUSD, id)
+	result, err := client.ExecContext(ctx, updateSubscriptionUsageSQL, costUSD, id)
 	if err != nil {
 		return err
 	}
@@ -653,6 +662,7 @@ func userSubscriptionEntityToServiceWithStatusMapping(m *dbent.UserSubscription,
 		DailyUsageUSD:      m.DailyUsageUsd,
 		WeeklyUsageUSD:     m.WeeklyUsageUsd,
 		MonthlyUsageUSD:    m.MonthlyUsageUsd,
+		QuotaPacks:         m.QuotaPacks,
 		AssignedBy:         m.AssignedBy,
 		AssignedAt:         m.AssignedAt,
 		Notes:              derefString(m.Notes),

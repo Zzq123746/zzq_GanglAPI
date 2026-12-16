@@ -30566,62 +30566,64 @@ func (m *PaymentAuditLogMutation) ResetEdge(name string) error {
 // PaymentOrderMutation represents an operation that mutates the PaymentOrder nodes in the graph.
 type PaymentOrderMutation struct {
 	config
-	op                       Op
-	typ                      string
-	id                       *int64
-	user_email               *string
-	user_name                *string
-	user_notes               *string
-	amount                   *float64
-	addamount                *float64
-	pay_amount               *float64
-	addpay_amount            *float64
-	fee_rate                 *float64
-	addfee_rate              *float64
-	bonus_amount             *float64
-	addbonus_amount          *float64
-	recharge_code            *string
-	out_trade_no             *string
-	payment_type             *string
-	payment_trade_no         *string
-	pay_url                  *string
-	qr_code                  *string
-	qr_code_img              *string
-	order_type               *string
-	plan_id                  *int64
-	addplan_id               *int64
-	subscription_group_id    *int64
-	addsubscription_group_id *int64
-	subscription_days        *int
-	addsubscription_days     *int
-	provider_instance_id     *string
-	provider_key             *string
-	provider_snapshot        *map[string]interface{}
-	status                   *string
-	refund_amount            *float64
-	addrefund_amount         *float64
-	refund_reason            *string
-	refund_at                *time.Time
-	force_refund             *bool
-	refund_requested_at      *time.Time
-	refund_request_reason    *string
-	refund_requested_by      *string
-	expires_at               *time.Time
-	paid_at                  *time.Time
-	completed_at             *time.Time
-	failed_at                *time.Time
-	failed_reason            *string
-	client_ip                *string
-	src_host                 *string
-	src_url                  *string
-	created_at               *time.Time
-	updated_at               *time.Time
-	clearedFields            map[string]struct{}
-	user                     *int64
-	cleareduser              bool
-	done                     bool
-	oldValue                 func(context.Context) (*PaymentOrder, error)
-	predicates               []predicate.PaymentOrder
+	op                        Op
+	typ                       string
+	id                        *int64
+	user_email                *string
+	user_name                 *string
+	user_notes                *string
+	amount                    *float64
+	addamount                 *float64
+	pay_amount                *float64
+	addpay_amount             *float64
+	fee_rate                  *float64
+	addfee_rate               *float64
+	bonus_amount              *float64
+	addbonus_amount           *float64
+	recharge_code             *string
+	out_trade_no              *string
+	payment_type              *string
+	payment_trade_no          *string
+	pay_url                   *string
+	qr_code                   *string
+	qr_code_img               *string
+	order_type                *string
+	plan_id                   *int64
+	addplan_id                *int64
+	subscription_group_id     *int64
+	addsubscription_group_id  *int64
+	subscription_days         *int
+	addsubscription_days      *int
+	subscription_quota_usd    *float64
+	addsubscription_quota_usd *float64
+	provider_instance_id      *string
+	provider_key              *string
+	provider_snapshot         *map[string]interface{}
+	status                    *string
+	refund_amount             *float64
+	addrefund_amount          *float64
+	refund_reason             *string
+	refund_at                 *time.Time
+	force_refund              *bool
+	refund_requested_at       *time.Time
+	refund_request_reason     *string
+	refund_requested_by       *string
+	expires_at                *time.Time
+	paid_at                   *time.Time
+	completed_at              *time.Time
+	failed_at                 *time.Time
+	failed_reason             *string
+	client_ip                 *string
+	src_host                  *string
+	src_url                   *string
+	created_at                *time.Time
+	updated_at                *time.Time
+	clearedFields             map[string]struct{}
+	user                      *int64
+	cleareduser               bool
+	done                      bool
+	oldValue                  func(context.Context) (*PaymentOrder, error)
+	predicates                []predicate.PaymentOrder
 }
 
 var _ ent.Mutation = (*PaymentOrderMutation)(nil)
@@ -31640,6 +31642,76 @@ func (m *PaymentOrderMutation) ResetSubscriptionDays() {
 	delete(m.clearedFields, paymentorder.FieldSubscriptionDays)
 }
 
+// SetSubscriptionQuotaUsd sets the "subscription_quota_usd" field.
+func (m *PaymentOrderMutation) SetSubscriptionQuotaUsd(f float64) {
+	m.subscription_quota_usd = &f
+	m.addsubscription_quota_usd = nil
+}
+
+// SubscriptionQuotaUsd returns the value of the "subscription_quota_usd" field in the mutation.
+func (m *PaymentOrderMutation) SubscriptionQuotaUsd() (r float64, exists bool) {
+	v := m.subscription_quota_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubscriptionQuotaUsd returns the old "subscription_quota_usd" field's value of the PaymentOrder entity.
+// If the PaymentOrder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PaymentOrderMutation) OldSubscriptionQuotaUsd(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubscriptionQuotaUsd is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubscriptionQuotaUsd requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubscriptionQuotaUsd: %w", err)
+	}
+	return oldValue.SubscriptionQuotaUsd, nil
+}
+
+// AddSubscriptionQuotaUsd adds f to the "subscription_quota_usd" field.
+func (m *PaymentOrderMutation) AddSubscriptionQuotaUsd(f float64) {
+	if m.addsubscription_quota_usd != nil {
+		*m.addsubscription_quota_usd += f
+	} else {
+		m.addsubscription_quota_usd = &f
+	}
+}
+
+// AddedSubscriptionQuotaUsd returns the value that was added to the "subscription_quota_usd" field in this mutation.
+func (m *PaymentOrderMutation) AddedSubscriptionQuotaUsd() (r float64, exists bool) {
+	v := m.addsubscription_quota_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearSubscriptionQuotaUsd clears the value of the "subscription_quota_usd" field.
+func (m *PaymentOrderMutation) ClearSubscriptionQuotaUsd() {
+	m.subscription_quota_usd = nil
+	m.addsubscription_quota_usd = nil
+	m.clearedFields[paymentorder.FieldSubscriptionQuotaUsd] = struct{}{}
+}
+
+// SubscriptionQuotaUsdCleared returns if the "subscription_quota_usd" field was cleared in this mutation.
+func (m *PaymentOrderMutation) SubscriptionQuotaUsdCleared() bool {
+	_, ok := m.clearedFields[paymentorder.FieldSubscriptionQuotaUsd]
+	return ok
+}
+
+// ResetSubscriptionQuotaUsd resets all changes to the "subscription_quota_usd" field.
+func (m *PaymentOrderMutation) ResetSubscriptionQuotaUsd() {
+	m.subscription_quota_usd = nil
+	m.addsubscription_quota_usd = nil
+	delete(m.clearedFields, paymentorder.FieldSubscriptionQuotaUsd)
+}
+
 // SetProviderInstanceID sets the "provider_instance_id" field.
 func (m *PaymentOrderMutation) SetProviderInstanceID(s string) {
 	m.provider_instance_id = &s
@@ -32646,7 +32718,7 @@ func (m *PaymentOrderMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PaymentOrderMutation) Fields() []string {
-	fields := make([]string, 0, 40)
+	fields := make([]string, 0, 41)
 	if m.user != nil {
 		fields = append(fields, paymentorder.FieldUserID)
 	}
@@ -32703,6 +32775,9 @@ func (m *PaymentOrderMutation) Fields() []string {
 	}
 	if m.subscription_days != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
+	}
+	if m.subscription_quota_usd != nil {
+		fields = append(fields, paymentorder.FieldSubscriptionQuotaUsd)
 	}
 	if m.provider_instance_id != nil {
 		fields = append(fields, paymentorder.FieldProviderInstanceID)
@@ -32813,6 +32888,8 @@ func (m *PaymentOrderMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionGroupID()
 	case paymentorder.FieldSubscriptionDays:
 		return m.SubscriptionDays()
+	case paymentorder.FieldSubscriptionQuotaUsd:
+		return m.SubscriptionQuotaUsd()
 	case paymentorder.FieldProviderInstanceID:
 		return m.ProviderInstanceID()
 	case paymentorder.FieldProviderKey:
@@ -32902,6 +32979,8 @@ func (m *PaymentOrderMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldSubscriptionGroupID(ctx)
 	case paymentorder.FieldSubscriptionDays:
 		return m.OldSubscriptionDays(ctx)
+	case paymentorder.FieldSubscriptionQuotaUsd:
+		return m.OldSubscriptionQuotaUsd(ctx)
 	case paymentorder.FieldProviderInstanceID:
 		return m.OldProviderInstanceID(ctx)
 	case paymentorder.FieldProviderKey:
@@ -33086,6 +33165,13 @@ func (m *PaymentOrderMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSubscriptionDays(v)
 		return nil
+	case paymentorder.FieldSubscriptionQuotaUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubscriptionQuotaUsd(v)
+		return nil
 	case paymentorder.FieldProviderInstanceID:
 		v, ok := value.(string)
 		if !ok {
@@ -33262,6 +33348,9 @@ func (m *PaymentOrderMutation) AddedFields() []string {
 	if m.addsubscription_days != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
 	}
+	if m.addsubscription_quota_usd != nil {
+		fields = append(fields, paymentorder.FieldSubscriptionQuotaUsd)
+	}
 	if m.addrefund_amount != nil {
 		fields = append(fields, paymentorder.FieldRefundAmount)
 	}
@@ -33287,6 +33376,8 @@ func (m *PaymentOrderMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedSubscriptionGroupID()
 	case paymentorder.FieldSubscriptionDays:
 		return m.AddedSubscriptionDays()
+	case paymentorder.FieldSubscriptionQuotaUsd:
+		return m.AddedSubscriptionQuotaUsd()
 	case paymentorder.FieldRefundAmount:
 		return m.AddedRefundAmount()
 	}
@@ -33347,6 +33438,13 @@ func (m *PaymentOrderMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddSubscriptionDays(v)
 		return nil
+	case paymentorder.FieldSubscriptionQuotaUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSubscriptionQuotaUsd(v)
+		return nil
 	case paymentorder.FieldRefundAmount:
 		v, ok := value.(float64)
 		if !ok {
@@ -33382,6 +33480,9 @@ func (m *PaymentOrderMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(paymentorder.FieldSubscriptionDays) {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
+	}
+	if m.FieldCleared(paymentorder.FieldSubscriptionQuotaUsd) {
+		fields = append(fields, paymentorder.FieldSubscriptionQuotaUsd)
 	}
 	if m.FieldCleared(paymentorder.FieldProviderInstanceID) {
 		fields = append(fields, paymentorder.FieldProviderInstanceID)
@@ -33456,6 +33557,9 @@ func (m *PaymentOrderMutation) ClearField(name string) error {
 		return nil
 	case paymentorder.FieldSubscriptionDays:
 		m.ClearSubscriptionDays()
+		return nil
+	case paymentorder.FieldSubscriptionQuotaUsd:
+		m.ClearSubscriptionQuotaUsd()
 		return nil
 	case paymentorder.FieldProviderInstanceID:
 		m.ClearProviderInstanceID()
@@ -33560,6 +33664,9 @@ func (m *PaymentOrderMutation) ResetField(name string) error {
 		return nil
 	case paymentorder.FieldSubscriptionDays:
 		m.ResetSubscriptionDays()
+		return nil
+	case paymentorder.FieldSubscriptionQuotaUsd:
+		m.ResetSubscriptionQuotaUsd()
 		return nil
 	case paymentorder.FieldProviderInstanceID:
 		m.ResetProviderInstanceID()
@@ -56109,6 +56216,8 @@ type UserSubscriptionMutation struct {
 	addweekly_usage_usd     *float64
 	monthly_usage_usd       *float64
 	addmonthly_usage_usd    *float64
+	quota_packs             *[]domain.SubscriptionQuotaPack
+	appendquota_packs       []domain.SubscriptionQuotaPack
 	assigned_at             *time.Time
 	notes                   *string
 	clearedFields           map[string]struct{}
@@ -56840,6 +56949,71 @@ func (m *UserSubscriptionMutation) ResetMonthlyUsageUsd() {
 	m.addmonthly_usage_usd = nil
 }
 
+// SetQuotaPacks sets the "quota_packs" field.
+func (m *UserSubscriptionMutation) SetQuotaPacks(dqp []domain.SubscriptionQuotaPack) {
+	m.quota_packs = &dqp
+	m.appendquota_packs = nil
+}
+
+// QuotaPacks returns the value of the "quota_packs" field in the mutation.
+func (m *UserSubscriptionMutation) QuotaPacks() (r []domain.SubscriptionQuotaPack, exists bool) {
+	v := m.quota_packs
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldQuotaPacks returns the old "quota_packs" field's value of the UserSubscription entity.
+// If the UserSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserSubscriptionMutation) OldQuotaPacks(ctx context.Context) (v []domain.SubscriptionQuotaPack, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldQuotaPacks is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldQuotaPacks requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldQuotaPacks: %w", err)
+	}
+	return oldValue.QuotaPacks, nil
+}
+
+// AppendQuotaPacks adds dqp to the "quota_packs" field.
+func (m *UserSubscriptionMutation) AppendQuotaPacks(dqp []domain.SubscriptionQuotaPack) {
+	m.appendquota_packs = append(m.appendquota_packs, dqp...)
+}
+
+// AppendedQuotaPacks returns the list of values that were appended to the "quota_packs" field in this mutation.
+func (m *UserSubscriptionMutation) AppendedQuotaPacks() ([]domain.SubscriptionQuotaPack, bool) {
+	if len(m.appendquota_packs) == 0 {
+		return nil, false
+	}
+	return m.appendquota_packs, true
+}
+
+// ClearQuotaPacks clears the value of the "quota_packs" field.
+func (m *UserSubscriptionMutation) ClearQuotaPacks() {
+	m.quota_packs = nil
+	m.appendquota_packs = nil
+	m.clearedFields[usersubscription.FieldQuotaPacks] = struct{}{}
+}
+
+// QuotaPacksCleared returns if the "quota_packs" field was cleared in this mutation.
+func (m *UserSubscriptionMutation) QuotaPacksCleared() bool {
+	_, ok := m.clearedFields[usersubscription.FieldQuotaPacks]
+	return ok
+}
+
+// ResetQuotaPacks resets all changes to the "quota_packs" field.
+func (m *UserSubscriptionMutation) ResetQuotaPacks() {
+	m.quota_packs = nil
+	m.appendquota_packs = nil
+	delete(m.clearedFields, usersubscription.FieldQuotaPacks)
+}
+
 // SetAssignedBy sets the "assigned_by" field.
 func (m *UserSubscriptionMutation) SetAssignedBy(i int64) {
 	m.assigned_by_user = &i
@@ -57156,7 +57330,7 @@ func (m *UserSubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserSubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.created_at != nil {
 		fields = append(fields, usersubscription.FieldCreatedAt)
 	}
@@ -57198,6 +57372,9 @@ func (m *UserSubscriptionMutation) Fields() []string {
 	}
 	if m.monthly_usage_usd != nil {
 		fields = append(fields, usersubscription.FieldMonthlyUsageUsd)
+	}
+	if m.quota_packs != nil {
+		fields = append(fields, usersubscription.FieldQuotaPacks)
 	}
 	if m.assigned_by_user != nil {
 		fields = append(fields, usersubscription.FieldAssignedBy)
@@ -57244,6 +57421,8 @@ func (m *UserSubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.WeeklyUsageUsd()
 	case usersubscription.FieldMonthlyUsageUsd:
 		return m.MonthlyUsageUsd()
+	case usersubscription.FieldQuotaPacks:
+		return m.QuotaPacks()
 	case usersubscription.FieldAssignedBy:
 		return m.AssignedBy()
 	case usersubscription.FieldAssignedAt:
@@ -57287,6 +57466,8 @@ func (m *UserSubscriptionMutation) OldField(ctx context.Context, name string) (e
 		return m.OldWeeklyUsageUsd(ctx)
 	case usersubscription.FieldMonthlyUsageUsd:
 		return m.OldMonthlyUsageUsd(ctx)
+	case usersubscription.FieldQuotaPacks:
+		return m.OldQuotaPacks(ctx)
 	case usersubscription.FieldAssignedBy:
 		return m.OldAssignedBy(ctx)
 	case usersubscription.FieldAssignedAt:
@@ -57400,6 +57581,13 @@ func (m *UserSubscriptionMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetMonthlyUsageUsd(v)
 		return nil
+	case usersubscription.FieldQuotaPacks:
+		v, ok := value.([]domain.SubscriptionQuotaPack)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetQuotaPacks(v)
+		return nil
 	case usersubscription.FieldAssignedBy:
 		v, ok := value.(int64)
 		if !ok {
@@ -57502,6 +57690,9 @@ func (m *UserSubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(usersubscription.FieldMonthlyWindowStart) {
 		fields = append(fields, usersubscription.FieldMonthlyWindowStart)
 	}
+	if m.FieldCleared(usersubscription.FieldQuotaPacks) {
+		fields = append(fields, usersubscription.FieldQuotaPacks)
+	}
 	if m.FieldCleared(usersubscription.FieldAssignedBy) {
 		fields = append(fields, usersubscription.FieldAssignedBy)
 	}
@@ -57533,6 +57724,9 @@ func (m *UserSubscriptionMutation) ClearField(name string) error {
 		return nil
 	case usersubscription.FieldMonthlyWindowStart:
 		m.ClearMonthlyWindowStart()
+		return nil
+	case usersubscription.FieldQuotaPacks:
+		m.ClearQuotaPacks()
 		return nil
 	case usersubscription.FieldAssignedBy:
 		m.ClearAssignedBy()
@@ -57589,6 +57783,9 @@ func (m *UserSubscriptionMutation) ResetField(name string) error {
 		return nil
 	case usersubscription.FieldMonthlyUsageUsd:
 		m.ResetMonthlyUsageUsd()
+		return nil
+	case usersubscription.FieldQuotaPacks:
+		m.ResetQuotaPacks()
 		return nil
 	case usersubscription.FieldAssignedBy:
 		m.ResetAssignedBy()

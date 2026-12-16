@@ -171,7 +171,7 @@ describe("SubscriptionPlanCard", () => {
     summary.unmount();
     expect(wrapper.text()).not.toContain("OpenAI");
     expect(wrapper.find('.plan-card-meta').exists()).toBe(false);
-    expect(wrapper.get('.standard-offer').text()).toBe("30days");
+    expect(wrapper.get('[data-testid="plan-total-credit"]').text()).toBe("$100.00");
     expect(wrapper.get('.plan-card-details').text()).toContain("Daily limit$10.00");
     expect(wrapper.get('.plan-card-details').text()).toContain("Weekly limit$50.00");
     expect(wrapper.get('.plan-card-details').text()).not.toContain("Monthly limit");

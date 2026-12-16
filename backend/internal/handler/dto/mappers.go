@@ -2,6 +2,7 @@
 package dto
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -925,7 +926,7 @@ func UserSubscriptionFromServiceAdmin(sub *service.UserSubscription) *AdminUserS
 }
 
 func userSubscriptionFromServiceBase(sub *service.UserSubscription) UserSubscription {
-	return UserSubscription{
+	out := UserSubscription{
 		ID:                 sub.ID,
 		UserID:             sub.UserID,
 		GroupID:            sub.GroupID,
@@ -944,6 +945,37 @@ func userSubscriptionFromServiceBase(sub *service.UserSubscription) UserSubscrip
 		User:               UserFromServiceShallow(sub.User),
 		Group:              GroupFromServiceShallow(sub.Group),
 	}
+	if len(sub.QuotaPacks) == 0 {
+		return out
+	}
+	now := time.Now()
+	totals := sub.PackTotalsAt(now)
+	out.MonthlyUsageUSD = totals.UsedUSD
+	out.MonthlyWindowStart = nil
+	summary := &SubscriptionPackSummary{AmountUSD: totals.AmountUSD, RemainingUSD: totals.RemainingUSD, Packs: []SubscriptionQuotaPack{}}
+	for _, p := range sub.QuotaPacks {
+		p = service.CurrentPack(p, now)
+		if p.Refunded || !now.Before(p.ExpiresAt) || !now.Before(sub.ExpiresAt) {
+			continue
+		}
+		pack := SubscriptionQuotaPack{StartsAt: p.StartsAt, ExpiresAt: p.ExpiresAt, AmountUSD: p.AmountUSD, UsedUSD: p.UsedUSD}
+		if p.RenewUntil != nil && p.ExpiresAt.Before(*p.RenewUntil) {
+			pack.ResetsAt = &p.ExpiresAt
+			pack.ExpiresAt = *p.RenewUntil
+		}
+		summary.Packs = append(summary.Packs, pack)
+	}
+	slices.SortStableFunc(summary.Packs, func(a, b SubscriptionQuotaPack) int {
+		expiry := func(p SubscriptionQuotaPack) time.Time {
+			if p.ResetsAt != nil {
+				return *p.ResetsAt
+			}
+			return p.ExpiresAt
+		}
+		return expiry(a).Compare(expiry(b))
+	})
+	out.PackSummary = summary
+	return out
 }
 
 func BulkAssignResultFromService(r *service.BulkAssignResult) *BulkAssignResult {

@@ -769,10 +769,27 @@ type Setting struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Only grant amounts and dates are visible to subscribers. Order identifiers,
+// refund state and payment details stay internal.
+type SubscriptionQuotaPack struct {
+	StartsAt  time.Time  `json:"starts_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	ResetsAt  *time.Time `json:"resets_at,omitempty"`
+	AmountUSD float64    `json:"amount_usd"`
+	UsedUSD   float64    `json:"used_usd"`
+}
+
+type SubscriptionPackSummary struct {
+	AmountUSD    float64                 `json:"amount_usd"`
+	RemainingUSD float64                 `json:"remaining_usd"`
+	Packs        []SubscriptionQuotaPack `json:"packs"`
+}
+
 type UserSubscription struct {
-	ID      int64 `json:"id"`
-	UserID  int64 `json:"user_id"`
-	GroupID int64 `json:"group_id"`
+	PackSummary *SubscriptionPackSummary `json:"pack_summary,omitempty"`
+	ID          int64                    `json:"id"`
+	UserID      int64                    `json:"user_id"`
+	GroupID     int64                    `json:"group_id"`
 
 	StartsAt  time.Time `json:"starts_at"`
 	ExpiresAt time.Time `json:"expires_at"`

@@ -387,6 +387,16 @@ describe('PaymentView subscription selection', () => {
     wrapper.unmount()
   })
 
+  it('uses the group amount for monthly packs even if the description is stale', async () => {
+    const wrapper = await mountSubscriptionConfirm({
+      plan: { validity_unit: 'months', validity_days: 1, monthly_limit_usd: 110, features: ['到账额度 150（含赠送 50）'] },
+    })
+    expect(wrapper.get('[data-testid="subscription-credited-total"]').text()).toContain('$110.00')
+    expect(wrapper.get('[data-testid="pack-checkout-rule"]').text()).toContain('payment.packs.rule')
+    expect(wrapper.find('[data-testid="subscription-bonus"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('passes the selected plan’s benefits and limits to the payment summary', async () => {
     const wrapper = await mountSubscriptionConfirm({
       plan: { rate_multiplier: 2.5, daily_limit_usd: 10, weekly_limit_usd: 50, monthly_limit_usd: 100 },
@@ -395,8 +405,9 @@ describe('PaymentView subscription selection', () => {
     expect(wrapper.find('.billing-plan-guide').exists()).toBe(false)
     const notes = wrapper.get('[data-testid="purchase-usage-notes"]')
     expect(notes.attributes('open')).toBeDefined()
-    expect(notes.text()).toContain('payment.purchaseNotes.validity')
-    expect(notes.text()).toContain('payment.purchaseNotes.balance')
+    expect(notes.text()).toContain('payment.subscriptionNotes.renewal')
+    expect(notes.text()).toContain('payment.subscriptionNotes.validity')
+    expect(notes.text()).not.toContain('payment.purchaseNotes.balance')
     expect(notes.text()).not.toContain('payment.purchaseNotes.noExpiration')
     wrapper.unmount()
   })

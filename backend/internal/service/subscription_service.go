@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand/v2"
@@ -197,6 +198,9 @@ type AssignSubscriptionInput struct {
 	ValidityDays int
 	AssignedBy   int64
 	Notes        string
+	orderID      int64
+	paidAt       *time.Time
+	quotaUSD     *float64
 }
 
 // AssignSubscription 分配订阅给用户（不允许重复分配）
@@ -209,7 +213,7 @@ func (s *SubscriptionService) AssignSubscription(ctx context.Context, input *Ass
 }
 
 // AssignOrExtendSubscription 分配或续期订阅（用于兑换码等场景）
-// 如果用户已有同分组的订阅：
+// 有月限额的 30 天购买独立到账，其余同分组的订阅：
 //   - 未过期：从当前过期时间累加天数
 //   - 已过期：从当前时间开始计算新的过期时间，并激活订阅
 //
@@ -230,9 +234,8 @@ func (s *SubscriptionService) assignOrExtendSubscription(ctx context.Context, in
 
 	// 查询是否已有订阅
 	existingSub, err := s.userSubRepo.GetByUserIDAndGroupID(ctx, input.UserID, input.GroupID)
-	if err != nil {
-		// 不存在记录是正常情况，其他错误需要返回
-		existingSub = nil
+	if err != nil && !errors.Is(err, ErrSubscriptionNotFound) {
+		return nil, false, err
 	}
 
 	validityDays := input.ValidityDays
@@ -243,9 +246,27 @@ func (s *SubscriptionService) assignOrExtendSubscription(ctx context.Context, in
 		validityDays = MaxValidityDays
 	}
 
+	// The payment snapshot wins over group edits. Redemption and pre-upgrade
+	// orders use the group's actual limit, never merchant-authored text.
+	var quota float64
+	if validityDays == 30 {
+		if input.quotaUSD != nil {
+			quota = *input.quotaUSD
+		} else if group.HasMonthlyLimit() {
+			quota = *group.MonthlyLimitUSD
+		}
+	}
+	if quota > 0 {
+		sub, reused, err := s.grantQuotaPack(ctx, existingSub, input, group, quota)
+		if err == nil {
+			s.maybeInvalidateAssignmentCaches(input.UserID, input.GroupID, deferCacheInvalidation)
+		}
+		return sub, reused, err
+	}
+
 	// 已有订阅，执行续期（在事务中完成所有更新）
 	if existingSub != nil {
-		if err := s.updateExistingSubscriptionTerm(ctx, existingSub.ID, validityDays, input.Notes, false); err != nil {
+		if err := s.updateExistingSubscriptionTerm(ctx, existingSub.ID, validityDays, input.Notes, false, group.MonthlyLimitUSD, input.orderID); err != nil {
 			return nil, false, err
 		}
 
@@ -293,6 +314,7 @@ func (s *SubscriptionService) updateExistingSubscriptionTerm(
 	validityDays int,
 	notes string,
 	assignmentSemantics bool,
+	monthlyLimit *float64, orderID int64,
 ) error {
 	return s.withSubscriptionUpdateTx(ctx, func(txCtx context.Context) error {
 		existingSub, err := s.userSubRepo.GetByIDForUpdate(txCtx, subscriptionID)
@@ -331,6 +353,15 @@ func (s *SubscriptionService) updateExistingSubscriptionTerm(
 			return nil
 		}
 
+		// A different duration on a packed subscription keeps its time-based
+		// schedule, starting after the current term.
+		if len(existingSub.QuotaPacks) > 0 && monthlyLimit != nil && *monthlyLimit > 0 {
+			existingSub.appendPeriods(existingSub.ExpiresAt, newExpiresAt, *monthlyLimit, 0, orderID)
+			existingSub.ExpiresAt = newExpiresAt
+			existingSub.Status = SubscriptionStatusActive
+			existingSub.Notes = appendSubscriptionNotes(existingSub.Notes, notes)
+			return s.userSubRepo.Update(txCtx, existingSub)
+		}
 		// 更新过期时间
 		if err := s.userSubRepo.ExtendExpiry(txCtx, existingSub.ID, newExpiresAt); err != nil {
 			return fmt.Errorf("extend subscription: %w", err)
@@ -393,6 +424,7 @@ func renewedSubscriptionTerm(existingSub *UserSubscription, notes string, starts
 	renewed.DailyUsageUSD = 0
 	renewed.WeeklyUsageUSD = 0
 	renewed.MonthlyUsageUSD = 0
+	renewed.QuotaPacks = nil
 	renewed.Notes = appendSubscriptionNotes(existingSub.Notes, notes)
 	return &renewed
 }
@@ -527,7 +559,7 @@ func (s *SubscriptionService) assignSubscriptionWithReuse(ctx context.Context, i
 		if sub.Status == SubscriptionStatusExpired ||
 			(sub.Status != SubscriptionStatusSuspended && !sub.ExpiresAt.After(now)) {
 			validityDays := normalizeAssignValidityDays(input.ValidityDays)
-			if err := s.updateExistingSubscriptionTerm(ctx, sub.ID, validityDays, input.Notes, true); err != nil {
+			if err := s.updateExistingSubscriptionTerm(ctx, sub.ID, validityDays, input.Notes, true, nil, 0); err != nil {
 				return nil, false, err
 			}
 			s.maybeInvalidateAssignmentCaches(input.UserID, input.GroupID, false)
@@ -699,6 +731,13 @@ func (s *SubscriptionService) ExtendSubscription(ctx context.Context, subscripti
 			return ErrAdjustWouldExpire
 		}
 
+		if len(sub.QuotaPacks) > 0 {
+			sub.adjustPackExpiry(newExpiresAt)
+			if sub.Status == SubscriptionStatusExpired {
+				sub.Status = SubscriptionStatusActive
+			}
+			return s.userSubRepo.Update(txCtx, sub)
+		}
 		if err := s.userSubRepo.ExtendExpiry(txCtx, subscriptionID, newExpiresAt); err != nil {
 			return err
 		}
@@ -895,7 +934,16 @@ func (s *SubscriptionService) AdminResetQuota(ctx context.Context, subscriptionI
 	now := s.now()
 	// 日窗口锚点取当天 0 点：手动重置只清空用量，不改变“每天 0 点刷新”的节奏。
 	// 周/月窗口保持锚定重置时刻（期限对齐滚动窗口语义）。
-	if err := s.userSubRepo.ResetUsageWindows(ctx, sub.ID, resetDaily, resetWeekly, resetMonthly, timezone.StartOfDay(now), now); err != nil {
+	// One-time grants are immutable under calendar resets. A reset may still
+	// apply to the shared daily and weekly rate limits.
+	if len(sub.QuotaPacks) > 0 {
+		resetMonthly = false
+		if !resetDaily && !resetWeekly {
+			return nil, infraerrors.BadRequest("PACK_RESET_UNAVAILABLE", "purchased quota packs cannot be reset")
+		}
+	}
+	err = s.userSubRepo.ResetUsageWindows(ctx, sub.ID, resetDaily, resetWeekly, resetMonthly, timezone.StartOfDay(now), now)
+	if err != nil {
 		return nil, err
 	}
 	// Invalidate L1 ristretto cache. Ristretto's Del() is asynchronous by design,
@@ -937,7 +985,7 @@ func (s *SubscriptionService) CheckAndResetWindows(ctx context.Context, sub *Use
 	}
 
 	// 月窗口重置（30天）
-	if windowStart, ok := sub.automaticWindowStartAt(sub.MonthlyWindowStart, 30*24*time.Hour, now); ok {
+	if windowStart, ok := sub.automaticWindowStartAt(sub.MonthlyWindowStart, 30*24*time.Hour, now); ok && len(sub.QuotaPacks) == 0 {
 		expectedWindowStart := sub.MonthlyWindowStart
 		if err := s.userSubRepo.ResetMonthlyUsage(ctx, sub.ID, expectedWindowStart, windowStart); err != nil {
 			return err
@@ -1040,7 +1088,7 @@ func (s *SubscriptionService) ValidateAndCheckLimits(sub *UserSubscription, grou
 	if !sub.CheckWeeklyLimit(group, 0) {
 		return needsMaintenance, ErrWeeklyLimitExceeded
 	}
-	if !sub.CheckMonthlyLimit(group, 0) {
+	if !sub.checkMonthlyAt(group, 0, now) {
 		return needsMaintenance, ErrMonthlyLimitExceeded
 	}
 
@@ -1198,7 +1246,16 @@ func (s *SubscriptionService) calculateProgress(sub *UserSubscription, group *Gr
 	}
 
 	// 月进度
-	if group.HasMonthlyLimit() && sub.MonthlyWindowStart != nil {
+	if len(sub.QuotaPacks) > 0 {
+		totals := sub.PackTotalsAt(s.now())
+		if totals.AmountUSD > 0 {
+			progress.Monthly = &UsageWindowProgress{
+				LimitUSD: totals.AmountUSD, UsedUSD: totals.UsedUSD, RemainingUSD: totals.RemainingUSD,
+				Percentage: 100 * totals.UsedUSD / totals.AmountUSD, WindowStart: sub.StartsAt,
+				ResetsAt: totals.NextChange, ResetsInSeconds: int64(totals.NextChange.Sub(s.now()).Seconds()),
+			}
+		}
+	} else if group.HasMonthlyLimit() && sub.MonthlyWindowStart != nil {
 		limit := *group.MonthlyLimitUSD
 		resetsAt := sub.MonthlyWindowStart.Add(30 * 24 * time.Hour)
 		if monthlyResetTime := sub.MonthlyResetTime(); monthlyResetTime != nil {

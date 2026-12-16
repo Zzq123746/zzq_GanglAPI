@@ -10,12 +10,14 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/predicate"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // UserSubscriptionUpdate is the builder for updating UserSubscription entities.
@@ -247,6 +249,24 @@ func (_u *UserSubscriptionUpdate) SetNillableMonthlyUsageUsd(v *float64) *UserSu
 // AddMonthlyUsageUsd adds value to the "monthly_usage_usd" field.
 func (_u *UserSubscriptionUpdate) AddMonthlyUsageUsd(v float64) *UserSubscriptionUpdate {
 	_u.mutation.AddMonthlyUsageUsd(v)
+	return _u
+}
+
+// SetQuotaPacks sets the "quota_packs" field.
+func (_u *UserSubscriptionUpdate) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpdate {
+	_u.mutation.SetQuotaPacks(v)
+	return _u
+}
+
+// AppendQuotaPacks appends value to the "quota_packs" field.
+func (_u *UserSubscriptionUpdate) AppendQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpdate {
+	_u.mutation.AppendQuotaPacks(v)
+	return _u
+}
+
+// ClearQuotaPacks clears the value of the "quota_packs" field.
+func (_u *UserSubscriptionUpdate) ClearQuotaPacks() *UserSubscriptionUpdate {
+	_u.mutation.ClearQuotaPacks()
 	return _u
 }
 
@@ -515,6 +535,17 @@ func (_u *UserSubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err e
 	}
 	if value, ok := _u.mutation.AddedMonthlyUsageUsd(); ok {
 		_spec.AddField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.QuotaPacks(); ok {
+		_spec.SetField(usersubscription.FieldQuotaPacks, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedQuotaPacks(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, usersubscription.FieldQuotaPacks, value)
+		})
+	}
+	if _u.mutation.QuotaPacksCleared() {
+		_spec.ClearField(usersubscription.FieldQuotaPacks, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.AssignedAt(); ok {
 		_spec.SetField(usersubscription.FieldAssignedAt, field.TypeTime, value)
@@ -896,6 +927,24 @@ func (_u *UserSubscriptionUpdateOne) AddMonthlyUsageUsd(v float64) *UserSubscrip
 	return _u
 }
 
+// SetQuotaPacks sets the "quota_packs" field.
+func (_u *UserSubscriptionUpdateOne) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpdateOne {
+	_u.mutation.SetQuotaPacks(v)
+	return _u
+}
+
+// AppendQuotaPacks appends value to the "quota_packs" field.
+func (_u *UserSubscriptionUpdateOne) AppendQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpdateOne {
+	_u.mutation.AppendQuotaPacks(v)
+	return _u
+}
+
+// ClearQuotaPacks clears the value of the "quota_packs" field.
+func (_u *UserSubscriptionUpdateOne) ClearQuotaPacks() *UserSubscriptionUpdateOne {
+	_u.mutation.ClearQuotaPacks()
+	return _u
+}
+
 // SetAssignedBy sets the "assigned_by" field.
 func (_u *UserSubscriptionUpdateOne) SetAssignedBy(v int64) *UserSubscriptionUpdateOne {
 	_u.mutation.SetAssignedBy(v)
@@ -1191,6 +1240,17 @@ func (_u *UserSubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *UserSu
 	}
 	if value, ok := _u.mutation.AddedMonthlyUsageUsd(); ok {
 		_spec.AddField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.QuotaPacks(); ok {
+		_spec.SetField(usersubscription.FieldQuotaPacks, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedQuotaPacks(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, usersubscription.FieldQuotaPacks, value)
+		})
+	}
+	if _u.mutation.QuotaPacksCleared() {
+		_spec.ClearField(usersubscription.FieldQuotaPacks, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.AssignedAt(); ok {
 		_spec.SetField(usersubscription.FieldAssignedAt, field.TypeTime, value)

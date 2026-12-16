@@ -637,6 +637,9 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 				ValidityDays: days,
 				AssignedBy:   0,
 				Notes:        orderNote,
+				orderID:      o.ID,
+				paidAt:       o.PaidAt,
+				quotaUSD:     o.SubscriptionQuotaUsd,
 			}, true); err != nil {
 				return fmt.Errorf("assign subscription: %w", err)
 			}
@@ -645,6 +648,7 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 		detail, _ := json.Marshal(map[string]any{
 			"groupID":           groupID,
 			"validityDays":      days,
+			"quotaUSD":          o.SubscriptionQuotaUsd,
 			"recoveredFromNote": recoveredFromNote,
 		})
 		if _, err := txClient.PaymentAuditLog.Create().

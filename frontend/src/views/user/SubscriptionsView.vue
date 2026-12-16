@@ -33,7 +33,7 @@
         >
           <!-- Header -->
           <div
-            class="flex items-center justify-between border-b border-gray-100 p-4 dark:border-dark-700"
+            class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 dark:border-dark-700"
           >
             <div class="flex items-center gap-3">
               <div :class="['h-1.5 w-1.5 shrink-0 rounded-full', platformAccentDotClass(subscription.group?.platform || '')]" />
@@ -61,14 +61,14 @@
               <span
                 :class="[
                   'rounded-full px-2 py-0.5 text-xs font-medium',
-                  subscription.status === 'active'
+                  subscription.status === 'active' && subscription.pack_summary?.remaining_usd !== 0
                     ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
                     : subscription.status === 'expired'
                       ? 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-400'
                       : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
                 ]"
               >
-                {{ t(`userSubscriptions.status.${subscription.status}`) }}
+                {{ subscription.status === 'active' && subscription.pack_summary?.remaining_usd === 0 ? t('payment.packs.spent') : t(`userSubscriptions.status.${subscription.status}`) }}
               </span>
               <button
                 v-if="subscription.status === 'active'"
@@ -83,12 +83,12 @@
           <!-- Usage Progress -->
           <div class="space-y-4 p-4">
             <!-- Expiration Info -->
-            <div v-if="subscription.expires_at" class="flex items-center justify-between text-sm">
+            <div v-if="subscription.expires_at" class="flex items-center justify-between gap-3 text-sm">
               <span class="text-gray-500 dark:text-dark-400">{{
-                t('userSubscriptions.expires')
+                t(subscription.pack_summary?.packs.length ? 'payment.packs.expires' : 'userSubscriptions.expires')
               }}</span>
-              <span :class="getExpirationClass(subscription.expires_at)">
-                {{ formatExpirationDate(subscription.expires_at) }}
+              <span class="text-right" :class="getExpirationClass(packExpiry(subscription) || subscription.expires_at)">
+                {{ formatExpirationDate(packExpiry(subscription) || subscription.expires_at) }}
               </span>
             </div>
             <div v-else class="flex items-center justify-between text-sm">
@@ -179,7 +179,11 @@
             </div>
 
             <!-- Monthly Usage -->
-            <div v-if="subscription.group?.monthly_limit_usd" class="space-y-2">
+            <SubscriptionPackUsage v-if="subscription.pack_summary"
+              :subscription="subscription" :page="pageFor(subscription)"
+              @select="pages[subscription.id] = $event"
+            />
+            <div v-else-if="subscription.group?.monthly_limit_usd" class="space-y-2">
               <div class="flex items-center justify-between">
                 <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
                   {{ t('userSubscriptions.monthly') }}
@@ -224,7 +228,7 @@
               v-if="
                 !subscription.group?.daily_limit_usd &&
                 !subscription.group?.weekly_limit_usd &&
-                !subscription.group?.monthly_limit_usd
+                !subscription.pack_summary && !subscription.group?.monthly_limit_usd
               "
               class="flex items-center justify-center rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 py-6 dark:from-emerald-900/20 dark:to-teal-900/20"
             >
@@ -256,6 +260,8 @@ import subscriptionsAPI from '@/api/subscriptions'
 import type { UserSubscription } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import SubscriptionPackUsage from '@/components/common/SubscriptionPackUsage.vue'
+import { useSubscriptionPacks } from '@/composables/useSubscriptionPacks'
 import { formatDateTimeToMinute } from '@/utils/format'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import { platformBorderClass, platformBadgeClass, platformButtonClass, platformLabel } from '@/utils/platformColors'
@@ -280,6 +286,7 @@ const { t } = useI18n()
 const router = useRouter()
 const appStore = useAppStore()
 
+const { pages, pageFor, packExpiry } = useSubscriptionPacks()
 const subscriptions = ref<UserSubscription[]>([])
 const loading = ref(true)
 

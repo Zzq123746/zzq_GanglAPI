@@ -128,7 +128,11 @@
                   </span>
                 </div>
 
-                <div v-if="subscription.group?.monthly_limit_usd" class="flex items-center gap-2">
+                <div v-if="subscription.pack_summary" class="flex items-center justify-between gap-2 text-xs">
+                  <span class="text-gray-500 dark:text-gray-400">{{ t('payment.packs.available') }}</span>
+                  <strong>{{ formatUsage(subscription.pack_summary.remaining_usd, subscription.pack_summary.amount_usd) }}</strong>
+                </div>
+                <div v-else-if="subscription.group?.monthly_limit_usd" class="flex items-center gap-2">
                   <span class="w-8 flex-shrink-0 text-[10px] text-gray-500">{{
                     t('subscriptionProgress.monthly')
                   }}</span>
@@ -216,7 +220,10 @@ function getMaxUsagePercentage(sub: UserSubscription): number {
   if (sub.group?.weekly_limit_usd) {
     percentages.push(((sub.weekly_usage_usd || 0) / sub.group.weekly_limit_usd) * 100)
   }
-  if (sub.group?.monthly_limit_usd) {
+  if (sub.pack_summary) {
+    const { remaining_usd, amount_usd } = sub.pack_summary
+    percentages.push(amount_usd ? 100 * (1 - remaining_usd / amount_usd) : 100)
+  } else if (sub.group?.monthly_limit_usd) {
     percentages.push(((sub.monthly_usage_usd || 0) / sub.group.monthly_limit_usd) * 100)
   }
   return percentages.length > 0 ? Math.max(...percentages) : 0
@@ -226,7 +233,7 @@ function isUnlimited(sub: UserSubscription): boolean {
   return (
     !sub.group?.daily_limit_usd &&
     !sub.group?.weekly_limit_usd &&
-    !sub.group?.monthly_limit_usd
+    !sub.pack_summary && !sub.group?.monthly_limit_usd
   )
 }
 

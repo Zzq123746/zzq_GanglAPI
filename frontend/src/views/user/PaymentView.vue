@@ -184,6 +184,12 @@
                         {{ t('payment.rechargeBenefits.creditComposition', { base: formatPaymentAmount(selectedPlanCredit.base, 'USD'), bonus: formatPaymentAmount(selectedPlanCredit.bonus, 'USD') }) }}
                       </p>
                       <p v-if="selectedPlanCredit">{{ selectedPlan.name }}</p>
+                      <template v-if="selectedPack">
+                        <p v-if="existingQuota !== null" class="font-semibold" data-testid="pack-checkout-total">
+                          {{ t('payment.packs.after', { current: formatPaymentAmount(existingQuota, 'USD'), total: formatPaymentAmount(existingQuota + selectedPack, 'USD') }) }}
+                        </p>
+                        <p data-testid="pack-checkout-rule">{{ t('payment.packs.rule') }}</p>
+                      </template>
                     </template>
                     <template v-else>
                       <span>{{ t('payment.subscriptionDesign.planPrice') }}</span>
@@ -252,11 +258,12 @@
                       <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
                     </div>
                     <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-400 dark:text-gray-500">
-                      <span v-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
+                      <span v-if="sub.pack_summary">{{ t('payment.packs.available') }} {{ formatPaymentAmount(sub.pack_summary.remaining_usd, 'USD') }}</span>
+                      <span v-else-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
                       <span v-else>{{ t('userSubscriptions.noExpiration') }}</span>
                     </div>
                   </div>
-                  <span class="badge badge-success shrink-0 text-[10px]">{{ t('userSubscriptions.status.active') }}</span>
+                  <span class="badge badge-success shrink-0 text-[10px]">{{ t(sub.pack_summary?.remaining_usd === 0 ? 'payment.packs.spent' : 'userSubscriptions.status.active') }}</span>
                 </div>
               </div>
             </div>
@@ -266,9 +273,16 @@
           <details v-if="paymentPhase === 'select' && (activeTab === 'subscription' || !checkout.balance_disabled)" :key="activeTab" open data-testid="purchase-usage-notes">
             <summary>{{ t('payment.purchaseNotes.title') }}<Icon name="chevronDown" size="sm" aria-hidden="true" /></summary>
             <ul>
-              <li>{{ t('payment.purchaseNotes.validity') }}</li>
-              <li>{{ t('payment.purchaseNotes.balance') }}</li>
-              <li>{{ t('payment.purchaseNotes.usage') }}</li>
+              <template v-if="activeTab === 'subscription'">
+                <li>{{ t('payment.subscriptionNotes.renewal') }}</li>
+                <li>{{ t('payment.subscriptionNotes.validity') }}</li>
+                <li>{{ t('payment.subscriptionNotes.access') }}</li>
+              </template>
+              <template v-else>
+                <li>{{ t('payment.purchaseNotes.validity') }}</li>
+                <li>{{ t('payment.purchaseNotes.balance') }}</li>
+                <li>{{ t('payment.purchaseNotes.usage') }}</li>
+              </template>
               <li>{{ t('payment.purchaseNotes.manualPayment') }}</li>
               <li>{{ t('payment.purchaseNotes.order') }}</li>
             </ul>
@@ -366,7 +380,7 @@ import {
 import { platformAccentBarClass, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import SubscriptionPlanDetails from '@/components/payment/SubscriptionPlanDetails.vue'
-import { subscriptionCredit } from '@/components/payment/subscriptionCredit'
+import { packQuota, planCredit } from '@/components/payment/subscriptionCredit'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
@@ -764,7 +778,15 @@ const subPaymentAmount = computed(() => {
   return subscriptionPaymentAmountForCurrency(price, selectedCurrency.value)
 })
 
-const selectedPlanCredit = computed(() => selectedPlan.value ? subscriptionCredit(selectedPlan.value) : null)
+const selectedPack = computed(() => selectedPlan.value ? packQuota(selectedPlan.value) : null)
+const existingQuota = computed(() => {
+  if (!selectedPack.value) return null
+  const sub = activeSubscriptions.value.find(s => s.group_id === selectedPlan.value?.group_id && s.status === 'active')
+  if (!sub) return null
+  if (sub.pack_summary) return sub.pack_summary.remaining_usd
+  return Math.max(0, (sub.group?.monthly_limit_usd ?? selectedPack.value) - (sub.monthly_usage_usd || 0))
+})
+const selectedPlanCredit = computed(() => selectedPlan.value ? planCredit(selectedPlan.value) : null)
 
 const subSavingsAmount = computed(() => {
   const plan = selectedPlan.value

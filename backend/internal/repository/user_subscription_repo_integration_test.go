@@ -11,6 +11,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -914,4 +915,91 @@ func (s *UserSubscriptionRepoSuite) TestTxContext_RollbackIsolation() {
 
 	_, err = repo.GetByID(context.Background(), sub.ID)
 	s.Require().ErrorIs(err, service.ErrSubscriptionNotFound)
+}
+
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksDebitInExpiryOrder() {
+	user := s.mustCreateUser("packs@example.com", service.RoleUser)
+	group := s.mustCreateGroup("packs")
+	now := time.Now().UTC()
+	packs := []service.SubscriptionQuotaPack{
+		{OrderID: 2, StartsAt: now.Add(-time.Minute), ExpiresAt: now.Add(4 * time.Hour), AmountUSD: 110},
+		{OrderID: 1, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), AmountUSD: 110, UsedUSD: 109.7},
+		{OrderID: 3, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute), AmountUSD: 110},
+		{OrderID: 4, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Minute), AmountUSD: 110, Refunded: true},
+	}
+	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) { b.SetQuotaPacks(packs) })
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 0.50))
+	got, err := s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(110.0, got.QuotaPacks[1].UsedUSD)
+	s.Require().Equal(0.20, got.QuotaPacks[0].UsedUSD)
+	s.Require().Zero(got.QuotaPacks[2].UsedUSD)
+	s.Require().Zero(got.QuotaPacks[3].UsedUSD)
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 110))
+	got, err = s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Zero(got.PackTotalsAt(now).RemainingUSD)
+	s.Require().Equal(110.0, got.QuotaPacks[0].UsedUSD)
+	s.Require().Equal(110.5, got.DailyUsageUSD)
+}
+
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksLegacyRollover() {
+	user := s.mustCreateUser("legacy-packs@example.com", service.RoleUser)
+	group := s.mustCreateGroup("legacy-packs")
+	now := time.Now().UTC()
+	end := now.Add(365 * 24 * time.Hour)
+	packs := []service.SubscriptionQuotaPack{
+		{StartsAt: now.Add(-62 * 24 * time.Hour), ExpiresAt: now.Add(-32 * 24 * time.Hour), RenewUntil: &end, AmountUSD: 50, UsedUSD: 50},
+		{StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(29 * 24 * time.Hour), AmountUSD: 50, OrderID: 1},
+	}
+	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) { b.SetQuotaPacks(packs).SetExpiresAt(end) })
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 0.25))
+	got, err := s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(0.25, got.QuotaPacks[0].UsedUSD)
+	s.Require().WithinDuration(now.Add(28*24*time.Hour), got.QuotaPacks[0].ExpiresAt, time.Microsecond)
+	s.Require().Zero(got.QuotaPacks[1].UsedUSD)
+}
+
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksReconcileOnlyPaidRenewals() {
+	user := s.mustCreateUser("old-orders@example.com", service.RoleUser)
+	group := s.mustCreateGroup("old-packs")
+	_, err := s.client.Group.UpdateOneID(group.ID).SetMonthlyLimitUsd(110).Save(s.ctx)
+	s.Require().NoError(err)
+	start := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	end := start.Add(60 * 24 * time.Hour)
+	var notes string
+	for i := 0; i < 2; i++ {
+		ref := fmt.Sprintf("old-sub-%d-%d", user.ID, i)
+		paid := start.Add(time.Duration(i) * time.Minute)
+		order, err := s.client.PaymentOrder.Create().SetUserID(user.ID).SetUserEmail(user.Email).SetUserName("test").
+			SetAmount(100).SetPayAmount(100).SetRechargeCode(ref).SetOutTradeNo(ref).SetPaymentType("alipay").
+			SetPaymentTradeNo(ref).SetOrderType("subscription").SetPlanID(42).SetSubscriptionGroupID(group.ID).
+			SetSubscriptionDays(30).SetStatus("COMPLETED").SetPaidAt(paid).SetCompletedAt(paid.Add(time.Second)).
+			SetExpiresAt(paid.Add(time.Hour)).SetClientIP("127.0.0.1").SetSrcHost("test.example.com").Save(s.ctx)
+		s.Require().NoError(err)
+		notes += fmt.Sprintf("payment order %d\n", order.ID)
+	}
+	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
+		b.SetStartsAt(start).SetExpiresAt(end).SetMonthlyUsageUsd(109.7).SetNotes(notes)
+	})
+	other := s.mustCreateUser("unverified@example.com", service.RoleUser)
+	unverified := s.mustCreateSubscription(other.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
+		b.SetStartsAt(start).SetExpiresAt(end).SetNotes(notes)
+	})
+	sql, err := migrations.FS.ReadFile("262_gangl_subscription_quota_packs.sql")
+	s.Require().NoError(err)
+	for range 2 {
+		_, err = s.client.ExecContext(s.ctx, string(sql))
+		s.Require().NoError(err)
+	}
+	got, err := s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(got.QuotaPacks, 2)
+	s.Require().Equal(110.30, got.PackTotalsAt(time.Now()).RemainingUSD)
+	s.Require().True(got.QuotaPacks[1].ExpiresAt.Equal(end))
+	s.Require().True(got.QuotaPacks[0].ExpiresAt.Equal(start.Add(30 * 24 * time.Hour)))
+	otherSub, err := s.repo.GetByID(s.ctx, unverified.ID)
+	s.Require().NoError(err)
+	s.Require().Empty(otherSub.QuotaPacks)
 }

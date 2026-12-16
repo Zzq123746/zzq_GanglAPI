@@ -322,7 +322,10 @@
               </div>
 
               <!-- Monthly Usage -->
-              <div v-if="row.group?.monthly_limit_usd" class="usage-row">
+              <SubscriptionPackUsage v-if="row.pack_summary" compact
+                :subscription="row" :page="pageFor(row)" @select="pages[row.id] = $event"
+              />
+              <div v-else-if="row.group?.monthly_limit_usd" class="usage-row">
                 <div class="flex items-center gap-2">
                   <span class="usage-label">{{ t('admin.subscriptions.monthly') }}</span>
                   <div class="h-1.5 flex-1 rounded-full bg-gray-200 dark:bg-dark-600">
@@ -363,7 +366,7 @@
                 v-if="
                   !row.group?.daily_limit_usd &&
                   !row.group?.weekly_limit_usd &&
-                  !row.group?.monthly_limit_usd
+                  !row.pack_summary && !row.group?.monthly_limit_usd
                 "
                 class="flex items-center gap-2 rounded-lg bg-gradient-to-r from-emerald-50 to-teal-50 px-3 py-2 dark:from-emerald-900/20 dark:to-teal-900/20"
               >
@@ -375,20 +378,21 @@
             </div>
           </template>
 
-          <template #cell-expires_at="{ value }">
-            <div v-if="value">
+          <template #cell-expires_at="{ row }">
+            <div v-if="packExpiry(row)">
+              <div v-if="row.pack_summary?.packs.length" class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.packs.expires') }}</div>
               <span
                 class="text-sm"
                 :class="
-                  isExpiringSoon(value)
+                  isExpiringSoon(packExpiry(row) || '')
                     ? 'text-orange-600 dark:text-orange-400'
                     : 'text-gray-700 dark:text-gray-300'
                 "
               >
-                {{ formatDateTimeToMinute(value) }}
+                {{ formatDateTimeToMinute(packExpiry(row)) }}
               </span>
               <template
-                v-for="remainingExpiry in [formatRemainingExpiry(value)]"
+                v-for="remainingExpiry in [formatRemainingExpiry(packExpiry(row) || '')]"
                 :key="remainingExpiry ?? 'expired'"
               >
                 <div v-if="remainingExpiry" class="text-xs text-gray-500">
@@ -401,18 +405,18 @@
             }}</span>
           </template>
 
-          <template #cell-status="{ value }">
+          <template #cell-status="{ value, row }">
             <span
               :class="[
                 'badge',
-                value === 'active'
+                value === 'active' && row?.pack_summary?.remaining_usd !== 0
                   ? 'badge-success'
                   : value === 'expired'
                     ? 'badge-warning'
                     : 'badge-danger'
               ]"
             >
-              {{ t(`admin.subscriptions.status.${value}`) }}
+              {{ value === 'active' && row?.pack_summary?.remaining_usd === 0 ? t('payment.packs.spent') : t(`admin.subscriptions.status.${value}`) }}
             </span>
           </template>
 
@@ -427,7 +431,7 @@
                 <span class="text-xs">{{ t('admin.subscriptions.adjust') }}</span>
               </button>
               <button
-                v-if="row.status === 'active'"
+                v-if="row.status === 'active' && (!row.pack_summary || row.group?.daily_limit_usd || row.group?.weekly_limit_usd)"
                 @click="handleResetQuota(row)"
                 :disabled="resettingQuota && resettingSubscription?.id === row.id"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-orange-50 hover:text-orange-600 dark:hover:bg-orange-900/20 dark:hover:text-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
@@ -863,6 +867,8 @@ import Select from '@/components/common/Select.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import Icon from '@/components/icons/Icon.vue'
+import SubscriptionPackUsage from '@/components/common/SubscriptionPackUsage.vue'
+import { useSubscriptionPacks } from '@/composables/useSubscriptionPacks'
 import {
   getRemainingDurationParts,
   getRemainingExpiryDuration,
@@ -1007,6 +1013,7 @@ const statusOptions = computed(() => [
   { value: 'revoked', label: t('admin.subscriptions.status.revoked') }
 ])
 
+const { pages, pageFor, packExpiry } = useSubscriptionPacks()
 const subscriptions = ref<UserSubscription[]>([])
 const groups = ref<Group[]>([])
 const loading = ref(false)

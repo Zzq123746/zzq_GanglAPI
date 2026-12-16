@@ -46,6 +46,8 @@ const DataTableStub = {
     <div>
       <div v-for="row in data" :key="row.id">
         <slot name="cell-user" :row="row" />
+        <slot name="cell-usage" :row="row" />
+        <slot name="cell-expires_at" :row="row" />
       </div>
     </div>
   `
@@ -115,6 +117,32 @@ describe('admin subscription users', () => {
         Teleport: true
       }
     }
+  })
+
+  it('pages quota and expiry together without switching another user’s row', async () => {
+    const pack_summary = {
+      amount_usd: 220, remaining_usd: 110.30,
+      packs: [
+        { amount_usd: 110, used_usd: 109.7, starts_at: '2026-01-01T10:00:00Z', expires_at: '2097-01-31T10:00:00Z' },
+        { amount_usd: 110, used_usd: 0, starts_at: '2026-01-03T10:00:00Z', expires_at: '2098-02-02T10:00:00Z' },
+      ],
+    }
+    listSubscriptions.mockResolvedValueOnce({
+      items: [1, 2].map(id => ({ id, user_id: id, status: 'active', pack_summary, expires_at: pack_summary.packs[1].expires_at })),
+      total: 2, pages: 1,
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="pack-usage"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('$110.30')
+    expect(wrapper.text()).not.toContain('2098')
+    await rows[0].get('[aria-label="payment.packs.next"]').trigger('click')
+    expect(rows[0].text()).toContain('$0.00 / $110.00')
+    expect(rows[1].text()).toContain('$109.70 / $110.00')
+    expect(wrapper.text()).toContain('2098')
+    expect(wrapper.text()).toContain('2097')
+    wrapper.unmount()
   })
 
   it('searches current users when assigning a subscription', async () => {

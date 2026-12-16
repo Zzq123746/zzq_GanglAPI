@@ -51,6 +51,23 @@ export function subscriptionCredit(plan: Pick<SubscriptionPlan, 'features'>): Su
   }
 }
 
+// Match the server's 30-day purchase rule. The group limit is authoritative.
+// Preserve a merchant's bonus breakdown only when it adds up to that limit.
+export function packQuota(plan: SubscriptionPlan): number | null {
+  const unit = plan.validity_unit
+  const days = plan.validity_days * (unit === 'month' || unit === 'months' ? 30 : unit === 'week' || unit === 'weeks' ? 7 : 1)
+  const quota = plan.monthly_limit_usd
+  return days === 30 && quota != null && quota > 0 ? quota : null
+}
+
+export function planCredit(plan: SubscriptionPlan): SubscriptionCredit | null {
+  const declared = subscriptionCredit(plan)
+  const quota = packQuota(plan)
+  return quota == null || quota === declared?.total ? declared : {
+    total: quota, bonus: null, base: null, bonusPercent: null,
+  }
+}
+
 /** Omit the removed validity/all-models checklist lines; keep credit and other benefits intact. */
 export function subscriptionFeatures(plan: Pick<SubscriptionPlan, 'features'>): string[] {
   const credit = subscriptionCredit(plan)

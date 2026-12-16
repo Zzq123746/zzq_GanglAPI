@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"time"
+
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -160,8 +162,9 @@ func (h *SubscriptionHandler) GetSummary(c *gin.Context) {
 			if sub.Group.WeeklyLimitUSD != nil {
 				item.WeeklyLimitUSD = *sub.Group.WeeklyLimitUSD
 			}
-			if sub.Group.MonthlyLimitUSD != nil {
-				item.MonthlyLimitUSD = *sub.Group.MonthlyLimitUSD
+			if used, limit := sub.MonthlyQuota(sub.Group, time.Now()); limit != nil {
+				item.MonthlyUsedUSD = used
+				item.MonthlyLimitUSD = *limit
 			}
 		}
 
@@ -172,7 +175,7 @@ func (h *SubscriptionHandler) GetSummary(c *gin.Context) {
 		}
 
 		// Track total usage (use monthly as the most comprehensive)
-		totalUsed += sub.MonthlyUsageUSD
+		totalUsed += item.MonthlyUsedUSD
 
 		items = append(items, item)
 	}

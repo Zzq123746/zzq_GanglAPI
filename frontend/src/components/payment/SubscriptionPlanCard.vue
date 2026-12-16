@@ -32,7 +32,7 @@
         <span v-if="credit.bonusPercent != null" class="amount-bonus-badge">{{ t('payment.rechargeBenefits.bonusBadge', { percent: formatRechargeBonusNumber(credit.bonusPercent) }) }}</span>
         <span>{{ t('payment.rechargeBenefits.extraBonus') }} <strong>+{{ formatPaymentAmount(credit.bonus, 'USD') }}</strong></span>
       </span>
-      <span v-else class="amount-no-bonus">{{ t('payment.subscriptionDesign.standard') }}</span>
+      <span v-else class="amount-no-bonus">{{ t(packQuota(plan) ? 'payment.packs.validity' : 'payment.subscriptionDesign.standard') }}</span>
       <span class="amount-check" :class="{ 'is-checked': selected }" aria-hidden="true">
         <svg v-if="selected" viewBox="0 0 16 16" fill="none"><path d="m4 8 2.5 2.5L12 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </span>
@@ -48,7 +48,7 @@ import type { UserSubscription } from '@/types'
 import { planValiditySuffix } from './validity'
 import { currencySymbol, formatPaymentAmount } from '@/components/payment/currency'
 import { formatRechargeBonusNumber } from '@/utils/rechargeBonus'
-import { subscriptionCredit, subscriptionFeatures } from './subscriptionCredit'
+import { packQuota, planCredit, subscriptionFeatures } from './subscriptionCredit'
 import SubscriptionPlanDetails from './SubscriptionPlanDetails.vue'
 
 const props = defineProps<{
@@ -69,7 +69,7 @@ const actionLabel = computed(() => {
   if (props.selectionMode) return t(props.selected ? 'payment.subscriptionDesign.selected' : 'payment.selectPlan')
   return t(isRenewal.value ? 'payment.renewNow' : 'payment.subscribeNow')
 })
-const credit = computed(() => subscriptionCredit(props.plan))
+const credit = computed(() => planCredit(props.plan))
 const planCurrencySymbol = computed(() => currencySymbol(props.plan.currency || 'USD'))
 const validitySuffix = computed(() => planValiditySuffix(props.plan, t))
 const MODEL_SCOPE_LABELS: Record<string, string> = {

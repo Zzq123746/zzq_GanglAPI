@@ -2211,7 +2211,20 @@ export interface ChangePasswordRequest {
 
 // ==================== User Subscription Types ====================
 
+export interface SubscriptionQuotaPack {
+  starts_at: string
+  expires_at: string
+  resets_at?: string
+  amount_usd: number
+  used_usd: number
+}
+
 export interface UserSubscription {
+  pack_summary?: {
+    amount_usd: number
+    remaining_usd: number
+    packs: SubscriptionQuotaPack[]
+  }
   id: number
   user_id: number
   group_id: number
