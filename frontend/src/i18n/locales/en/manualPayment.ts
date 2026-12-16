@@ -7,6 +7,7 @@ export default {
   "alipayQRCode": "Alipay collection QR",
   "wxpayQRCode": "WeChat collection QR",
   "scanTitle": "Scan to pay",
+  "subscriptionRemarkWarning": "We won’t activate your subscription without the order number in the transfer note!",
   "waiting": "After paying, wait for an administrator to verify receipt. The system will then credit your balance, activate your subscription or renew it.",
   "adminReceiptHint": "Administrator: check the receipt in WeChat or Alipay, then find the order number above in Order Management and select Verify receipt.",
   "openOrderManagement": "Open Order Management to verify receipt",

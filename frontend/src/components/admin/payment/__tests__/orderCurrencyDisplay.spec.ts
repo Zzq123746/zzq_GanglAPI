@@ -26,6 +26,7 @@ const DataTableStub = {
   template: `
     <div>
       <div v-for="row in data" :key="row.id">
+        <slot name="cell-user_email" :value="row.user_email" :row="row" />
         <slot name="cell-pay_amount" :value="row.pay_amount" :row="row" />
       </div>
     </div>
@@ -50,6 +51,27 @@ function orderFactory(overrides: Partial<PaymentOrder> = {}): PaymentOrder {
     ...overrides,
   }
 }
+
+describe('admin order buyers', () => {
+  it('shows names alongside email and notes only in the admin table, with an ID fallback', async () => {
+    const wrapper = mount(OrderTable, {
+      props: {
+        orders: [
+          orderFactory({ user_name: '江', user_email: 'buyer@example.com', user_notes: 'VIP' }),
+          orderFactory({ id: 2, user_id: 42, user_name: '  ', user_email: 'another@example.com' }),
+        ],
+        loading: false,
+        showUser: true,
+      },
+      global: { stubs: { DataTable: DataTableStub } },
+    })
+
+    expect(wrapper.text()).toMatch(/江.*VIP.*buyer@example\.com/)
+    expect(wrapper.text()).toMatch(/#42.*another@example\.com/)
+    await wrapper.setProps({ showUser: false })
+    expect(wrapper.text()).not.toMatch(/江|VIP|@example\.com|#42/)
+  })
+})
 
 describe('admin order currency display', () => {
   it('uses order currency for paid/base/fee amounts and USD for credited/refund amounts', () => {

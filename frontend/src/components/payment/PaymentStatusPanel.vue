@@ -76,6 +76,10 @@
 
     <template v-else-if="paymentMode === 'manual'">
       <section class="manual-checkout" :class="{ 'manual-checkout-wxpay': isWxpay }">
+        <p v-if="orderType === 'subscription'" ref="remarkWarning" role="alert" class="manual-remark-warning">
+          <Icon name="exclamationTriangle" size="lg" :stroke-width="2.25" class="shrink-0" aria-hidden="true" />
+          <strong>{{ t('manualPayment.subscriptionRemarkWarning') }}</strong>
+        </p>
         <figure class="manual-code">
           <div class="manual-code-frame">
             <img v-if="manualQRImage" :src="manualQRImage" :alt="scanTitle" class="h-full w-full object-contain"
@@ -305,6 +309,7 @@ const paymentStore = usePaymentStore()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 
+const remarkWarning = ref<HTMLElement | null>(null)
 const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const qrUrl = ref('')
 const manualQRImage = computed(() => {
@@ -530,6 +535,8 @@ renderQR()
 
 watch([() => qrUrl.value, showQRCode], () => renderQR())
 onMounted(() => {
+  // The plan selector and checkout share a page, so the pay button can leave the warning above the viewport.
+  remarkWarning.value?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
   if (!isMobileAlipayDeepLink.value) return
   alipayLauncher = createAlipayDeepLinkLauncher({
     qrCode: qrUrl.value,
@@ -552,7 +559,7 @@ onUnmounted(() => cleanup())
   display: grid;
   grid-template-columns: minmax(0, 340fr) minmax(0, 482fr);
   align-items: start;
-  gap: clamp(24px, 4vw, 48px);
+  gap: 24px clamp(24px, 4vw, 48px);
   padding: clamp(24px, 3.5vw, 40px) clamp(20px, 3.75vw, 44px);
   border: 1px solid #253043;
   border-radius: 24px;
@@ -565,6 +572,22 @@ onUnmounted(() => cleanup())
   --manual-highlight: #4cdb91;
   --billing-accent: var(--manual-accent);
   --experience-accent: var(--manual-accent);
+}
+.manual-remark-warning {
+  grid-column: 1 / -1;
+  scroll-margin-block-start: 6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 8px;
+  border-radius: 14px;
+  background: #c81e2c;
+  color: white;
+  font-size: clamp(1rem, 3cqi, 1.5rem);
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
 }
 .manual-code-frame {
   display: grid;
@@ -652,5 +675,8 @@ onUnmounted(() => cleanup())
   .manual-checkout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .manual-code { width: min(100%, 280px); justify-self: center; }
   .manual-amount { margin-top: 18px; }
+}
+@container (max-width: 320px) {
+  .manual-remark-warning svg { display: none; }
 }
 </style>

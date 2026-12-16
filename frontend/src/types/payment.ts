@@ -98,6 +98,10 @@ export interface PaymentOrder {
   manual_payment?: boolean
   id: number
   user_id: number
+  /** 下单时保存的用户信息，仅管理端订单接口返回 */
+  user_name?: string
+  user_email?: string
+  user_notes?: string
   amount: number
   pay_amount: number
   currency?: string

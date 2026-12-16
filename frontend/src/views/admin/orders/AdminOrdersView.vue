@@ -65,6 +65,7 @@
     <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" width="wide" @close="showDetailDialog = false">
       <div v-if="selectedOrder" class="space-y-4">
         <div class="grid grid-cols-2 gap-4">
+          <OrderBuyer :order="selectedOrder" show-label class="col-span-2" />
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</p><p class="font-mono text-sm font-medium text-gray-900 dark:text-white">#{{ selectedOrder.id }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><OrderStatusBadge :status="selectedOrder.status" /></div>
@@ -116,6 +117,7 @@
     <BaseDialog :show="!!manualOrder" :title="t('manualPayment.confirmTitle')" @close="manualOrder = null">
       <form v-if="manualOrder" class="space-y-4" @submit.prevent="confirmManualReceipt">
         <p class="text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.confirmHelp') }}</p>
+        <OrderBuyer :order="manualOrder" show-label />
         <p class="font-mono text-sm">{{ manualOrder.out_trade_no }} · {{ paymentAmountSymbol(manualOrder) }}{{ manualOrder.pay_amount.toFixed(2) }}</p>
         <label class="block"><span class="input-label">{{ t('manualPayment.tradeNo') }}</span><input v-model="manualTradeNo" class="input" required minlength="6" maxlength="128" autocomplete="off" /></label>
         <label class="block"><span class="input-label">{{ t('manualPayment.receivedAmount') }}</span><input v-model.number="manualAmount" class="input" type="number" min="0.01" step="0.01" required /></label>
@@ -142,6 +144,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AdminRefundDialog from '@/components/admin/payment/AdminRefundDialog.vue'
+import OrderBuyer from '@/components/payment/OrderBuyer.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
 import { currencySymbol } from '@/components/payment/currency'

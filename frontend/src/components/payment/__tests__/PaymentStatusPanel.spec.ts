@@ -79,6 +79,24 @@ describe('PaymentStatusPanel', () => {
     vi.useRealTimers()
   })
 
+  it.each(['alipay', 'wxpay'])('warns before the %s QR code only for manual subscriptions', async (paymentType) => {
+    pollOrderStatus.mockResolvedValue({ ...orderFactory('PENDING'), order_type: 'subscription' })
+    const wrapper = mount(PaymentStatusPanel, {
+      props: {
+        orderId: 42, qrCode: 'data:image/png;base64,aGVsbG8=', expiresAt: '2099-01-01T12:30:00Z',
+        paymentType, paymentMode: 'manual', orderType: 'subscription',
+      },
+      global: { stubs: { Icon: true } },
+    })
+    await flushPromises()
+    expect(wrapper.get('.manual-checkout > [role="alert"]:first-child').text()).toBe('manualPayment.subscriptionRemarkWarning')
+    await wrapper.setProps({ orderType: 'balance' })
+    expect(wrapper.text()).not.toContain('manualPayment.subscriptionRemarkWarning')
+    await wrapper.setProps({ orderType: 'subscription', paymentMode: 'qr' })
+    expect(wrapper.text()).not.toContain('manualPayment.subscriptionRemarkWarning')
+    wrapper.unmount()
+  })
+
   it('displays a personal collection image and waits for admin confirmation without querying a gateway', async () => {
     pollOrderStatus.mockResolvedValue(orderFactory('PENDING'))
     const image = 'data:image/png;base64,aGVsbG8='

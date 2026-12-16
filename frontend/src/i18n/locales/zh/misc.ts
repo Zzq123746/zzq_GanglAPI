@@ -617,7 +617,7 @@ export default {
       revenue: '收入',
       dailyRevenue: '每日收入',
       paymentDistribution: '支付方式分布',
-      colUser: '用户',
+      colUser: '用户名 / 邮箱',
       topUsers: '消费排行',
       noData: '暂无数据',
       days: '天',

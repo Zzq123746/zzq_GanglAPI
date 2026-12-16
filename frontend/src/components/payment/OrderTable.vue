@@ -6,11 +6,8 @@
     <template #cell-out_trade_no="{ value }">
       <span class="text-sm text-gray-900 dark:text-white">{{ value }}</span>
     </template>
-    <template v-if="showUser" #cell-user_email="{ value, row }">
-      <div class="text-sm">
-        <span class="text-gray-900 dark:text-white">{{ value || row.user_name || '#' + row.user_id }}</span>
-        <span v-if="row.user_notes" class="ml-1 text-xs text-gray-400">({{ row.user_notes }})</span>
-      </div>
+    <template v-if="showUser" #cell-user_email="{ row }">
+      <OrderBuyer :order="row" class="max-w-64" />
     </template>
     <template #cell-pay_amount="{ value, row }">
       <div class="text-sm">
@@ -47,6 +44,7 @@ import { useI18n } from 'vue-i18n'
 import type { PaymentOrder } from '@/types/payment'
 import type { Column } from '@/components/common/types'
 import DataTable from '@/components/common/DataTable.vue'
+import OrderBuyer from '@/components/payment/OrderBuyer.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import { currencySymbol } from '@/components/payment/currency'
 

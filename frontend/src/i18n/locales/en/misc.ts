@@ -593,7 +593,7 @@ export default {
       revenue: 'Revenue',
       dailyRevenue: 'Daily Revenue',
       paymentDistribution: 'Payment Distribution',
-      colUser: 'User',
+      colUser: 'Username / Email',
       topUsers: 'Top Users',
       noData: 'No data',
       days: 'days',
