@@ -9,9 +9,9 @@ permissions:
 
 jobs:
   shell:
-    # These tests use a mocked container CLI and need BSD tools, not ARM hardware.
-    # Keep macOS coverage while avoiding the capacity-constrained ARM runner pool.
-    runs-on: macos-15-intel
+    # The container CLI is mocked. Keep native BSD tools and use a different
+    # macOS runner pool on re-run if GitHub cannot assign the first job.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-latest' || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
