@@ -434,6 +434,35 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it('syncs a new weekly limit and its recovery without forcing probes on a list update', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'matchMedia').mockImplementation(() => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    }) as unknown as MediaQueryList)
+    const reset = new Date(Date.now() + 3 * 86400000).toISOString()
+    const observed = new Date().toISOString()
+    const limited = { ...listRow, rate_limit_reset_at: reset, quota_limit_window: '7d',
+      extra: { codex_7d_used_percent: 100, codex_7d_reset_at: reset, codex_usage_updated_at: observed } }
+    listAccounts.mockResolvedValue({ items: [listRow], total: 1, pages: 1 })
+    listWithEtag.mockResolvedValueOnce({ data: { items: [limited], total: 1, pages: 1 } })
+      .mockResolvedValueOnce({ data: { items: [listRow], total: 1, pages: 1 } })
+    getBatchUsage.mockResolvedValue({ usage: { 42: { source: 'active', updated_at: observed,
+      five_hour: { utilization: 0 }, seven_day: { utilization: 100, resets_at: reset } } } })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1200)
+    const cell = wrapper.findComponent({ name: 'AccountUsageCell' })
+    expect(cell.props('account').quota_limit_window).toBe('7d')
+    expect(getBatchUsage).toHaveBeenLastCalledWith([42], false, expect.any(AbortSignal))
+    const recovered = { source: 'active', seven_day: { utilization: 0, resets_at: reset } }
+    getBatchUsage.mockResolvedValue({ usage: { 42: recovered } })
+    cell.vm.$emit('usage-loaded', recovered)
+    await vi.advanceTimersByTimeAsync(1800)
+    expect(cell.props('account').quota_limit_window).toBeUndefined()
+    expect(listWithEtag).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   it('keeps lite=1 on the initial list request', async () => {
     const wrapper = mountView()
     await flushPromises()

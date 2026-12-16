@@ -243,6 +243,7 @@ type Account struct {
 
 	RateLimitedAt    *time.Time `json:"rate_limited_at"`
 	RateLimitResetAt *time.Time `json:"rate_limit_reset_at"`
+	QuotaLimitWindow string     `json:"quota_limit_window,omitempty"`
 	OverloadUntil    *time.Time `json:"overload_until"`
 
 	TempUnschedulableUntil  *time.Time `json:"temp_unschedulable_until"`
@@ -373,6 +374,7 @@ type AccountListItem struct {
 
 	RateLimitedAt    *time.Time `json:"rate_limited_at"`
 	RateLimitResetAt *time.Time `json:"rate_limit_reset_at"`
+	QuotaLimitWindow string     `json:"quota_limit_window,omitempty"`
 	OverloadUntil    *time.Time `json:"overload_until"`
 
 	TempUnschedulableUntil  *time.Time `json:"temp_unschedulable_until"`

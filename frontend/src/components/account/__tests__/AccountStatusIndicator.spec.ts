@@ -51,6 +51,18 @@ function makeAccount(overrides: Partial<Account>): Account {
 }
 
 describe('AccountStatusIndicator', () => {
+  it('distinguishes a full quota from a 429 and follows a reset on the same row', async () => {
+    const account = makeAccount({ platform: 'openai', quota_limit_window: '7d', rate_limit_reset_at: '2099-07-11T13:00:00Z' })
+    const wrapper = mount(AccountStatusIndicator, { props: { account } })
+    expect(wrapper.text()).toContain('admin.accounts.status.weekQuotaFull')
+    expect(wrapper.text()).not.toContain('429')
+    await wrapper.setProps({ account: { ...account, quota_limit_window: '5h' } })
+    expect(wrapper.text()).toContain('admin.accounts.status.fiveHourQuotaFull')
+    await wrapper.setProps({ account: { ...account, rate_limit_reset_at: null, quota_limit_window: undefined } })
+    expect(wrapper.text()).toContain('admin.accounts.status.active')
+    expect(wrapper.text()).not.toContain('admin.accounts.status.rateLimited')
+  })
+
   it('Claude 5 系列模型限流时显示 Opus 和 Sonnet 的短别名', () => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {

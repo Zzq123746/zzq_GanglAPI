@@ -181,6 +181,10 @@ const barWidth = computed(() => {
 // Display percentage (cap at 999% for readability)
 const displayPercent = computed(() => {
   if (props.utilizationUnknown) return '—'
+  // Rounding a nearly full window to 100% would contradict its availability.
+  if (!props.remainingCapacity && props.utilization >= 99.5 && props.utilization < 100) {
+    return props.utilization >= 99.995 ? '<100%' : `${Number(props.utilization.toFixed(2))}%`
+  }
   if (props.precisePercent && props.utilization > 0 && props.utilization < 100) {
     return props.utilization < 0.01 ? '<0.01%' : `${props.utilization.toFixed(2)}%`
   }

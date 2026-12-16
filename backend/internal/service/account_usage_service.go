@@ -895,7 +895,9 @@ func shouldRefreshOpenAICodexSnapshot(account *Account, usage *UsageInfo, now ti
 	if usage.FiveHour == nil || usage.SevenDay == nil {
 		return true
 	}
-	if account.IsRateLimited() {
+	// Periodic quota-only checks are handled by the background scanner.
+	// A quota observation alone should not trigger a synthetic inference request.
+	if account.RateLimitResetAt != nil && now.Before(*account.RateLimitResetAt) {
 		return true
 	}
 	return isOpenAICodexSnapshotStale(account, now)
@@ -1054,6 +1056,9 @@ func (s *AccountUsageService) persistOpenAICodexProbeSnapshotContext(ctx context
 func extractOpenAICodexProbeUpdates(resp *http.Response) (map[string]any, error) {
 	if resp == nil {
 		return nil, nil
+	}
+	if resp.StatusCode != http.StatusTooManyRequests && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
+		return nil, fmt.Errorf("openai codex probe returned status %d", resp.StatusCode)
 	}
 	if snapshot := ParseCodexRateLimitHeaders(resp.Header); snapshot != nil {
 		return buildCodexUsageExtraUpdates(snapshot, time.Now()), nil

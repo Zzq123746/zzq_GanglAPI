@@ -112,6 +112,27 @@ func TestScopedPoolMatchesDashboard(t *testing.T) {
 	require.NoError(t, err)
 	check(14)
 
+	// The monitor must see the same deadline even without accounts.usage.read.
+	var fullID int64
+	require.NoError(t, integrationDB.QueryRow(`UPDATE accounts
+		SET extra=jsonb_build_object('codex_7d_used_percent',100,'codex_7d_reset_at',now()+interval '3 days')
+		WHERE id=(SELECT min(id) FROM accounts WHERE type='oauth' AND overload_probe_state <> 'paused'
+		AND id IN (SELECT account_id FROM account_groups WHERE group_id=$1)) RETURNING id`, group).Scan(&fullID))
+	limited, total, err := repo.ScopedAdminList(ctx, pagination.PaginationParams{Page: 1, PageSize: 1}, "openai", "", "availability_rate_limited", "", 0)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, limited, 1)
+	require.Equal(t, fullID, limited[0].ID)
+	require.NotNil(t, limited[0].RateLimitResetAt)
+	require.NotContains(t, limited[0].Extra, "codex_7d_used_percent")
+	pools, err := repo.ScopedPoolMembers(ctx)
+	require.NoError(t, err)
+	require.Len(t, pools, 1)
+	require.Equal(t, 13, pools[0].Available)
+	require.Equal(t, 1, pools[0].Limited)
+	require.Equal(t, 2, pools[0].Paused503)
+	require.Contains(t, pools[0].Supply, service.PoolSupply{ID: fullID, Ready: limited[0].RateLimitResetAt.Unix()})
+
 	_, err = integrationDB.Exec(`UPDATE accounts SET extra = '{"codex_5h_used_percent":40,"codex_7d_used_percent":73,"private":"SECRET"}' WHERE type='oauth' AND id IN (SELECT account_id FROM account_groups WHERE group_id=$1)`, group)
 	require.NoError(t, err)
 	principal := adminaccess.FromContext(ctx)

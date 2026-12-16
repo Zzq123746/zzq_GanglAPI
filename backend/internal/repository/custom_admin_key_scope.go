@@ -30,14 +30,21 @@ func scopedQuotaProjection(s *entsql.Selector) string {
 	for _, key := range keys {
 		fields = append(fields, "'"+key+"', "+s.C(dbaccount.FieldExtra)+"->'"+key+"'")
 	}
-	return "CASE WHEN lower(" + s.C(dbaccount.FieldType) + ") IN ('apikey','bedrock','service_account') THEN jsonb_strip_nulls(jsonb_build_object(" + strings.Join(fields, ", ") + ")) ELSE '{}'::jsonb END AS pool_quota"
+	return "CASE WHEN lower(" + s.C(dbaccount.FieldType) + ") IN ('apikey','bedrock','service_account') THEN jsonb_strip_nulls(jsonb_build_object(" + strings.Join(fields, ", ") + "))" +
+		" WHEN " + s.C(dbaccount.FieldPlatform) + " = 'openai' AND " + s.C(dbaccount.FieldType) + " = 'oauth' THEN " + scopedCodexQuota(s) +
+		" ELSE '{}'::jsonb END AS pool_quota"
+}
+
+func scopedCodexQuota(s *entsql.Selector) string {
+	extra := s.C(dbaccount.FieldExtra)
+	return "jsonb_strip_nulls(jsonb_build_object('codex_usage_updated_at', " + extra + "->'codex_usage_updated_at'," +
+		" 'codex_5h_reset_after_seconds', " + extra + "->'codex_5h_reset_after_seconds', 'codex_7d_reset_after_seconds', " + extra + "->'codex_7d_reset_after_seconds'," +
+		" 'codex_5h_used_percent', " + extra + "->'codex_5h_used_percent', 'codex_5h_reset_at', " + extra + "->'codex_5h_reset_at'," +
+		" 'codex_7d_used_percent', " + extra + "->'codex_7d_used_percent', 'codex_7d_reset_at', " + extra + "->'codex_7d_reset_at'))"
 }
 
 func scopedUsageProjection(s *entsql.Selector) string {
-	extra := s.C(dbaccount.FieldExtra)
-	return "jsonb_strip_nulls(jsonb_build_object('codex_usage_updated_at', " + extra + "->'codex_usage_updated_at'," +
-		" 'codex_5h_used_percent', " + extra + "->'codex_5h_used_percent', 'codex_5h_reset_at', " + extra + "->'codex_5h_reset_at'," +
-		" 'codex_7d_used_percent', " + extra + "->'codex_7d_used_percent', 'codex_7d_reset_at', " + extra + "->'codex_7d_reset_at')) AS extra"
+	return scopedCodexQuota(s) + " AS extra"
 }
 
 func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.PaginationParams, platform, kind, status, search string, groupID int64) ([]service.Account, int64, error) {
@@ -136,9 +143,15 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 		a := service.Account{ID: row.ID, Name: row.Name, Notes: row.Notes, Platform: row.Platform, Type: row.Type, Status: row.Status, Schedulable: row.Schedulable, Concurrency: row.Concurrency, Priority: row.Priority, GroupIDs: groups, Credentials: credentials, ExpiresAt: row.ExpiresAt, RateLimitResetAt: row.RateLimitResetAt, OverloadUntil: row.OverloadUntil, TempUnschedulableUntil: row.TempUnschedulableUntil}
 		a.OverloadProbeState = row.OverloadProbeState
 		a.AutoPauseOnExpired = row.AutoPauseOnExpired
-		if a.SupportsAccountQuota() {
+		if a.SupportsAccountQuota() || a.IsOpenAIOAuth() {
 			if err := json.Unmarshal(row.PoolQuota, &a.Extra); err != nil {
 				return nil, 0, err
+			}
+			if a.IsOpenAIOAuth() {
+				// Carry only the effective deadline into the scoped list. Individual
+				// window values below are loaded only with accounts.usage.read.
+				a.RateLimitResetAt, _ = a.EffectiveRateLimit(time.Now())
+				a.Extra = nil
 			}
 		}
 		if row.ErrorMessage != nil {

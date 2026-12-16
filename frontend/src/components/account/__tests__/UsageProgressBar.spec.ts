@@ -35,6 +35,19 @@ describe('UsageProgressBar', () => {
     wrapper.unmount()
   })
 
+  it('distinguishes near-full usage from an exhausted window', async () => {
+    const wrapper = mount(UsageProgressBar, {
+      props: { label: '7d', utilization: 99.9, color: 'emerald' }
+    })
+    expect(wrapper.text()).toContain('99.9%')
+    await wrapper.setProps({ utilization: 99.999 })
+    expect(wrapper.text()).toContain('<100%')
+    await wrapper.setProps({ utilization: 100 })
+    expect(wrapper.text()).toContain('100%')
+    expect(wrapper.text()).not.toContain('<100%')
+    wrapper.unmount()
+  })
+
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-03-17T00:00:00Z'))

@@ -52,7 +52,7 @@ func (r *accountRepository) ScopedPoolMembers(ctx context.Context) ([]service.Po
 			&a.ExpiresAt, &a.RateLimitResetAt, &a.OverloadUntil, &a.TempUnschedulableUntil, &quota); err != nil {
 			return nil, err
 		}
-		if a.SupportsAccountQuota() {
+		if a.SupportsAccountQuota() || a.IsOpenAIOAuth() {
 			if err := json.Unmarshal(quota, &a.Extra); err != nil {
 				return nil, err
 			}
@@ -73,7 +73,8 @@ func (r *accountRepository) ScopedPoolMembers(ctx context.Context) ([]service.Po
 			(a.IsRateLimited() || a.IsOverloaded() || (a.TempUnschedulableUntil != nil && a.TempUnschedulableUntil.After(time.Now()))) &&
 			(!a.SupportsAccountQuota() || !a.IsQuotaExceeded())) {
 			entry := service.PoolSupply{ID: a.ID}
-			for _, until := range []*time.Time{a.RateLimitResetAt, a.OverloadUntil, a.TempUnschedulableUntil} {
+			limit, _ := a.EffectiveRateLimit(time.Now())
+			for _, until := range []*time.Time{limit, a.OverloadUntil, a.TempUnschedulableUntil} {
 				if until != nil && until.After(time.Now()) {
 					entry.Ready = max(entry.Ready, until.Unix())
 				}

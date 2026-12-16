@@ -199,6 +199,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'account-updated': [account: Account]
+  'quota-refreshed': []
 }>()
 
 const { t } = useI18n()
@@ -446,6 +447,7 @@ const handleQuery = async () => {
     if (props.account.id !== accountID) return
     updateCredits(result)
     creditsCacheWarning.value = result.credits_cache_persisted === false
+    if (result.credits_cache_persisted && result.rate_limit) emit('quota-refreshed')
     // The upstream read succeeded even when the snapshot write was rejected, so
     // the live count is always adopted. Only the persisted view is left alone,
     // which keeps the displayed expirations consistent with what is stored.

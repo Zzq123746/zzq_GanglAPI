@@ -97,14 +97,16 @@ type OpenAIQuotaAutoResetService struct {
 	settings    *SettingService
 	leaderLock  LeaderLockCache
 
-	ctx     context.Context
-	cancel  context.CancelFunc
-	queue   chan int64
-	pending sync.Map
-	owner   string
-	start   sync.Once
-	stop    sync.Once
-	wg      sync.WaitGroup
+	ctx                context.Context
+	cancel             context.CancelFunc
+	queue              chan int64
+	pending            sync.Map
+	quotaChecks        chan int64
+	quotaCheckThrottle *accountWriteThrottle
+	owner              string
+	start              sync.Once
+	stop               sync.Once
+	wg                 sync.WaitGroup
 }
 
 func NewOpenAIQuotaAutoResetService(
@@ -118,17 +120,19 @@ func NewOpenAIQuotaAutoResetService(
 ) *OpenAIQuotaAutoResetService {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &OpenAIQuotaAutoResetService{
-		accountRepo: accountRepo,
-		quota:       quota,
-		recoverer:   recoverer,
-		idempotency: idempotency,
-		audit:       audit,
-		settings:    settings,
-		leaderLock:  leaderLock,
-		ctx:         ctx,
-		cancel:      cancel,
-		queue:       make(chan int64, openAIAutoResetQueueCapacity),
-		owner:       uuid.NewString(),
+		accountRepo:        accountRepo,
+		quota:              quota,
+		recoverer:          recoverer,
+		idempotency:        idempotency,
+		audit:              audit,
+		settings:           settings,
+		leaderLock:         leaderLock,
+		ctx:                ctx,
+		cancel:             cancel,
+		queue:              make(chan int64, openAIAutoResetQueueCapacity),
+		quotaChecks:        make(chan int64, openAIAutoResetQueueCapacity),
+		quotaCheckThrottle: newAccountWriteThrottle(openAIProbeCacheTTL),
+		owner:              uuid.NewString(),
 	}
 }
 
@@ -142,7 +146,8 @@ func (s *OpenAIQuotaAutoResetService) Start() {
 			s.wg.Add(1)
 			go s.runWorker()
 		}
-		s.wg.Add(1)
+		s.wg.Add(2)
+		go s.runQuotaChecks()
 		go s.runScanner()
 	})
 }
@@ -226,16 +231,30 @@ func (s *OpenAIQuotaAutoResetService) scanEnabledAccounts(ctx context.Context) {
 	}
 	for page := 1; ; page++ {
 		accounts, pageInfo, err := s.accountRepo.ListWithFilters(ctx, pagination.PaginationParams{
-			Page: page, PageSize: openAIAutoResetBatchSize,
-		}, PlatformOpenAI, AccountTypeOAuth, StatusActive, "", 0, "")
+			Page: page, PageSize: openAIAutoResetBatchSize, SortBy: "id", SortOrder: "asc",
+		}, PlatformOpenAI, AccountTypeOAuth, "", "", 0, "")
 		if err != nil {
 			slog.Warn("openai_auto_reset_scan_failed", "page", page, "error", err)
 			return
 		}
 		for i := range accounts {
 			account := &accounts[i]
-			if account.Schedulable && ResolveOpenAIAutoResetCreditConfig(account).Enabled {
+			now := time.Now()
+			if !account.IsActive() || !account.Schedulable ||
+				(account.TempUnschedulableUntil != nil && now.Before(*account.TempUnschedulableUntil)) {
+				continue
+			}
+			// Keep the previous auto-credit eligibility independent of the new
+			// quota-only classification. A recheck must never consume a credit.
+			if (account.RateLimitResetAt == nil || !now.Before(*account.RateLimitResetAt)) &&
+				ResolveOpenAIAutoResetCreditConfig(account).Enabled {
 				s.Notify(account.ID)
+			} else if needsQuotaCheck(account, now) && s.quotaCheckThrottle.Allow(account.ID, now) {
+				select {
+				case s.quotaChecks <- account.ID:
+				default:
+					slog.Warn("openai_quota_check_queue_full")
+				}
 			}
 		}
 		if len(accounts) < openAIAutoResetBatchSize || pageInfo == nil || page >= pageInfo.Pages {
@@ -594,13 +613,19 @@ func buildOpenAIAutoResetUsageUpdates(usage *OpenAIQuotaUsage, now time.Time) ma
 		return nil
 	}
 	rateLimit := usage.RateLimit
-	snapshot := &OpenAICodexUsageSnapshot{UpdatedAt: now.UTC().Format(time.RFC3339)}
+	snapshot := &OpenAICodexUsageSnapshot{UpdatedAt: now.UTC().Format(time.RFC3339Nano)}
 	applyWindow := func(window *OpenAIRateLimitWindow, primary bool) {
-		if window == nil {
+		if window == nil || window.missingUsage || window.UsedPercent < 0 || window.LimitWindowSeconds <= 0 {
 			return
 		}
 		used := window.UsedPercent
 		resetAfter := int(window.ResetAfterSeconds)
+		if window.ResetAt > 0 {
+			resetAfter = int(window.ResetAt - now.Unix())
+		}
+		if resetAfter <= 0 {
+			return
+		}
 		windowMinutes := int(window.LimitWindowSeconds / 60)
 		if primary {
 			snapshot.PrimaryUsedPercent = &used
@@ -614,6 +639,9 @@ func buildOpenAIAutoResetUsageUpdates(usage *OpenAIQuotaUsage, now time.Time) ma
 	}
 	applyWindow(rateLimit.PrimaryWindow, true)
 	applyWindow(rateLimit.SecondaryWindow, false)
+	if snapshot.PrimaryUsedPercent == nil && snapshot.SecondaryUsedPercent == nil {
+		return nil
+	}
 	return buildCodexUsageExtraUpdates(snapshot, now)
 }
 

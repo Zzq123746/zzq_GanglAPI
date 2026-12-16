@@ -173,7 +173,7 @@
           refresh button is rendered via the pre-actions slot so the user sees a
           single row of related buttons instead of two stacked rows.
         -->
-        <OpenAIQuotaResetCell :account="account" @account-updated="handleQuotaResetAccountUpdated">
+        <OpenAIQuotaResetCell :account="account" @account-updated="handleQuotaResetAccountUpdated" @quota-refreshed="emit('quota-refreshed')">
           <template #pre-actions>
             <button
               type="button"
@@ -836,6 +836,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'account-updated': [account: Account]
+  'quota-refreshed': []
   'usage-loaded': [usage: AccountUsageInfo]
 }>()
 
@@ -1873,7 +1874,9 @@ watch(usageRefreshKey, (nextKey, prevKey) => {
   if (!shouldFetchUsage.value) return
 
   if (isBatchManaged.value) {
-    requestParentBatchUsage(props.account.platform === 'openai' ? { force: true } : undefined)
+    // A newer server snapshot invalidates the batch cache through its key.
+    // Forcing an upstream probe here would change that key on every refresh.
+    requestParentBatchUsage()
     return
   }
 

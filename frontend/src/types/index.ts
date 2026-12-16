@@ -1358,6 +1358,7 @@ export interface Account {
   schedulable: boolean
   rate_limited_at: string | null
   rate_limit_reset_at: string | null
+  quota_limit_window?: '5h' | '7d'
   overload_until: string | null
   temp_unschedulable_until: string | null
   temp_unschedulable_reason: string | null

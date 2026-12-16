@@ -1045,7 +1045,7 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 		case "paused_503":
 			q = q.Where(dbaccount.SchedulableEQ(true), dbaccount.OverloadProbeStateEQ("paused"))
 		case "availability_rate_limited":
-			q = q.Where(dbaccount.OverloadProbeStateNEQ("paused"), dbaccount.RateLimitResetAtGT(time.Now()))
+			q = q.Where(dbaccount.OverloadProbeStateNEQ("paused"), rateLimitCandidates())
 		case service.StatusActive:
 			q = q.Where(
 				dbaccount.StatusEQ(status),
@@ -1065,7 +1065,7 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 		case "rate_limited":
 			q = q.Where(
 				dbaccount.StatusEQ(service.StatusActive),
-				dbaccount.RateLimitResetAtGT(time.Now()),
+				rateLimitCandidates(),
 				dbpredicate.Account(func(s *entsql.Selector) {
 					col := s.C("temp_unschedulable_until")
 					s.Where(entsql.Or(
@@ -1166,28 +1166,53 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 	return outAccounts, paginationResultFromTotal(int64(total), params), nil
 }
 
+// Include OpenAI accounts with window observations even before the first 429.
+// The shared Go classifier checks percent, time and precedence before paging.
+func rateLimitCandidates() dbpredicate.Account {
+	return dbaccount.Or(dbaccount.RateLimitResetAtGT(time.Now()), dbaccount.And(
+		dbaccount.PlatformEQ(service.PlatformOpenAI), dbaccount.TypeEQ(service.AccountTypeOAuth),
+		dbaccount.StatusEQ(service.StatusActive), dbaccount.SchedulableEQ(true),
+	))
+}
+
 // Only read the scheduling fields when classifying accounts across pages.
 func accountAvailabilityRows(ctx context.Context, q *dbent.AccountQuery) ([]*dbent.Account, error) {
 	return q.Select(
-		dbaccount.FieldID, dbaccount.FieldType, dbaccount.FieldExtra, dbaccount.FieldStatus, dbaccount.FieldSchedulable,
+		dbaccount.FieldID, dbaccount.FieldPlatform, dbaccount.FieldType, dbaccount.FieldExtra, dbaccount.FieldStatus, dbaccount.FieldSchedulable,
 		dbaccount.FieldOverloadProbeState, dbaccount.FieldAutoPauseOnExpired, dbaccount.FieldExpiresAt,
 		dbaccount.FieldOverloadUntil, dbaccount.FieldRateLimitResetAt, dbaccount.FieldTempUnschedulableUntil,
 	).All(ctx)
 }
 
-// IsSchedulable also evaluates account quotas and their time windows. Apply it
-// before sorting and pagination so the available list matches its counter.
+func matchesAvailabilityFilter(a *service.Account, status string) bool {
+	switch status {
+	case "available":
+		return a.IsSchedulable()
+	case "availability_rate_limited", "rate_limited":
+		return a.IsRateLimited()
+	case service.StatusActive:
+		return !a.IsRateLimited()
+	}
+	return true
+}
+
 func filterAvailableAccounts(ctx context.Context, q *dbent.AccountQuery, status string) error {
-	if status != "available" {
+	switch status {
+	case "available", "availability_rate_limited", "rate_limited", service.StatusActive:
+	default:
 		return nil
 	}
-	rows, err := accountAvailabilityRows(ctx, q.Clone())
+	candidates := q.Clone()
+	if status == service.StatusActive {
+		candidates.Where(dbaccount.PlatformEQ(service.PlatformOpenAI), dbaccount.TypeEQ(service.AccountTypeOAuth))
+	}
+	rows, err := accountAvailabilityRows(ctx, candidates)
 	if err != nil {
 		return err
 	}
 	var excluded []int64
 	for _, row := range rows {
-		if !accountEntityToService(row).IsSchedulable() {
+		if !matchesAvailabilityFilter(accountEntityToService(row), status) {
 			excluded = append(excluded, row.ID)
 		}
 	}
@@ -1210,7 +1235,7 @@ func (r *accountRepository) CountAvailability(ctx context.Context, platform, acc
 	}
 	for _, account := range accounts {
 		candidate := accountEntityToService(account)
-		if status != "available" || candidate.IsSchedulable() {
+		if matchesAvailabilityFilter(candidate, status) {
 			summary.Count(candidate)
 		}
 	}
@@ -2963,11 +2988,12 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 
 	clearProbeSnapshot := upstreamBillingProbeExplicitlyDisabled(updates) || upstreamBillingProbeSnapshotClearRequested(updates)
 	durableSchedulerChange := shouldEnqueueSchedulerOutboxForExtraUpdates(updates) || clearProbeSnapshot
+	observed, hasObservation := codexObservationTime(updates)
 	baseCtx := ctx
 	contextTx := dbent.TxFromContext(ctx)
 	client := clientFromContext(ctx, r.client)
 	var tx *dbent.Tx
-	if durableSchedulerChange && contextTx == nil {
+	if (durableSchedulerChange || hasObservation) && contextTx == nil {
 		var txErr error
 		tx, txErr = r.client.Tx(ctx)
 		if txErr != nil && !errors.Is(txErr, dbent.ErrTxStarted) {
@@ -2980,6 +3006,42 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 		}
 	}
 	extraExpression := "COALESCE(extra, '{}'::jsonb) || $1::jsonb"
+	clearLimit := ""
+	if hasObservation {
+		// The worker, desktop refresh and response headers can finish in any
+		// order. Lock only during the merge, never during the upstream call.
+		row, readErr := client.Account.Query().Where(dbaccount.IDEQ(id)).
+			Select(dbaccount.FieldPlatform, dbaccount.FieldType, dbaccount.FieldExtra,
+				dbaccount.FieldRateLimitedAt, dbaccount.FieldRateLimitResetAt).
+			ForUpdate().Only(ctx)
+		if readErr != nil {
+			return translatePersistenceError(readErr, service.ErrAccountNotFound, nil)
+		}
+		previous := accountEntityToService(row)
+		if last, ok := codexObservationTime(previous.Extra); ok && last.After(observed) {
+			// A credit query may also carry independent data. Discard only
+			// the obsolete windows, without mutating the caller's map.
+			remaining := make(map[string]any)
+			for key, value := range updates {
+				if key == "codex_usage_updated_at" || strings.HasPrefix(key, "codex_5h_") || strings.HasPrefix(key, "codex_7d_") ||
+					strings.HasPrefix(key, "codex_primary_") || strings.HasPrefix(key, "codex_secondary_") {
+					continue
+				}
+				remaining[key] = value
+			}
+			if len(remaining) == 0 {
+				return nil
+			}
+			updates = remaining
+			payload, err = json.Marshal(updates)
+			if err != nil {
+				return err
+			}
+		} else if adminaccess.RestrictedFromContext(ctx) == nil && previous.QuotaCooldownRecovered(updates, observed) {
+			clearLimit = ", rate_limited_at = NULL, rate_limit_reset_at = NULL"
+			durableSchedulerChange = true
+		}
+	}
 	if clearProbeSnapshot {
 		extraExpression = "(" + extraExpression + ") - 'upstream_billing_probe'"
 	}
@@ -2988,7 +3050,7 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 	}
 	result, err := client.ExecContext(
 		ctx,
-		"UPDATE accounts SET extra = "+extraExpression+", updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
+		"UPDATE accounts SET extra = "+extraExpression+clearLimit+", updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
 		string(payload), id,
 	)
 
@@ -3007,23 +3069,25 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 		if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
 			return err
 		}
-		if tx != nil {
-			if err := tx.Commit(); err != nil {
-				return err
-			}
-		}
-		if contextTx == nil {
-			r.syncSchedulerAccountSnapshot(baseCtx, id)
-		}
-	} else {
-		// 观测型 extra 字段不需要触发 bucket 重建，但仍同步单账号快照，
-		// 让 sticky session / GetAccount 命中缓存时也能读到最新数据，
-		// 同时避免缓存局部 patch 覆盖掉并发写入的其它账号字段。
-		if dbent.TxFromContext(ctx) == nil {
-			r.syncSchedulerAccountSnapshot(ctx, id)
+	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 	}
+	if contextTx == nil {
+		r.syncSchedulerAccountSnapshot(baseCtx, id)
+	}
 	return nil
+}
+
+func codexObservationTime(extra map[string]any) (time.Time, bool) {
+	raw, ok := extra["codex_usage_updated_at"].(string)
+	if !ok || (extra["codex_5h_used_percent"] == nil && extra["codex_7d_used_percent"] == nil) {
+		return time.Time{}, false
+	}
+	when, err := time.Parse(time.RFC3339, raw)
+	return when, err == nil
 }
 
 // UpdateUpstreamBillingProbeSnapshot stores a probe result only while the

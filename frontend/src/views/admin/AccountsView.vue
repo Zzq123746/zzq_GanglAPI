@@ -350,6 +350,7 @@
               :request-batched-usage="isDesktopViewport ? queueBatchedUsage : null"
               @account-updated="handleAccountUpdated"
               @usage-loaded="handleAccountUsageLoaded(row.id, $event)"
+              @quota-refreshed="scheduleQuotaListSync"
             />
           </template>
           <template #cell-proxy="{ row }">
@@ -872,7 +873,33 @@ const setUsageBatchState = (accountID: number, usage: AccountUsageInfo | null, e
   }
 }
 
+let quotaSyncTimer: ReturnType<typeof setTimeout> | null = null
+const scheduleQuotaListSync = () => {
+  if (usageDisposed || quotaSyncTimer !== null) return
+  quotaSyncTimer = setTimeout(() => {
+    quotaSyncTimer = null
+    if (usageDisposed || listError.value) return
+    if (loading.value || autoRefreshFetching.value) {
+      scheduleQuotaListSync()
+      return
+    }
+    void refreshAccountsIncrementally()
+  }, 600)
+}
+
 const handleAccountUsageLoaded = (accountID: number, usage: AccountUsageInfo) => {
+  const row = accounts.value.find(item => item.id === accountID)
+  if (row?.platform === 'openai' && row.type === 'oauth' && row.status === 'active' &&
+      row.schedulable && row.overload_probe_state !== 'paused' &&
+      usage.source === 'active' && !usage.error && !usage.error_code) {
+    const exhausted = [usage.five_hour, usage.seven_day].some(window =>
+      window && !window.utilization_unknown && window.utilization >= 100 &&
+      window.resets_at && Date.parse(window.resets_at) > Date.now())
+    const quotaLimited = !!row.quota_limit_window
+    if (exhausted !== quotaLimited || (exhausted && usage.updated_at !== row.extra?.codex_usage_updated_at)) {
+      scheduleQuotaListSync()
+    }
+  }
   if (usageBatchByAccountId.value[String(accountID)] === usage) return
   setUsageBatchState(accountID, usage, null)
 }
@@ -1535,6 +1562,7 @@ const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
     current.schedulable !== next.schedulable ||
     current.status !== next.status ||
     current.rate_limit_reset_at !== next.rate_limit_reset_at ||
+    current.quota_limit_window !== next.quota_limit_window ||
     current.overload_until !== next.overload_until ||
     current.temp_unschedulable_until !== next.temp_unschedulable_until ||
     buildAccountUsageRefreshKey(current) !== buildAccountUsageRefreshKey(next) ||
@@ -1613,6 +1641,11 @@ const refreshAccountsIncrementally = async () => {
       availability.value = result.data.availability ?? null
       pagination.total = result.data.total || 0
       pagination.pages = result.data.pages || 0
+      if (pagination.page > Math.max(1, pagination.pages)) {
+        pagination.page = Math.max(1, pagination.pages)
+        await load()
+        return
+      }
       mergeAccountsIncrementally(result.data.items || [])
       hasPendingListSync.value = false
     }
@@ -2753,6 +2786,7 @@ onUnmounted(() => {
     usageBatchFlushTimer = null
   }
   usageDisposed = true
+  if (quotaSyncTimer !== null) clearTimeout(quotaSyncTimer)
   pendingUsage.clear()
   for (const controller of usageControllers) controller.abort()
   window.removeEventListener('scroll', handleScroll, true)

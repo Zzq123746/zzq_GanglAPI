@@ -252,6 +252,7 @@ func AccountFromServiceShallow(a *service.Account) *Account {
 	if state := service.OpenCodeGoUsageStateFromAccount(a); state.Eligible {
 		openCodeGoUsage = state
 	}
+	resetAt, limitWindow := a.EffectiveRateLimit(time.Now())
 	out := &Account{
 		ID:                      a.ID,
 		Name:                    a.Name,
@@ -280,7 +281,8 @@ func AccountFromServiceShallow(a *service.Account) *Account {
 		Schedulable:             a.Schedulable,
 		OverloadProbeState:      a.OverloadProbeState,
 		RateLimitedAt:           a.RateLimitedAt,
-		RateLimitResetAt:        a.RateLimitResetAt,
+		RateLimitResetAt:        resetAt,
+		QuotaLimitWindow:        limitWindow,
 		OverloadUntil:           a.OverloadUntil,
 		TempUnschedulableUntil:  a.TempUnschedulableUntil,
 		TempUnschedulableReason: a.TempUnschedulableReason,
@@ -479,7 +481,8 @@ func AccountListItemFromAccount(a *Account) *AccountListItem {
 		Status: a.Status, ErrorMessage: a.ErrorMessage, LastUsedAt: a.LastUsedAt, ExpiresAt: a.ExpiresAt,
 		AutoPauseOnExpired: a.AutoPauseOnExpired, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 		Schedulable: a.Schedulable, OverloadProbeState: a.OverloadProbeState, RateLimitedAt: a.RateLimitedAt, RateLimitResetAt: a.RateLimitResetAt,
-		OverloadUntil: a.OverloadUntil, TempUnschedulableUntil: a.TempUnschedulableUntil,
+		QuotaLimitWindow: a.QuotaLimitWindow,
+		OverloadUntil:    a.OverloadUntil, TempUnschedulableUntil: a.TempUnschedulableUntil,
 		TempUnschedulableReason: a.TempUnschedulableReason, SessionWindowStart: a.SessionWindowStart,
 		SessionWindowEnd: a.SessionWindowEnd, SessionWindowStatus: a.SessionWindowStatus,
 		WindowCostLimit: a.WindowCostLimit, WindowCostStickyReserve: a.WindowCostStickyReserve,
