@@ -3,11 +3,16 @@ import type { UserSubscription } from '@/types'
 
 export function firstUsablePack(sub: UserSubscription): number {
   const now = Date.now()
-  return sub.pack_summary?.packs.findIndex(pack =>
-    pack.used_usd < pack.amount_usd &&
-    Date.parse(pack.starts_at) <= now &&
-    Date.parse(pack.expires_at) > now
-  ) ?? -1
+  // The server lists packs in expiry order. Match gangl_charge_quota_packs
+  // without reordering the pages when a pack starts or runs out.
+  let firstUnused = -1
+  for (const [index, pack] of (sub.pack_summary?.packs ?? []).entries()) {
+    const active = Date.parse(pack.starts_at) <= now && Date.parse(pack.expires_at) > now
+    if (!active || pack.used_usd >= pack.amount_usd) continue
+    if (pack.used_usd > 0) return index
+    if (firstUnused < 0) firstUnused = index
+  }
+  return firstUnused
 }
 
 export function packStatusKey(sub: UserSubscription) {

@@ -64,7 +64,7 @@ const state = computed(() => {
 const switchMessage = computed(() => {
   const active = currentPage.value
   if (active < 0 || props.subscription.status !== 'active') return ''
-  if (state.value === 'packSpent' && props.page < active) {
+  if (state.value === 'packSpent' && props.page !== active) {
     return t('payment.packs.switched', { page: active + 1 })
   }
   const previous = summary.value?.packs[active - 1]

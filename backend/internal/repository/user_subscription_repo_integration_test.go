@@ -1031,17 +1031,47 @@ func (s *UserSubscriptionRepoSuite) TestQuotaPacksLegacyRollover() {
 	s.Require().Zero(got.QuotaPacks[1].UsedUSD)
 }
 
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksFinishInUseBeforeEarlierUnusedPack() {
+	user := s.mustCreateUser("mixed-packs@example.com", service.RoleUser)
+	group := s.mustCreateGroup("mixed-packs")
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	firstExpiry, secondExpiry := now.Add(26*24*time.Hour), now.Add(29*24*time.Hour)
+	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
+		b.SetQuotaPacks([]service.SubscriptionQuotaPack{
+			{OrderID: 1, StartsAt: now.Add(-96 * time.Hour), ExpiresAt: firstExpiry, AmountUSD: 110},
+			{OrderID: 2, StartsAt: now.Add(-24 * time.Hour), ExpiresAt: secondExpiry, AmountUSD: 50, UsedUSD: 33.81},
+			{OrderID: 3, StartsAt: now.Add(-48 * time.Hour), ExpiresAt: now.Add(time.Hour), AmountUSD: 50, UsedUSD: 1, Refunded: true},
+			{OrderID: 4, StartsAt: now.Add(-48 * time.Hour), ExpiresAt: now.Add(-time.Hour), AmountUSD: 50, UsedUSD: 1},
+		}).SetExpiresAt(secondExpiry).SetMonthlyUsageUsd(33.81)
+	})
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 10))
+	got, err := s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(43.81, got.QuotaPacks[1].UsedUSD)
+	s.Require().Zero(got.QuotaPacks[0].UsedUSD)
+
+	// One request consumes the last $6.19 and continues on the $110 pack.
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 7))
+	got, err = s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(50.0, got.QuotaPacks[1].UsedUSD)
+	s.Require().Equal(0.81, got.QuotaPacks[0].UsedUSD)
+	s.Require().Equal(109.19, got.PackTotalsAt(now).RemainingUSD)
+	s.Require().Equal(1.0, got.QuotaPacks[2].UsedUSD)
+	s.Require().Equal(1.0, got.QuotaPacks[3].UsedUSD)
+}
+
 func (s *UserSubscriptionRepoSuite) TestQuotaPacksReconcileOnlyPaidRenewals() {
 	user := s.mustCreateUser("old-orders@example.com", service.RoleUser)
 	group := s.mustCreateGroup("old-packs")
 	_, err := s.client.Group.UpdateOneID(group.ID).SetMonthlyLimitUsd(110).Save(s.ctx)
 	s.Require().NoError(err)
-	start := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	start := time.Now().UTC().Add(-4 * 24 * time.Hour).Truncate(time.Second)
 	end := start.Add(60 * 24 * time.Hour)
 	var notes string
 	for i := 0; i < 2; i++ {
 		ref := fmt.Sprintf("old-sub-%d-%d", user.ID, i)
-		paid := start.Add(time.Duration(i) * time.Minute)
+		paid := start.Add(time.Duration(i) * 3 * 24 * time.Hour)
 		order, err := s.client.PaymentOrder.Create().SetUserID(user.ID).SetUserEmail(user.Email).SetUserName("test").
 			SetAmount(100).SetPayAmount(100).SetRechargeCode(ref).SetOutTradeNo(ref).SetPaymentType("alipay").
 			SetPaymentTradeNo(ref).SetOrderType("subscription").SetPlanID(42).SetSubscriptionGroupID(group.ID).
@@ -1068,7 +1098,24 @@ func (s *UserSubscriptionRepoSuite) TestQuotaPacksReconcileOnlyPaidRenewals() {
 	s.Require().Len(got.QuotaPacks, 2)
 	s.Require().Equal(110.30, got.PackTotalsAt(time.Now()).RemainingUSD)
 	s.Require().True(got.QuotaPacks[1].ExpiresAt.Equal(end))
+
+	// Correct a previously migrated 57-day renewal, including on retry.
+	fix, err := migrations.FS.ReadFile("263_gangl_independent_pack_expiry.sql")
+	s.Require().NoError(err)
+	for range 2 {
+		_, err = s.client.ExecContext(s.ctx, string(fix))
+		s.Require().NoError(err)
+	}
+	got, err = s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(got.QuotaPacks, 2)
 	s.Require().True(got.QuotaPacks[0].ExpiresAt.Equal(start.Add(30 * 24 * time.Hour)))
+	s.Require().True(got.QuotaPacks[1].ExpiresAt.Equal(start.Add(33 * 24 * time.Hour)))
+	s.Require().True(got.ExpiresAt.Equal(got.QuotaPacks[1].ExpiresAt))
+	s.Require().Equal(109.70, got.QuotaPacks[0].UsedUSD)
+	s.Require().Equal(110.30, got.PackTotalsAt(time.Now()).RemainingUSD)
+	s.Require().Equal(110.0, got.PackTotalsAt(start.Add(30*24*time.Hour)).RemainingUSD)
+	s.Require().Zero(got.PackTotalsAt(start.Add(33 * 24 * time.Hour)).RemainingUSD)
 	otherSub, err := s.repo.GetByID(s.ctx, unverified.ID)
 	s.Require().NoError(err)
 	s.Require().Empty(otherSub.QuotaPacks)
