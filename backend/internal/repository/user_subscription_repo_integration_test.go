@@ -1061,6 +1061,31 @@ func (s *UserSubscriptionRepoSuite) TestQuotaPacksFinishInUseBeforeEarlierUnused
 	s.Require().Equal(1.0, got.QuotaPacks[3].UsedUSD)
 }
 
+func (s *UserSubscriptionRepoSuite) legacyPackOrder(user *service.User, group *service.Group, paid time.Time) *dbent.PaymentOrder {
+	s.T().Helper()
+	ref := fmt.Sprintf("old-sub-%d-%d", user.ID, paid.Unix())
+	order, err := s.client.PaymentOrder.Create().SetUserID(user.ID).SetUserEmail(user.Email).SetUserName("test").
+		SetAmount(100).SetPayAmount(100).SetRechargeCode(ref).SetOutTradeNo(ref).SetPaymentType("alipay").
+		SetPaymentTradeNo(ref).SetOrderType("subscription").SetPlanID(42).SetSubscriptionGroupID(group.ID).
+		SetSubscriptionDays(30).SetStatus("COMPLETED").SetPaidAt(paid).SetCompletedAt(paid.Add(time.Second)).
+		SetExpiresAt(paid.Add(time.Hour)).SetClientIP("127.0.0.1").SetSrcHost("test.example.com").Save(s.ctx)
+	s.Require().NoError(err)
+	return order
+}
+
+func (s *UserSubscriptionRepoSuite) applyPackExpiryFix() {
+	s.T().Helper()
+	fix, err := migrations.FS.ReadFile("264_gangl_complete_short_paid_packs.sql")
+	s.Require().NoError(err)
+	for _, want := range []int64{1, 0} {
+		result, err := s.client.ExecContext(s.ctx, string(fix))
+		s.Require().NoError(err)
+		changed, err := result.RowsAffected()
+		s.Require().NoError(err)
+		s.Require().Equal(want, changed)
+	}
+}
+
 func (s *UserSubscriptionRepoSuite) TestQuotaPacksReconcileOnlyPaidRenewals() {
 	user := s.mustCreateUser("old-orders@example.com", service.RoleUser)
 	group := s.mustCreateGroup("old-packs")
@@ -1069,15 +1094,8 @@ func (s *UserSubscriptionRepoSuite) TestQuotaPacksReconcileOnlyPaidRenewals() {
 	start := time.Now().UTC().Add(-4 * 24 * time.Hour).Truncate(time.Second)
 	end := start.Add(60 * 24 * time.Hour)
 	var notes string
-	for i := 0; i < 2; i++ {
-		ref := fmt.Sprintf("old-sub-%d-%d", user.ID, i)
-		paid := start.Add(time.Duration(i) * 3 * 24 * time.Hour)
-		order, err := s.client.PaymentOrder.Create().SetUserID(user.ID).SetUserEmail(user.Email).SetUserName("test").
-			SetAmount(100).SetPayAmount(100).SetRechargeCode(ref).SetOutTradeNo(ref).SetPaymentType("alipay").
-			SetPaymentTradeNo(ref).SetOrderType("subscription").SetPlanID(42).SetSubscriptionGroupID(group.ID).
-			SetSubscriptionDays(30).SetStatus("COMPLETED").SetPaidAt(paid).SetCompletedAt(paid.Add(time.Second)).
-			SetExpiresAt(paid.Add(time.Hour)).SetClientIP("127.0.0.1").SetSrcHost("test.example.com").Save(s.ctx)
-		s.Require().NoError(err)
+	for _, paid := range []time.Time{start.Add(35*time.Hour + 53*time.Minute), start.Add(72 * time.Hour)} {
+		order := s.legacyPackOrder(user, group, paid)
 		notes += fmt.Sprintf("payment order %d\n", order.ID)
 	}
 	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
@@ -1115,8 +1133,95 @@ func (s *UserSubscriptionRepoSuite) TestQuotaPacksReconcileOnlyPaidRenewals() {
 	s.Require().Equal(109.70, got.QuotaPacks[0].UsedUSD)
 	s.Require().Equal(110.30, got.PackTotalsAt(time.Now()).RemainingUSD)
 	s.Require().Equal(110.0, got.PackTotalsAt(start.Add(30*24*time.Hour)).RemainingUSD)
-	s.Require().Zero(got.PackTotalsAt(start.Add(33 * 24 * time.Hour)).RemainingUSD)
+
+	s.applyPackExpiryFix()
+	corrected, err := s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(corrected.QuotaPacks, 2)
+	first := corrected.QuotaPacks[0]
+	s.Require().Equal(720*time.Hour, first.ExpiresAt.Sub(first.StartsAt))
+	s.Require().Equal(109.70, first.UsedUSD)
+	s.Require().Equal(got.QuotaPacks[1], corrected.QuotaPacks[1])
+	s.Require().True(corrected.ExpiresAt.Equal(got.ExpiresAt))
+	s.Require().Equal(110.30, corrected.PackTotalsAt(start.Add(30*24*time.Hour)).RemainingUSD)
+	s.Require().Equal(110.0, corrected.PackTotalsAt(first.ExpiresAt).RemainingUSD)
+	s.Require().Zero(corrected.PackTotalsAt(corrected.ExpiresAt).RemainingUSD)
 	otherSub, err := s.repo.GetByID(s.ctx, unverified.ID)
 	s.Require().NoError(err)
 	s.Require().Empty(otherSub.QuotaPacks)
+}
+
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksShortLegacySingleOrder() {
+	user := s.mustCreateUser("short-term@example.com", service.RoleUser)
+	group := s.mustCreateGroup("short-term")
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	start := time.Date(2026, 12, 15, 10, 55, 0, 0, zone)
+	paid := time.Date(2026, 12, 16, 22, 48, 0, 0, zone)
+	oldEnd := time.Date(2027, 1, 14, 10, 55, 0, 0, zone)
+	wantEnd := time.Date(2027, 1, 15, 22, 48, 0, 0, zone)
+	order := s.legacyPackOrder(user, group, paid)
+	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
+		b.SetStartsAt(start).SetExpiresAt(oldEnd).SetNotes(fmt.Sprintf("payment order %d", order.ID)).
+			SetQuotaPacks([]service.SubscriptionQuotaPack{
+				{OrderID: order.ID, StartsAt: paid, ExpiresAt: oldEnd, AmountUSD: 110},
+			})
+	})
+	s.applyPackExpiryFix()
+	got, err := s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(got.QuotaPacks, 1)
+	s.Require().True(got.ExpiresAt.Equal(wantEnd))
+	s.Require().True(got.QuotaPacks[0].ExpiresAt.Equal(wantEnd))
+	s.Require().True(got.QuotaPacks[0].StartsAt.Equal(paid))
+	s.Require().Equal(110.0, got.PackTotalsAt(wantEnd.Add(-time.Second)).RemainingUSD)
+	s.Require().Zero(got.PackTotalsAt(wantEnd).RemainingUSD)
+}
+
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksRepairOnlyVerifiedShortExpiry() {
+	group := s.mustCreateGroup("early-expiry")
+	now := time.Now().UTC().Truncate(time.Second)
+	end := now.Add(-time.Hour)
+	start := end.Add(-720 * time.Hour)
+	paid := start.Add(24 * time.Hour)
+	var eligible *service.User
+	for _, kind := range []string{"early", "revoked", "refunded", "refunded-order", "adjusted", "new-order", "unverified", "missing-pack"} {
+		user := s.mustCreateUser(kind+"@example.com", service.RoleUser)
+		order := s.legacyPackOrder(user, group, paid)
+		pack := service.SubscriptionQuotaPack{OrderID: order.ID, StartsAt: paid, ExpiresAt: end, AmountUSD: 110, UsedUSD: 109.70}
+		note := fmt.Sprintf("payment order %d", order.ID)
+		switch kind {
+		case "early":
+			eligible = user
+		case "refunded":
+			pack.Refunded = true
+		case "refunded-order":
+			s.Require().NoError(order.Update().SetStatus("REFUNDED").SetRefundAt(now).Exec(s.ctx))
+		case "adjusted":
+			pack.ExpiresAt = end.Add(-24 * time.Hour)
+		case "new-order":
+			s.Require().NoError(order.Update().SetSubscriptionQuotaUsd(110).Exec(s.ctx))
+		case "unverified":
+			note = ""
+		case "missing-pack":
+			pack.OrderID = 0
+		}
+		sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
+			b.SetStartsAt(start).SetExpiresAt(pack.ExpiresAt).SetNotes(note).SetStatus(service.SubscriptionStatusExpired).
+				SetQuotaPacks([]service.SubscriptionQuotaPack{pack})
+		})
+		if kind == "revoked" {
+			s.Require().NoError(s.repo.Delete(s.ctx, sub.ID))
+		}
+	}
+
+	// Exactly one row is repaired. The expiry worker already marked it expired.
+	s.applyPackExpiryFix()
+	got, err := s.repo.GetActiveByUserIDAndGroupID(s.ctx, eligible.ID, group.ID)
+	s.Require().NoError(err)
+	s.Require().True(got.ExpiresAt.Equal(paid.Add(720 * time.Hour)))
+	s.Require().Equal(0.30, got.PackTotalsAt(now).RemainingUSD)
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, got.ID, 0.30))
+	got, err = s.repo.GetByID(s.ctx, got.ID)
+	s.Require().NoError(err)
+	s.Require().Zero(got.PackTotalsAt(now).RemainingUSD)
 }
