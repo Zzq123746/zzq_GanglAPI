@@ -23,6 +23,7 @@ import { checkUpdates, performUpdate, type ManagedUpdateStatus, type VersionInfo
 import Icon from '@/components/icons/Icon.vue'
 
 const props = defineProps<{ initial?: ManagedUpdateStatus }>()
+const emit = defineEmits<{ checked: [info: VersionInfo] }>()
 const { t } = useI18n()
 const info = ref<VersionInfo | null>(null)
 const status = ref(props.initial)
@@ -40,6 +41,7 @@ async function refresh() {
     const result = await checkUpdates(true)
     if (disposed) return
     info.value = result
+    emit('checked', result)
     if (status.value?.state !== 'queued' || result.managed_update?.state !== 'idle') {
       status.value = result.managed_update
     }

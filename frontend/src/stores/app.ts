@@ -239,6 +239,17 @@ export const useAppStore = defineStore('app', () => {
 
   // ==================== Version Management ====================
 
+  function applyVersionInfo(data: VersionInfo): void {
+    currentVersion.value = data.current_version
+    latestVersion.value = data.latest_version
+    hasUpdate.value = data.has_update
+    buildType.value = data.build_type || 'source'
+    updateMode.value = data.update_mode
+    managedUpdate.value = data.managed_update
+    releaseInfo.value = data.release_info || null
+    versionLoaded.value = true
+  }
+
   /**
    * Fetch version info (uses cache unless force=true)
    * @param force - Force refresh from API
@@ -266,14 +277,7 @@ export const useAppStore = defineStore('app', () => {
     versionLoading.value = true
     try {
       const data = await checkUpdatesAPI(force)
-      currentVersion.value = data.current_version
-      latestVersion.value = data.latest_version
-      hasUpdate.value = data.has_update
-      buildType.value = data.build_type || 'source'
-      updateMode.value = data.update_mode
-      managedUpdate.value = data.managed_update
-      releaseInfo.value = data.release_info || null
-      versionLoaded.value = true
+      applyVersionInfo(data)
       return data
     } catch (error) {
       console.error('Failed to fetch version:', error)
@@ -497,6 +501,7 @@ export const useAppStore = defineStore('app', () => {
     reset,
 
     // Version actions
+    applyVersionInfo,
     fetchVersion,
     clearVersionCache,
 

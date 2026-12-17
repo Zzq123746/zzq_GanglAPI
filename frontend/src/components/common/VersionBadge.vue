@@ -115,7 +115,11 @@
               </div>
 
               <!-- Priority 1: Update error (must check before hasUpdate) -->
-              <ManagedUpdatePanel v-if="appStore.updateMode === 'managed'" :initial="appStore.managedUpdate" />
+              <ManagedUpdatePanel
+                v-if="appStore.updateMode === 'managed'"
+                :initial="appStore.managedUpdate"
+                @checked="appStore.applyVersionInfo"
+              />
               <p v-else-if="appStore.updateMode === 'container'" class="text-sm leading-6 text-gray-600 dark:text-dark-300">{{ t('version.managedSetup') }}</p>
               <div v-else-if="updateError" class="space-y-2">
                 <div
@@ -912,15 +916,27 @@ function handleClickOutside(event: MouseEvent) {
   }
 }
 
+// The open panel polls the local updater itself. Avoid remounting it during an install.
+let updateTimer: ReturnType<typeof setInterval> | undefined
+function checkManagedVersion() {
+  if (!isAdmin.value || document.hidden || dropdownOpen.value) return
+  if (appStore.updateMode === 'managed' || !appStore.versionLoaded) {
+    void appStore.fetchVersion(true)
+  }
+}
+
 onMounted(() => {
   if (isAdmin.value) {
-    // Use cached version if available, otherwise fetch
-    appStore.fetchVersion(false)
+    void appStore.fetchVersion(appStore.updateMode === 'managed')
+    updateTimer = setInterval(checkManagedVersion, 60_000)
+    document.addEventListener('visibilitychange', checkManagedVersion)
   }
   document.addEventListener('click', handleClickOutside)
 })
 
 onBeforeUnmount(() => {
+  clearInterval(updateTimer)
+  document.removeEventListener('visibilitychange', checkManagedVersion)
   document.removeEventListener('click', handleClickOutside)
 })
 </script>

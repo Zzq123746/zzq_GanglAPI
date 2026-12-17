@@ -32,7 +32,15 @@ jobs:
           current=$(jq -er .tag <<< "$baseline")
           latest=$(gh api "repos/$upstream/releases/latest" --jq .tag_name)
           echo "Current $current, upstream $latest"
-          if [[ "$current" != "$latest" ]]; then echo "sync=true" >> "$GITHUB_OUTPUT"; fi
+          if [[ "$current" != "$latest" ]]; then
+            echo "sync=true" >> "$GITHUB_OUTPUT"
+          else
+            published=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            if [[ "$published" != "gangl-$current-r"* ]]; then
+              echo "Checking publication of $current"
+              echo "sync=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - uses: actions/checkout@v6
         if: steps.probe.outputs.sync == 'true'
         with:

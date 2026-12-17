@@ -62,6 +62,49 @@ class SyncTests(unittest.TestCase):
     def test_recover_bot_draft_without_replacing_the_branch(self):
         self.scenario(True, resume=True)
 
+    def test_missing_publication_requires_a_merged_bot_upgrade_and_no_running_job(self):
+        pr = dict(merged_at="2026-12-17", merge_commit_sha="abc", base={"ref": "main"},
+                  head={"ref": "upstream/v1.2.4"}, user={"login": "github-actions[bot]"})
+        run = dict(id=4, head_branch="main", head_sha="abc", event="workflow_dispatch",
+                   run_attempt=1, conclusion=None)
+        for changes, runs, expected in [
+            ({}, [], "dispatches"),
+            ({"merged_at": None}, [], None),
+            ({"merge_commit_sha": "old"}, [], None),
+            ({"user": {"login": "human"}}, [], None),
+            ({}, [run], None),
+            ({}, [{**run, "conclusion": "failure"}], "rerun-failed-jobs"),
+            ({}, [{**run, "conclusion": "failure", "run_attempt": 2}], None),
+        ]:
+            posts = []
+
+            def request(method, path, data=None):
+                if method == "POST":
+                    posts.append((path.split("/")[-1], data))
+                    return
+                if path.endswith("releases/latest"):
+                    return {"tag_name": "gangl-v1.2.3-r22"}
+                if path.endswith("/heads/main"):
+                    return {"object": {"sha": "abc"}}
+                if path.endswith("/pulls"):
+                    return [{**pr, **changes}]
+                self.assertIn("head_sha=abc&branch=main", path)
+                return {"workflow_runs": runs}
+
+            with self.subTest(changes=changes, runs=runs), patch.object(sync, "api", request), \
+                    patch.object(sync, "git_text", side_effect=["abc", "0"]), \
+                    patch.object(Path, "read_text", return_value="1.2.4\n"):
+                sync.ensure_publication("owner/project", "v1.2.4")
+                self.assertEqual([p[0] for p in posts], [expected] if expected else [])
+                if expected == "dispatches":
+                    self.assertEqual(posts[0][1], {"ref": "main", "inputs": {"verify_only": "false"}})
+
+    def test_published_version_does_not_dispatch_again(self):
+        for tag in ("gangl-v1.2.4-r23", "gangl-v1.2.5-r25"):
+            with patch.object(sync, "api", return_value={"tag_name": tag}) as api:
+                sync.ensure_publication("owner/project", "v1.2.4")
+                api.assert_called_once_with("GET", "repos/owner/project/releases/latest")
+
     def scenario(self, conflict, resume=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

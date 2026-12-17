@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 import urllib.request
 
 
@@ -113,8 +114,41 @@ def ensure_verification(repository, branch, sha):
     runs = [run for run in runs if run["head_branch"] == branch and run["head_sha"] == sha]
     if not runs:
         dispatch(repository, branch)
-    elif len(runs) == 1 and runs[0]["conclusion"] in ("failure", "timed_out") and runs[0]["run_attempt"] == 1:
+    else:
+        retry_once(repository, runs)
+
+
+def retry_once(repository, runs):
+    if len(runs) == 1 and runs[0]["conclusion"] in ("failure", "timed_out") and runs[0]["run_attempt"] == 1:
         api("POST", f"repos/{repository}/actions/runs/{runs[0]['id']}/rerun-failed-jobs")
+
+
+def ensure_publication(repository, tag):
+    """Recover a missed dispatch or a transient failure after the upgrade landed."""
+    published = api("GET", f"repos/{repository}/releases/latest")["tag_name"]
+    match = re.fullmatch(r"gangl-v(\d+)\.(\d+)\.(\d+)-r\d+", published)
+    if not match or tuple(map(int, match.groups())) >= tuple(map(int, tag[1:].split("."))):
+        return
+    sha = git_text("rev-parse", "HEAD")
+    if (Path("backend/cmd/server/VERSION").read_text().strip() != tag[1:]
+            or api("GET", f"repos/{repository}/git/ref/heads/main")["object"]["sha"] != sha):
+        return
+    path = f"repos/{repository}/actions/workflows/gangl-release.yml/runs"
+    runs = api("GET", f"{path}?head_sha={sha}&branch=main")["workflow_runs"]
+    runs = [run for run in runs if run["head_branch"] == "main" and run["head_sha"] == sha
+            and run["event"] in ("push", "workflow_dispatch")]
+    if runs:
+        retry_once(repository, runs)
+        return
+    # Give merge-upstream time to dispatch its own run and GitHub time to index it.
+    if time.time() - int(git_text("log", "-1", "--format=%ct")) < 180:
+        return
+    prs = api("GET", f"repos/{repository}/commits/{sha}/pulls")
+    if any(pr["merged_at"] and pr["merge_commit_sha"] == sha and pr["base"]["ref"] == "main"
+           and pr["head"]["ref"] == f"upstream/{tag}" and pr["user"]["login"] == "github-actions[bot]"
+           for pr in prs):
+        api("POST", f"repos/{repository}/actions/workflows/gangl-release.yml/dispatches",
+            {"ref": "main", "inputs": {"verify_only": "false"}})
 
 
 def bot_branch(repository, pr):
@@ -146,11 +180,13 @@ def main():
         raise SystemExit("Upstream release is not a stable version.")
     current = tuple(map(int, baseline["tag"].lstrip("v").split(".")))
     latest = tuple(map(int, tag[1:].split(".")))
+    repository = os.environ["GITHUB_REPOSITORY"]
     if latest <= current:
+        if latest == current:
+            ensure_publication(repository, tag)
         print("Already synchronized:", tag)
         return
 
-    repository = os.environ["GITHUB_REPOSITORY"]
     owner = repository.split("/")[0]
     branch = "upstream/" + tag
     destination = Path(".github/gangl") / (tag + ".patch")
