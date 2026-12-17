@@ -2,7 +2,9 @@
 
 管理员在版本菜单点击“立即更新”后，VPS 更新服务会下载本站发布的镜像、暂停应用、备份数据库及站点文件、切换镜像并确认健康状态。备份位于 /var/lib/gangl-updater/backups。
 
-官方版本每六小时检查一次。能够自动合并的更新会进入验证流程，测试通过后合并到 main 并发布 GanglAPI 镜像。遇到代码冲突时创建草稿 PR，处理完成后运行 GanglAPI Release 的 verify_only 流程。
+GitHub Actions 每 5 分钟安排一次官方正式版检查，实际开始时间受 GitHub 排队影响。检测到新版本后，GanglAPI Upstream Sync 根据固定的官方基线合并源码，保留本仓库的发布流程。云端会尝试解决互不重叠的相邻行改动和已核对的网关冲突。升级分支通过 GanglAPI Release 验证后自动合并到 main，再验证并发布镜像。管理员在网页选择安装时间，本地开发机可以关机。
+
+无法自动处理的冲突会保留为草稿 PR。更新 main 上的合并规则会触发重试，机器人只自动处理仍保留原始补丁的草稿。手动处理时请同步更新版本文件与 `.github/gangl/upstream.json`，将 PR 标记为可合并后在升级分支运行 GanglAPI Release 的 `verify_only` 流程。升级分支的自动验证失败后会在下次检测时重试一次，若仍失败请查看 Actions 日志。
 
 ## 首次启用
 

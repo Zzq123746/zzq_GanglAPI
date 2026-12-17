@@ -23,7 +23,46 @@ class SyncTests(unittest.TestCase):
              patch.object(sync.urllib.request, "urlopen", return_value=io.BytesIO(b"")):
             self.assertIsNone(sync.api("POST", "repos/owner/repo/actions/workflows/release/dispatches", {"ref": "main"}))
 
-    def scenario(self, conflict):
+    def test_recognized_gateway_conflict_checks_video_before_account(self):
+        before = "\t\t\treturn h.gatewayService.Forward(forwardCtx, c, account, attemptBody)\n\t\t}()\n"
+        after = "\t\tif h.handleForwardRequestBodyMemoryOverload(c, err, streamStarted) {\n"
+        text = before + "<<<<<<< ours\n" + sync.PROBE + "||||||| base\n=======\n" + sync.VIDEO_GUARD + ">>>>>>> theirs\n" + after
+        self.assertEqual(sync.resolve_file(sync.GATEWAY, text), before + sync.VIDEO_GUARD + sync.PROBE + after)
+        self.assertIsNone(sync.resolve_file("other.go", text))
+        self.assertIsNone(sync.resolve_file(sync.GATEWAY, text.replace("videoSlotErr", "otherErr")))
+
+    def test_resolves_only_disjoint_changes_and_never_drops_unknown_hunks(self):
+        text = "<<<<<<< ours\nA\nb\n||||||| base\na\nb\n=======\na\nB\n>>>>>>> theirs\n"
+        self.assertEqual(sync.resolve_file("feature.go", text), "A\nB\n")
+        disputed = text.replace("a\nB", "X\nB")
+        self.assertIsNone(sync.resolve_file("feature.go", text + disputed))
+        self.assertIsNone(sync.resolve_file("feature.go", text.replace("\nA\n", "\n")))
+
+    def test_only_open_bot_branches_in_the_same_repo_are_managed(self):
+        pr = dict(base={"ref": "main"}, state="open", head={"repo": {"full_name": "owner/app"}},
+                  user={"login": "github-actions[bot]"})
+        self.assertTrue(sync.bot_branch("owner/app", pr))
+        for changes in ({"state": "closed"}, {"head": {"repo": None}}, {"user": {"login": "developer"}},
+                        {"head": {"repo": {"full_name": "fork/app"}}}, {"base": {"ref": "other"}}):
+            self.assertFalse(sync.bot_branch("owner/app", {**pr, **changes}))
+
+    def test_resume_verification_scopes_runs_and_retries_only_once(self):
+        branch = "upstream/v1.2.4"
+        run = {"id": 8, "head_branch": branch, "head_sha": "abc", "run_attempt": 1, "conclusion": "failure"}
+        for changes, expected in [({}, "rerun-failed-jobs"), ({"run_attempt": 2}, None),
+                                  ({"conclusion": None}, None), ({"conclusion": "success"}, None),
+                                  ({"conclusion": "cancelled"}, None), ({"head_sha": "old"}, "dispatches")]:
+            with self.subTest(changes=changes), patch.object(sync, "api", return_value={"workflow_runs": [{**run, **changes}]}) as api:
+                sync.ensure_verification("owner/repo", branch, "abc")
+                self.assertEqual(api.call_count, 2 if expected else 1)
+                if expected:
+                    self.assertEqual(api.call_args.args[0], "POST")
+                    self.assertTrue(api.call_args.args[1].endswith(expected))
+
+    def test_recover_bot_draft_without_replacing_the_branch(self):
+        self.scenario(True, resume=True)
+
+    def scenario(self, conflict, resume=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             upstream = root / "upstream"
@@ -33,7 +72,8 @@ class SyncTests(unittest.TestCase):
             git(upstream, "config", "user.email", "test@example.com")
             (upstream / "backend/cmd/server").mkdir(parents=True)
             (upstream / "backend/cmd/server/VERSION").write_text("1.2.3\n")
-            (upstream / "feature.txt").write_text("before\n")
+            feature = "feature.go" if resume else "feature.txt"
+            (upstream / feature).write_text("a\nb\n" if resume else "before\n")
             (upstream / ".github/workflows").mkdir(parents=True)
             (upstream / ".github/workflows/release.yml").write_text("original workflow\n")
             git(upstream, "add", ".")
@@ -51,21 +91,24 @@ class SyncTests(unittest.TestCase):
             (local / ".github/gangl/upstream.json").write_text(json.dumps({"repository": "Wei-Shaw/sub2api", "tag": "v1.2.3", "commit": base}))
             (local / "custom.txt").write_text("GanglAPI customization\n")
             if conflict:
-                (local / "feature.txt").write_text("custom behavior\n")
+                (local / feature).write_text("A\nb\n" if resume else "custom behavior\n")
             git(local, "add", ".")
             git(local, "commit", "-m", "custom")
-            (upstream / "feature.txt").write_text("upstream improvement\n")
+            (upstream / feature).write_text("a\nB\n" if resume else "upstream improvement\n")
             (upstream / ".github/workflows/release.yml").write_text("new upstream workflow\n")
             git(upstream, "add", ".")
             git(upstream, "commit", "-m", "release")
             git(upstream, "tag", "v1.2.4")
             calls = []
+            previous_prs = []
             def api(method, path, data=None):
                 calls.append((method, path, data))
                 if path.endswith("releases/latest"):
                     return {"tag_name": "v1.2.4", "html_url": "https://github.com/Wei-Shaw/sub2api/releases/tag/v1.2.4"}
+                if path == "graphql":
+                    return {"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": False}}}}
                 if method == "GET":
-                    return []
+                    return previous_prs
                 return {"html_url": "https://github.com/owner/repo/pull/1"}
             actual_git = sync.git
             def run_git(*args, **kwargs):
@@ -75,7 +118,28 @@ class SyncTests(unittest.TestCase):
             try:
                 os.chdir(local)
                 with patch.object(sync, "api", api), patch.object(sync, "git", run_git), patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/repo"}):
-                    sync.main()
+                    if not resume:
+                        sync.main()
+                    else:
+                        with patch.object(sync, "resolve_file", return_value=None):
+                            sync.main()
+                        old = git(local, "rev-parse", "HEAD")
+                        previous_prs.append({
+                            "state": "open", "number": 4, "draft": True, "node_id": "pr4", "html_url": "draft",
+                            "base": {"ref": "main"}, "user": {"login": "github-actions[bot]"},
+                            "head": {"sha": old, "repo": {"full_name": "owner/repo"}},
+                        })
+                        git(local, "switch", "main")
+                        git(local, "branch", "-m", "upstream/v1.2.4", "old-draft")
+                        git(local, "commit", "--allow-empty", "-m", "new rule")
+                        sync.main()
+                        git(local, "merge-base", "--is-ancestor", old, "HEAD")
+                        self.assertEqual((local / feature).read_text(), "A\nB\n")
+                        self.assertFalse((local / ".github/gangl/v1.2.4.patch").exists())
+                        self.assertTrue(any(path == "graphql" for _, path, _ in calls))
+                        self.assertTrue(any(path.endswith("dispatches") for _, path, _ in calls))
+                        self.assertEqual(sum(path.endswith("/pulls") for _, path, _ in calls), 1)
+                        return
             finally:
                 os.chdir(previous)
             self.assertEqual((local / "custom.txt").read_text(), "GanglAPI customization\n")

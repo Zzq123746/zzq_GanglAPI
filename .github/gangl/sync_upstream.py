@@ -24,6 +24,119 @@ def api(method, path, data=None):
         return json.loads(content) if content else None
 
 
+GATEWAY = "backend/internal/handler/openai_gateway_handler.go"
+PROBE = """\t\tif !observedAccounts[account.ID] {
+\t\t\tobservedAccounts[account.ID] = h.overloadProbe.ObserveAttempt(c.Request.Context(), account, forwardModel, forwardStart, result, err)
+\t\t}
+"""
+VIDEO_GUARD = """\t\tif videoSlotErr != nil {
+\t\t\th.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
+\t\t\treturn
+\t\t}
+"""
+CONFLICT = re.compile(
+    r"^<<<<<<< ours\n(.*?)^\|{7} base\n(.*?)^=======\n(.*?)^>>>>>>> theirs\n", re.M | re.S
+)
+
+
+def resolve_file(name, text):
+    """Resolve only recognized diff3 hunks. Any unknown hunk leaves the file unmerged."""
+    def resolve(match):
+        ours, base, theirs = match.groups()
+        if (name == GATEWAY and not base and ours == PROBE and theirs == VIDEO_GUARD
+                and text.count(PROBE) == 1 and text.count(VIDEO_GUARD) == 1
+                and text[:match.start()].endswith("return h.gatewayService.Forward(forwardCtx, c, account, attemptBody)\n\t\t}()\n")
+                and text[match.end():].startswith("\t\tif h.handleForwardRequestBodyMemoryOverload(")):
+            # A rejected local video lease never reached an upstream account.
+            return theirs + ours
+
+        # Git flags adjacent replacements even when each side only changed
+        # different lines. Require an unambiguous unchanged copy of each line
+        # on the other side. Never concatenate competing inserts or deletions.
+        original = base.splitlines(keepends=True)
+        left = ours.splitlines(keepends=True)
+        right = theirs.splitlines(keepends=True)
+        if original and len(original) == len(left) == len(right):
+            merged = []
+            for old, a, b in zip(original, left, right):
+                if a != old and b != old and a != b:
+                    return match[0]
+                merged.append(b if a == old else a)
+            return "".join(merged)
+        return match[0]
+
+    result, count = CONFLICT.subn(resolve, text)
+    if not count or re.search(r"^(?:<{7}|\|{7}|={7}|>{7})(?: |$)", result, re.M):
+        return None
+    return result
+
+
+def apply_delta(patch):
+    result = subprocess.run(["git", "-c", "merge.conflictStyle=diff3", "apply",
+                             "--3way", "--index", str(patch)])
+    conflicts = subprocess.check_output(
+        ["git", "diff", "--name-only", "--diff-filter=U", "-z"], text=True
+    ).split("\0")[:-1]
+    if not conflicts:
+        if result.returncode:
+            raise SystemExit("Could not apply the upstream delta.")
+        return [], []
+    resolved, pending = [], []
+    for name in conflicts:
+        path = Path(name)
+        merged = None
+        if (path.suffix in {".go", ".ts", ".vue", ".js", ".py"} and
+                not path.is_symlink() and path.is_file() and path.stat().st_size <= 2_000_000):
+            try:
+                merged = resolve_file(name, path.read_bytes().decode("utf-8"))
+            except UnicodeDecodeError:
+                pass
+        if merged is None:
+            pending.append(name)
+        else:
+            path.write_bytes(merged.encode("utf-8"))
+            git("add", "--", name)
+            print("Resolved", name)
+            resolved.append(name)
+    return pending, resolved
+
+
+def dispatch(repository, branch):
+    api("POST", f"repos/{repository}/actions/workflows/gangl-release.yml/dispatches",
+        {"ref": branch, "inputs": {"verify_only": "true"}})
+
+
+def ensure_verification(repository, branch, sha):
+    """Recover from interrupted dispatch, and retry a failed verification once."""
+    path = f"repos/{repository}/actions/workflows/gangl-release.yml/runs"
+    runs = api("GET", f"{path}?head_sha={sha}&event=workflow_dispatch")["workflow_runs"]
+    runs = [run for run in runs if run["head_branch"] == branch and run["head_sha"] == sha]
+    if not runs:
+        dispatch(repository, branch)
+    elif len(runs) == 1 and runs[0]["conclusion"] in ("failure", "timed_out") and runs[0]["run_attempt"] == 1:
+        api("POST", f"repos/{repository}/actions/runs/{runs[0]['id']}/rerun-failed-jobs")
+
+
+def bot_branch(repository, pr):
+    return (pr["state"] == "open" and pr["base"]["ref"] == "main"
+            and (pr["head"]["repo"] or {}).get("full_name") == repository
+            and pr["user"]["login"] == "github-actions[bot]")
+
+
+def git_text(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def mark_ready(repository, pr, title, message):
+    api("PATCH", f"repos/{repository}/pulls/{pr['number']}", {"title": title, "body": message})
+    result = api("POST", "graphql", {
+        "query": "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }",
+        "variables": {"id": pr["node_id"]},
+    })
+    if result.get("errors") or result["data"]["markPullRequestReadyForReview"]["pullRequest"]["isDraft"]:
+        raise SystemExit(f"Could not mark upgrade ready: {pr['html_url']}")
+
+
 def main():
     config_path = Path(".github/gangl/upstream.json")
     baseline = json.loads(config_path.read_text())
@@ -36,57 +149,94 @@ def main():
     if latest <= current:
         print("Already synchronized:", tag)
         return
+
     repository = os.environ["GITHUB_REPOSITORY"]
     owner = repository.split("/")[0]
     branch = "upstream/" + tag
+    destination = Path(".github/gangl") / (tag + ".patch")
     existing = api("GET", f"repos/{repository}/pulls?state=all&head={owner}:{branch}")
-    if existing:
-        print("An upgrade pull request already exists:", existing[0]["html_url"])
-        return
+    pr = existing[0] if existing else None
+    previous = None
+    title = "升级 GanglAPI 到官方 " + tag
+    message = "合并官方 " + tag + " 的功能与修复。\n\n官方发布说明：" + release["html_url"] + "\n\n"
+    message += "保留 GanglAPI 发布工作流。验证通过后自动合并并发布可在网页安装的镜像。\n"
+    if pr:
+        if not bot_branch(repository, pr):
+            print("Leaving existing PR unchanged:", pr["html_url"])
+            return
+        previous = pr["head"]["sha"]
+        git("fetch", "--no-tags", "origin", f"refs/heads/{branch}")
+        if git_text("rev-parse", "FETCH_HEAD") != previous:
+            raise SystemExit("Branch moved while checking upgrade PR.")
+        if git_text("log", "-1", "--format=%ae", previous) != "41898282+github-actions[bot]@users.noreply.github.com":
+            print("Preserving manual resolution:", pr["html_url"])
+            return
+        if git_text("log", "-1", "--format=%s", previous) == title:
+            # Resume an interrupted dispatch only for the exact bot upgrade.
+            if pr["draft"]:
+                mark_ready(repository, pr, title, message)
+            ensure_verification(repository, branch, previous)
+            return
+        if (not pr["draft"] or git_text("log", "-1", "--format=%s", previous) != "处理官方 " + tag + " 升级冲突"
+                or git_text("diff", "--name-only", previous + "^", previous) != str(destination)):
+            print("Leaving edited upgrade unchanged:", pr["html_url"])
+            return
+        git("merge-base", "--is-ancestor", previous + "^", "HEAD")
+        if git_text("rev-parse", previous + "^") == git_text("rev-parse", "HEAD") and os.getenv("GITHUB_EVENT_NAME") == "schedule":
+            print("Unresolved conflicts, waiting for an updated main:", pr["html_url"])
+            return
+
     git("config", "user.name", "github-actions[bot]")
     git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
     git("fetch", "--depth=1", "--no-tags", "https://github.com/" + baseline["repository"] + ".git",
         "tag", baseline["tag"], "tag", tag)
-    base = subprocess.check_output(["git", "rev-parse", baseline["tag"] + "^{}"], text=True).strip()
+    base = git_text("rev-parse", baseline["tag"] + "^{}")
     if base != baseline["commit"]:
         raise SystemExit("Stored upstream baseline changed. Resolve it before syncing.")
-    target = subprocess.check_output(["git", "rev-parse", tag + "^{}"], text=True).strip()
+    target = git_text("rev-parse", tag + "^{}")
     git("switch", "-c", branch)
     with tempfile.TemporaryDirectory() as temporary:
         patch = Path(temporary) / "upstream.patch"
         with patch.open("wb") as out:
-            git("diff", "--binary", "--full-index", baseline["tag"], tag, "--", ".",
+            git("diff", "--binary", "--full-index", base, target, "--", ".",
                 ":(exclude)backend/cmd/server/VERSION", ":(exclude).github/workflows/**",
                 ":(exclude).github/gangl/**", stdout=out)
-        result = subprocess.run(["git", "apply", "--3way", "--index", str(patch)])
-        conflicts = subprocess.check_output(["git", "diff", "--name-only", "--diff-filter=U"], text=True).splitlines()
-        if result.returncode and not conflicts:
-            raise SystemExit("Could not apply the upstream delta.")
+        if previous:
+            if subprocess.check_output(["git", "show", f"{previous}:{destination}"]) != patch.read_bytes():
+                raise SystemExit("Draft patch differs from the upstream release.")
+            # Preserve the bot's draft in history without carrying its patch
+            # file into the product or force-pushing the branch.
+            git("merge", "--no-ff", "--no-commit", previous)
+            git("restore", "--source=HEAD", "--staged", "--worktree", "--", str(destination))
+        conflicts, resolved = apply_delta(patch) if patch.stat().st_size else ([], [])
         if conflicts:
-            # Disposable CI checkout; keep the delta without invalid source.
-            git("reset", "--hard", "HEAD")
-            destination = Path(".github/gangl") / (tag + ".patch")
+            print("::warning::Unresolved upgrade conflicts:", ", ".join(conflicts))
+            if previous:
+                print("Keeping original draft:", pr["html_url"])
+                return
+            # Discard only the attempted delta in the disposable CI checkout.
+            git("restore", "--source=HEAD", "--staged", "--worktree", "--", ".")
             destination.write_bytes(patch.read_bytes())
             message = "## 需要处理合并冲突\n\n上游版本 " + tag + " 与当前定制代码存在冲突。完整补丁已附在分支中。\n\n"
             message += "\n".join("- " + name for name in conflicts)
-            message += "\n\n处理完冲突后，更新 .github/gangl/upstream.json 的 tag/commit 和版本文件，运行测试再将此 PR 标为 ready。\n"
+            message += "\n\n更新 main 上的合并规则可自动重试。手动处理时请更新版本文件和 .github/gangl/upstream.json 并验证。"
             title = "处理官方 " + tag + " 升级冲突"
             git("add", str(destination))
         else:
+            if resolved:
+                message += "\n已自动解决的冲突\n" + "\n".join("- " + name for name in resolved)
             Path("backend/cmd/server/VERSION").write_text(tag[1:] + "\n")
             config_path.write_text(json.dumps({**baseline, "tag": tag, "commit": target}, indent=2) + "\n")
             git("add", "backend/cmd/server/VERSION", str(config_path))
-            message = "合并官方 " + tag + " 的功能与修复。\n\n官方发布说明：" + release["html_url"] + "\n\n"
-            message += "本 PR 自动合并业务源码，保留 GanglAPI 发布工作流。合并后构建并发布可在网页安装的镜像。\n"
-            title = "升级 GanglAPI 到官方 " + tag
         git("commit", "-m", title)
         git("push", "--set-upstream", "origin", branch)
-        pr = api("POST", f"repos/{repository}/pulls", {"title": title, "head": branch, "base": "main", "body": message, "draft": bool(conflicts)})
+        if previous:
+            mark_ready(repository, pr, title, message)
+        else:
+            pr = api("POST", f"repos/{repository}/pulls", {"title": title, "head": branch, "base": "main", "body": message, "draft": bool(conflicts)})
         print(pr["html_url"])
         if not conflicts:
-            # Token-created PRs do not trigger pull_request workflows.
-            api("POST", f"repos/{repository}/actions/workflows/gangl-release.yml/dispatches",
-                {"ref": branch, "inputs": {"verify_only": "true"}})
+            dispatch(repository, branch)
 
 
 if __name__ == "__main__":

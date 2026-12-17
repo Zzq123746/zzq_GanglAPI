@@ -1,7 +1,13 @@
 name: GanglAPI Upstream Sync
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '2-57/5 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/gangl/**'
+      - '.github/workflows/gangl-upstream.yml'
+      - '.github/workflows/gangl-release.yml'
   workflow_dispatch:
 permissions:
   contents: write
@@ -12,15 +18,31 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sync:
-    if: github.repository == 'Zzq123746/zzq_GanglAPI'
+    if: github.repository == 'Zzq123746/zzq_GanglAPI' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - name: Check for a newer stable release before fetching history
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          baseline=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/gangl/upstream.json?ref=main" --jq .content | base64 -d)
+          upstream=$(jq -er .repository <<< "$baseline")
+          current=$(jq -er .tag <<< "$baseline")
+          latest=$(gh api "repos/$upstream/releases/latest" --jq .tag_name)
+          echo "Current $current, upstream $latest"
+          if [[ "$current" != "$latest" ]]; then echo "sync=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v6
+        if: steps.probe.outputs.sync == 'true'
         with:
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-python@v6
+        if: steps.probe.outputs.sync == 'true'
         with:
           python-version: '3.12'
       - run: python .github/gangl/sync_upstream.py
+        if: steps.probe.outputs.sync == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
