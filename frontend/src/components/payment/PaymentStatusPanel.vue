@@ -105,7 +105,7 @@
             <li>{{ t('manualPayment.transferStep') }}</li>
           </ol>
           <p class="manual-waiting">{{ t('manualPayment.waiting') }}</p>
-          <p class="mt-2 flex items-center gap-2 text-sm text-amber-400">
+          <p class="mt-2 flex items-center gap-2 text-sm text-amber-800 dark:text-amber-400">
             <Icon name="exclamationCircle" size="sm" aria-hidden="true" />{{ t('manualPayment.duplicateWarning') }}
           </p>
           <div v-if="authStore.isAdmin" class="mt-4 space-y-2" data-testid="manual-receipt-admin-help">
@@ -114,7 +114,7 @@
               {{ t('manualPayment.openOrderManagement') }}<Icon name="externalLink" size="sm" aria-hidden="true" />
             </a>
           </div>
-          <button type="button" class="mt-5 text-sm underline underline-offset-4 hover:text-white disabled:opacity-50"
+          <button type="button" class="mt-5 text-sm underline underline-offset-4 hover:text-[color:var(--billing-ink)] disabled:opacity-50"
             :disabled="cancelling" @click="handleCancel">{{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}</button>
         </div>
       </section>
@@ -536,7 +536,7 @@ renderQR()
 watch([() => qrUrl.value, showQRCode], () => renderQR())
 onMounted(() => {
   // The plan selector and checkout share a page, so the pay button can leave the warning above the viewport.
-  remarkWarning.value?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+  remarkWarning.value?.scrollIntoView?.({ block: 'start', behavior: 'instant' })
   if (!isMobileAlipayDeepLink.value) return
   alipayLauncher = createAlipayDeepLinkLauncher({
     qrCode: qrUrl.value,
@@ -554,25 +554,32 @@ onUnmounted(() => cleanup())
 <style scoped>
 .manual-checkout {
   --manual-accent: #1677ff;
-  --manual-highlight: #60a5fa;
+  --manual-highlight: #185abe;
+  --manual-button: #1264d8;
   --manual-progress-fill: linear-gradient(90deg, var(--manual-accent), var(--manual-highlight));
   display: grid;
   grid-template-columns: minmax(0, 340fr) minmax(0, 482fr);
   align-items: start;
   gap: 24px clamp(24px, 4vw, 48px);
   padding: clamp(24px, 3.5vw, 40px) clamp(20px, 3.75vw, 44px);
-  border: 1px solid #253043;
+  border: 1px solid var(--billing-border);
   border-radius: 24px;
-  background: #151c27;
-  color: #a0aec2;
-  box-shadow: 0 20px 60px #0003;
+  background: var(--billing-surface);
+  color: var(--billing-muted);
+  box-shadow: 0 16px 48px #1027440d;
 }
 .manual-checkout-wxpay {
   --manual-accent: #07c160;
-  --manual-highlight: #4cdb91;
+  --manual-highlight: #087345;
+  --manual-button: #087a48;
   --billing-accent: var(--manual-accent);
   --experience-accent: var(--manual-accent);
 }
+.dark .manual-checkout {
+  --manual-highlight: #60a5fa;
+  box-shadow: 0 20px 60px #0003;
+}
+.dark .manual-checkout-wxpay { --manual-highlight: #4cdb91; }
 .manual-remark-warning {
   grid-column: 1 / -1;
   scroll-margin-block-start: 6rem;
@@ -597,7 +604,7 @@ onUnmounted(() => cleanup())
   padding: 6%;
   border-radius: 20px;
   background: white;
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--manual-accent) 22%, #151c27),
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--manual-accent) 22%, var(--billing-surface)),
     0 0 42px color-mix(in srgb, var(--manual-accent) 14%, transparent);
   text-align: center;
 }
@@ -608,15 +615,15 @@ onUnmounted(() => cleanup())
   align-items: baseline;
   gap: 8px;
   padding: 6px 14px;
-  border: 1px solid #263042;
+  border: 1px solid var(--billing-border);
   border-radius: 99px;
-  background: #1d2635;
+  background: var(--billing-card);
   font-size: 14px;
 }
-.manual-timer strong { color: #edf2fa; font-family: ui-monospace, monospace; }
+.manual-timer strong { color: var(--billing-ink); font-family: ui-monospace, monospace; }
 .manual-amount {
   margin-top: 32px;
-  color: #e9eef6;
+  color: var(--billing-ink);
   font-size: clamp(42px, 5vw, 64px);
   font-weight: 700;
   line-height: 1.15;
@@ -624,7 +631,7 @@ onUnmounted(() => cleanup())
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.manual-amount small { margin-right: 3px; color: #a0aec2; font-size: .46em; }
+.manual-amount small { margin-right: 3px; color: var(--billing-muted); font-size: .46em; }
 .manual-progress {
   display: block;
   appearance: none;
@@ -634,16 +641,16 @@ onUnmounted(() => cleanup())
   overflow: hidden;
   border: 0;
   border-radius: 4px;
-  background: #222c3b;
+  background: var(--billing-border);
 }
-.manual-progress::-webkit-progress-bar { background: #222c3b; }
+.manual-progress::-webkit-progress-bar { background: var(--billing-border); }
 .manual-progress::-webkit-progress-value { background: var(--manual-progress-fill); }
 .manual-progress::-moz-progress-bar { background: var(--manual-progress-fill); }
 .manual-steps {
   display: grid;
   gap: 14px;
   margin: 24px 0;
-  color: #e9eef6;
+  color: var(--billing-ink);
   counter-reset: step;
 }
 .manual-steps li {
@@ -656,7 +663,7 @@ onUnmounted(() => cleanup())
   content: counter(step);
   flex: 0 0 28px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--manual-accent) 14%, #151c27);
+  background: color-mix(in srgb, var(--manual-accent) 14%, var(--billing-surface));
   color: var(--manual-highlight);
   text-align: center;
   font: 600 14px/28px ui-monospace, monospace;
@@ -669,7 +676,7 @@ onUnmounted(() => cleanup())
   margin-top: 7px;
   border-radius: 50%;
   background: #f6b946;
-  box-shadow: 0 0 0 4px #423a2e;
+  box-shadow: 0 0 0 4px color-mix(in srgb, #f6b946 20%, transparent);
 }
 @container (max-width: 680px) {
   .manual-checkout { grid-template-columns: minmax(0, 1fr); gap: 24px; }

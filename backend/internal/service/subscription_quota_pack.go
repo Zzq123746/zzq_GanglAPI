@@ -2,16 +2,81 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"math"
 	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 const monthlyPackDuration = 30 * 24 * time.Hour
 
 type SubscriptionQuotaPack = domain.SubscriptionQuotaPack
+
+var ErrSubscriptionPackChanged = infraerrors.Conflict("SUBSCRIPTION_PACK_CHANGED", "subscription pack changed or no longer available")
+
+// SubscriptionPackKey identifies the displayed grant independently of sort
+// order and ongoing debits. Legacy grants may have no payment order ID.
+func SubscriptionPackKey(subscriptionID int64, p SubscriptionQuotaPack) string {
+	end := p.ExpiresAt
+	if p.RenewUntil != nil {
+		end = *p.RenewUntil
+	}
+	key := fmt.Sprintf("%d/%d/%d/%d/%g", subscriptionID, p.OrderID, p.StartsAt.UnixNano(), end.UnixNano(), p.AmountUSD)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
+// RevokeSubscriptionPack only removes the selected grant. Keep the last
+// grant on a soft-deleted row so restoring it preserves its usage and dates.
+func (s *SubscriptionService) RevokeSubscriptionPack(ctx context.Context, subscriptionID int64, key string) error {
+	var userID, groupID int64
+	err := s.withSubscriptionUpdateTx(ctx, func(txCtx context.Context) error {
+		sub, err := s.userSubRepo.GetByIDForUpdate(txCtx, subscriptionID)
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		if sub.Status != SubscriptionStatusActive || !now.Before(sub.ExpiresAt) {
+			return ErrSubscriptionPackChanged
+		}
+		userID, groupID = sub.UserID, sub.GroupID
+		target := -1
+		var lastExpiry time.Time
+		for i, p := range sub.QuotaPacks {
+			end := p.ExpiresAt
+			if p.RenewUntil != nil {
+				end = *p.RenewUntil
+			}
+			if p.Refunded || !now.Before(end) {
+				continue
+			}
+			if SubscriptionPackKey(sub.ID, p) == key {
+				if target != -1 {
+					return ErrSubscriptionPackChanged
+				}
+				target = i
+			} else if end.After(lastExpiry) {
+				lastExpiry = end
+			}
+		}
+		if target == -1 {
+			return ErrSubscriptionPackChanged
+		}
+		if lastExpiry.IsZero() {
+			return s.userSubRepo.Delete(txCtx, sub.ID)
+		}
+		sub.QuotaPacks = slices.Delete(slices.Clone(sub.QuotaPacks), target, target+1)
+		sub.ExpiresAt = lastExpiry
+		return s.userSubRepo.Update(txCtx, sub)
+	})
+	if err != nil {
+		return err
+	}
+	return s.invalidateSubscriptionCaches(userID, groupID)
+}
 
 // Pack totals are evaluated against the current time even for cached rows.
 // The next change can be an expiry or a prepaid legacy period becoming active.

@@ -70,6 +70,52 @@ func TestSubscriptionPacksRepurchaseKeepsOldUsageAndIndependentExpiry(t *testing
 	require.Equal(t, 110.30, sub.PackTotalsAt(now).RemainingUSD)
 }
 
+func TestRevokeSubscriptionPackTargetsOneGrantAcrossNewPurchases(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	expiry := now.Add(monthlyPackDuration)
+	pack := SubscriptionQuotaPack{OrderID: 11, StartsAt: now, ExpiresAt: expiry, AmountUSD: 50, UsedUSD: 33.81}
+	sub := &UserSubscription{ID: 7, UserID: 2, GroupID: 3, Status: SubscriptionStatusActive, ExpiresAt: expiry, QuotaPacks: []SubscriptionQuotaPack{pack}}
+	key := SubscriptionPackKey(sub.ID, pack)
+	// Another order with the same grant dates and a concurrent debit must
+	// neither invalidate the selected grant nor cause a different deletion.
+	sub.QuotaPacks[0].UsedUSD++
+	pack.OrderID, pack.UsedUSD = 12, 0
+	sub.QuotaPacks = append(sub.QuotaPacks, pack)
+	repo := newSubscriptionUserSubRepoStub()
+	repo.seed(sub)
+	svc := NewSubscriptionService(nil, repo, nil, nil, nil)
+	t.Cleanup(svc.Stop)
+	require.ErrorIs(t, svc.RevokeSubscriptionPack(ctx, 7, SubscriptionPackKey(8, pack)), ErrSubscriptionPackChanged)
+	require.NoError(t, svc.RevokeSubscriptionPack(ctx, 7, key))
+	require.ErrorIs(t, svc.RevokeSubscriptionPack(ctx, 7, key), ErrSubscriptionPackChanged)
+	got, err := repo.GetByID(ctx, 7)
+	require.NoError(t, err)
+	require.Equal(t, []SubscriptionQuotaPack{pack}, got.QuotaPacks)
+	require.Equal(t, 50.0, got.PackTotalsAt(now).RemainingUSD)
+}
+
+func TestRevokeSubscriptionPackPreservesLegacyGrant(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	sub := &UserSubscription{ID: 1, Status: SubscriptionStatusActive, ExpiresAt: MaxExpiresAt}
+	sub.appendPeriods(now, MaxExpiresAt, 50, 33.81, 0)
+	sub.appendPeriods(now, now.Add(monthlyPackDuration), 50, 0, 21)
+	sub.appendPeriods(now, now.Add(monthlyPackDuration), 50, 0, 22)
+	sub.QuotaPacks[2].Refunded = true
+	repo := newSubscriptionUserSubRepoStub()
+	repo.seed(sub)
+	svc := NewSubscriptionService(nil, repo, nil, nil, nil)
+	t.Cleanup(svc.Stop)
+	require.ErrorIs(t, svc.RevokeSubscriptionPack(ctx, 1, SubscriptionPackKey(1, sub.QuotaPacks[2])), ErrSubscriptionPackChanged)
+	require.NoError(t, svc.RevokeSubscriptionPack(ctx, 1, SubscriptionPackKey(1, sub.QuotaPacks[1])))
+	got, err := repo.GetByID(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, MaxExpiresAt, got.ExpiresAt)
+	require.Equal(t, 16.19, got.PackTotalsAt(now).RemainingUSD)
+	require.Equal(t, 50.0, got.PackTotalsAt(now.Add(monthlyPackDuration)).RemainingUSD)
+}
+
 func TestSubscriptionPacksSpentNeverReset(t *testing.T) {
 	now := time.Now()
 	start := now.Add(-time.Hour)

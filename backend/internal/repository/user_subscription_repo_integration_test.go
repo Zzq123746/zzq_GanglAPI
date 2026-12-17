@@ -9,6 +9,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/migrations"
@@ -915,6 +916,75 @@ func (s *UserSubscriptionRepoSuite) TestTxContext_RollbackIsolation() {
 
 	_, err = repo.GetByID(context.Background(), sub.ID)
 	s.Require().ErrorIs(err, service.ErrSubscriptionNotFound)
+}
+
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksSwitchBeforeFirstExpiry() {
+	user := s.mustCreateUser("auto-pack@example.com", service.RoleUser)
+	group := s.mustCreateGroup("auto-pack")
+	limit := 50.0
+	group.SubscriptionType = service.SubscriptionTypeSubscription
+	group.MonthlyLimitUSD = &limit
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	firstExpiry, secondExpiry := now.Add(27*24*time.Hour), now.Add(29*24*time.Hour)
+	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
+		b.SetQuotaPacks([]service.SubscriptionQuotaPack{
+			{OrderID: 111, StartsAt: now.Add(-72 * time.Hour), ExpiresAt: firstExpiry, AmountUSD: limit, UsedUSD: 49.70},
+			{OrderID: 112, StartsAt: now.Add(-24 * time.Hour), ExpiresAt: secondExpiry, AmountUSD: limit},
+		}).SetExpiresAt(secondExpiry).SetMonthlyUsageUsd(49.70)
+	})
+	svc := service.NewSubscriptionService(nil, s.repo, nil, nil, nil)
+	defer svc.Stop()
+	billing := service.NewBillingCacheService(nil, nil, s.repo, nil, nil, nil, &config.Config{}, nil)
+	defer billing.Stop()
+
+	// The raw monthly counter reaches one full pack, with 27 days still left.
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 0.30))
+	got, err := svc.GetActiveSubscription(s.ctx, user.ID, group.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(50.0, got.MonthlyUsageUSD)
+	_, err = svc.ValidateAndCheckLimits(got, group)
+	s.Require().NoError(err)
+	s.Require().NoError(billing.CheckBillingEligibility(s.ctx, user, nil, group, got, "openai"))
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 2.25))
+	got, err = s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(50.0, got.QuotaPacks[0].UsedUSD)
+	s.Require().Equal(2.25, got.QuotaPacks[1].UsedUSD)
+	s.Require().True(got.QuotaPacks[1].ExpiresAt.Equal(secondExpiry))
+	s.Require().NoError(billing.CheckBillingEligibility(s.ctx, user, nil, group, got, "openai"))
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 47.75))
+	s.Require().ErrorIs(billing.CheckBillingEligibility(s.ctx, user, nil, group, got, "openai"), service.ErrMonthlyLimitExceeded)
+}
+
+func (s *UserSubscriptionRepoSuite) TestQuotaPacksRevokeOneAndContinueCharging() {
+	user := s.mustCreateUser("revoke-pack@example.com", service.RoleUser)
+	group := s.mustCreateGroup("revoke-pack")
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	packs := []service.SubscriptionQuotaPack{
+		{OrderID: 1, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), AmountUSD: 50, UsedUSD: 33.81},
+		{OrderID: 2, StartsAt: now, ExpiresAt: now.Add(2 * time.Hour), AmountUSD: 50},
+	}
+	sub := s.mustCreateSubscription(user.ID, group.ID, func(b *dbent.UserSubscriptionCreate) {
+		b.SetQuotaPacks(packs).SetExpiresAt(packs[1].ExpiresAt)
+	})
+	svc := service.NewSubscriptionService(nil, s.repo, nil, nil, nil)
+	defer svc.Stop()
+	key := service.SubscriptionPackKey(sub.ID, packs[1])
+	s.Require().NoError(svc.RevokeSubscriptionPack(s.ctx, sub.ID, key))
+	s.Require().ErrorIs(svc.RevokeSubscriptionPack(s.ctx, sub.ID, key), service.ErrSubscriptionPackChanged)
+	got, err := s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(got.QuotaPacks, 1)
+	s.Require().True(got.ExpiresAt.Equal(packs[0].ExpiresAt))
+	s.Require().Equal(16.19, got.PackTotalsAt(now).RemainingUSD)
+	s.Require().NoError(s.repo.IncrementUsage(s.ctx, sub.ID, 1))
+	s.Require().NoError(svc.RevokeSubscriptionPack(s.ctx, sub.ID, service.SubscriptionPackKey(sub.ID, packs[0])))
+	_, err = s.repo.GetByID(s.ctx, sub.ID)
+	s.Require().ErrorIs(err, service.ErrSubscriptionNotFound)
+	restored, err := svc.RestoreSubscription(s.ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(restored.QuotaPacks, 1)
+	s.Require().Equal(15.19, restored.PackTotalsAt(now).RemainingUSD)
 }
 
 func (s *UserSubscriptionRepoSuite) TestQuotaPacksDebitInExpiryOrder() {

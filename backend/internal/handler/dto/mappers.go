@@ -906,7 +906,7 @@ func UserSubscriptionFromService(sub *service.UserSubscription) *UserSubscriptio
 	if sub == nil {
 		return nil
 	}
-	out := userSubscriptionFromServiceBase(sub)
+	out := userSubscriptionFromServiceBase(sub, false)
 	return &out
 }
 
@@ -917,7 +917,7 @@ func UserSubscriptionFromServiceAdmin(sub *service.UserSubscription) *AdminUserS
 		return nil
 	}
 	return &AdminUserSubscription{
-		UserSubscription: userSubscriptionFromServiceBase(sub),
+		UserSubscription: userSubscriptionFromServiceBase(sub, true),
 		AssignedBy:       sub.AssignedBy,
 		AssignedAt:       sub.AssignedAt,
 		Notes:            sub.Notes,
@@ -925,7 +925,7 @@ func UserSubscriptionFromServiceAdmin(sub *service.UserSubscription) *AdminUserS
 	}
 }
 
-func userSubscriptionFromServiceBase(sub *service.UserSubscription) UserSubscription {
+func userSubscriptionFromServiceBase(sub *service.UserSubscription, admin bool) UserSubscription {
 	out := UserSubscription{
 		ID:                 sub.ID,
 		UserID:             sub.UserID,
@@ -953,12 +953,15 @@ func userSubscriptionFromServiceBase(sub *service.UserSubscription) UserSubscrip
 	out.MonthlyUsageUSD = totals.UsedUSD
 	out.MonthlyWindowStart = nil
 	summary := &SubscriptionPackSummary{AmountUSD: totals.AmountUSD, RemainingUSD: totals.RemainingUSD, Packs: []SubscriptionQuotaPack{}}
-	for _, p := range sub.QuotaPacks {
-		p = service.CurrentPack(p, now)
+	for _, grant := range sub.QuotaPacks {
+		p := service.CurrentPack(grant, now)
 		if p.Refunded || !now.Before(p.ExpiresAt) || !now.Before(sub.ExpiresAt) {
 			continue
 		}
 		pack := SubscriptionQuotaPack{StartsAt: p.StartsAt, ExpiresAt: p.ExpiresAt, AmountUSD: p.AmountUSD, UsedUSD: p.UsedUSD}
+		if admin {
+			pack.PackKey = service.SubscriptionPackKey(sub.ID, grant)
+		}
 		if p.RenewUntil != nil && p.ExpiresAt.Before(*p.RenewUntil) {
 			pack.ResetsAt = &p.ExpiresAt
 			pack.ExpiresAt = *p.RenewUntil

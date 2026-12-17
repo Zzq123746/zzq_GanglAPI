@@ -737,7 +737,7 @@ export default {
         resetWindows: 'Select quota windows to reset',
         resetHint: 'Usage in the selected windows will be zeroed and restarted from today.',
         selectWindow: 'Select at least one quota window',
-        revokeHint: 'These subscriptions will no longer be usable. You can restore them later from the revoked list.',
+        revokeHint: 'Bulk revocation disables all packs of the selected subscriptions. You can restore them from the revoked list. To revoke one pack, use Revoke pack on its row.',
         restoreHint: 'These subscriptions will be enabled again. Subscriptions whose original validity has ended will be restored as expired.',
         confirm: 'Confirm Action',
         retry: 'Retry Original Action',
@@ -751,6 +751,12 @@ export default {
       assignSubscription: 'Assign Subscription',
       adjustSubscription: 'Adjust Subscription',
       revokeSubscription: 'Revoke Subscription',
+      revokePack: 'Revoke pack',
+      revokePackConfirm: 'Revoke this subscription pack for {user}?',
+      revokePackHint: 'Other packs keep their credit and expiry dates. This pack cannot be restored individually. No automatic refund will be issued.',
+      revokeLastPackHint: 'This is the last pack. You can restore it from the revoked list. No automatic refund will be issued.',
+      packChanged: 'This pack changed or is no longer available. Refresh and select it again.',
+      packRevoked: 'Pack revoked',
       restoreSubscription: 'Restore Subscription',
       allStatus: 'All Status',
       allGroups: 'All Groups',
@@ -858,7 +864,7 @@ export default {
           resetQuota: 'Reset Quota',
           resetQuotaDesc: 'Reset daily/weekly/monthly usage to zero',
           revoke: 'Revoke',
-          revokeDesc: 'Immediately terminate the subscription (restorable from the revoked list)'
+          revokeDesc: 'Page to the pack you want to revoke and select Revoke pack. Bulk revocation disables all packs for each selected subscription.'
         },
         tip: 'Tip: Only groups with billing type "Subscription" and status "Active" appear in the group dropdown. If no options are available, create one in Group Management first.'
       }

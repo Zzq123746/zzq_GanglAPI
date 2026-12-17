@@ -68,7 +68,7 @@
                       : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
                 ]"
               >
-                {{ subscription.status === 'active' && subscription.pack_summary?.remaining_usd === 0 ? t('payment.packs.spent') : t(`userSubscriptions.status.${subscription.status}`) }}
+                {{ t(packStatusKey(subscription) ?? `userSubscriptions.status.${subscription.status}`) }}
               </span>
               <button
                 v-if="subscription.status === 'active'"
@@ -261,7 +261,7 @@ import type { UserSubscription } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import SubscriptionPackUsage from '@/components/common/SubscriptionPackUsage.vue'
-import { useSubscriptionPacks } from '@/composables/useSubscriptionPacks'
+import { packStatusKey, useSubscriptionPacks } from '@/composables/useSubscriptionPacks'
 import { formatDateTimeToMinute } from '@/utils/format'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import { platformBorderClass, platformBadgeClass, platformButtonClass, platformLabel } from '@/utils/platformColors'

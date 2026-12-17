@@ -737,7 +737,7 @@ export default {
         resetWindows: '选择要重置的配额窗口',
         resetHint: '所选窗口的用量将归零，并从今天开始重新计算。',
         selectWindow: '请至少选择一个配额窗口',
-        revokeHint: '撤销后这些订阅将无法继续使用，可稍后在已撤销列表中恢复。',
+        revokeHint: '批量撤销会停用所选订阅的全部份额，可在已撤销列表中恢复。如只需撤销一份，请在对应行选择“撤销本单”。',
         restoreHint: '恢复后将重新启用这些订阅。原有效期已结束的订阅将显示为已过期。',
         confirm: '确认执行',
         retry: '重试原操作',
@@ -751,6 +751,12 @@ export default {
       assignSubscription: '分配订阅',
       adjustSubscription: '调整订阅',
       revokeSubscription: '撤销订阅',
+      revokePack: '撤销本单',
+      revokePackConfirm: '确认撤销 {user} 的这份订阅吗？',
+      revokePackHint: '仅撤销本单，其他订单的额度和到期时间不变。本单无法单独恢复，撤销不会自动退款。',
+      revokeLastPackHint: '这是该套餐的最后一份。撤销后可在已撤销列表中恢复，不会自动退款。',
+      packChanged: '本单已变更或失效，请刷新后重新选择。',
+      packRevoked: '已撤销本单',
       restoreSubscription: '恢复订阅',
       allStatus: '全部状态',
       allGroups: '全部分组',
@@ -856,7 +862,7 @@ export default {
           resetQuota: '重置配额',
           resetQuotaDesc: '将日/周/月用量归零，重新开始计算',
           revoke: '撤销',
-          revokeDesc: '立即终止该用户的订阅，可在已撤销列表中恢复'
+          revokeDesc: '同一套餐有多份订阅时，翻到目标订单后点“撤销本单”。批量撤销会停用所选订阅的全部份额。'
         },
         tip: '提示：订阅分组下拉列表中只会显示计费类型为「订阅」且状态为「正常」的分组。如果没有可选项，请先到分组管理中创建。'
       }

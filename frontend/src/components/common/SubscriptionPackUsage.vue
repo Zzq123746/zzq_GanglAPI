@@ -28,7 +28,11 @@
         <span v-if="pack.resets_at">{{ t('payment.packs.resets', { date: formatDateTimeToMinute(pack.resets_at) }) }}</span>
         <span v-else>{{ t('payment.packs.starts', { date: formatDateTimeToMinute(pack.starts_at) }) }}</span>
       </div>
-      <p v-if="!compact && summary.packs.length > 1" class="text-xs leading-5 text-gray-500 dark:text-gray-400">
+      <p v-if="switchMessage" role="status" class="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+        <Icon name="checkCircle" size="sm" aria-hidden="true" />
+        {{ switchMessage }}
+      </p>
+      <p v-if="!compact && !switchMessage && summary.packs.length > 1 && summary.remaining_usd > 0" class="text-xs leading-5 text-gray-500 dark:text-gray-400">
         {{ t('payment.packs.priority') }}
       </p>
     </template>
@@ -50,14 +54,28 @@ const summary = computed(() => props.subscription.pack_summary)
 const pack = computed(() => summary.value?.packs[props.page])
 const percent = computed(() => pack.value?.amount_usd
   ? Math.min(100, pack.value.used_usd / pack.value.amount_usd * 100) : 0)
+const currentPage = computed(() => firstUsablePack(props.subscription))
 const state = computed(() => {
-  if (percent.value >= 100) return 'spent'
+  if (percent.value >= 100) return 'packSpent'
   if (pack.value && Date.parse(pack.value.starts_at) > Date.now()) return 'scheduled'
   if (props.subscription.status !== 'active') return 'inactive'
-  return firstUsablePack(props.subscription) === props.page ? 'current' : 'waiting'
+  return currentPage.value === props.page ? 'current' : 'waiting'
 })
-const stateColor = computed(() => state.value === 'current'
-  ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400')
+const switchMessage = computed(() => {
+  const active = currentPage.value
+  if (active < 0 || props.subscription.status !== 'active') return ''
+  if (state.value === 'packSpent' && props.page < active) {
+    return t('payment.packs.switched', { page: active + 1 })
+  }
+  const previous = summary.value?.packs[active - 1]
+  return state.value === 'current' && previous && previous.used_usd >= previous.amount_usd
+    ? t('payment.packs.previousSpent', { previous: active, page: active + 1 })
+    : ''
+})
+const stateColor = computed(() => {
+  if (state.value === 'packSpent') return 'font-semibold text-amber-700 dark:text-amber-400'
+  return state.value === 'current' ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400'
+})
 const barColor = computed(() => percent.value >= 100 ? 'bg-gray-400' : percent.value >= 90 ? 'bg-red-500' : percent.value >= 70 ? 'bg-amber-500' : 'bg-green-500')
 function money(amount: number) {
   return amount > 0 && amount < 0.01 ? '< $0.01' : '$' + amount.toFixed(2)

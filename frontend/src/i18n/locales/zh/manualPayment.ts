@@ -6,7 +6,7 @@ export default {
   "alipayQRCode": "支付宝收款码",
   "wxpayQRCode": "微信收款码",
   "scanTitle": "扫码付款",
-  "subscriptionRemarkWarning": "不备注订单号不开启订阅！！！",
+  "subscriptionRemarkWarning": "不备注订单号不授权订阅！！！",
   "remarkTitle": "订单号（转账备注必填）",
   "waiting": "付款后请等待管理员核实到账。确认后系统会自动充值、开通或续订。",
   "adminReceiptHint": "管理员：请先在微信或支付宝账单核实收款，再到订单管理找到上方订单号，点击「核实到账」。",

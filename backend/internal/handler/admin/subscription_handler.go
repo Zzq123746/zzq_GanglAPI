@@ -267,6 +267,26 @@ func (h *SubscriptionHandler) ResetQuota(c *gin.Context) {
 	response.Success(c, adminSubscriptionResponse(c, dto.UserSubscriptionFromServiceAdmin(sub)))
 }
 
+// RevokePack revokes one grant without falling back to whole-subscription revocation.
+func (h *SubscriptionHandler) RevokePack(c *gin.Context) {
+	role, ok := middleware2.GetUserRoleFromContext(c)
+	if !ok || role != service.RoleAdmin || c.GetString("auth_method") != service.AuditAuthMethodJWT {
+		response.Error(c, 403, "Administrator session required")
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	key := c.Param("pack_key")
+	if err != nil || id <= 0 || len(key) != 64 {
+		response.BadRequest(c, "Invalid subscription or pack identifier")
+		return
+	}
+	if err := h.subscriptionService.RevokeSubscriptionPack(c.Request.Context(), id, key); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"message": "Subscription pack revoked successfully"})
+}
+
 // Revoke handles revoking a subscription.
 // POST /api/v1/admin/subscriptions/:id/revoke
 // DELETE /api/v1/admin/subscriptions/:id is kept for backward compatibility.

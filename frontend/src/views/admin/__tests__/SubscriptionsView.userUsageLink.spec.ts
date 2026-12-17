@@ -4,7 +4,9 @@ import { defineComponent } from 'vue'
 
 import SubscriptionsView from '../SubscriptionsView.vue'
 
-const { listSubscriptions, assignSubscription, getAllGroups, listUsers, searchUsageUsers, showError } = vi.hoisted(() => ({
+const { listSubscriptions, assignSubscription, getAllGroups, listUsers, searchUsageUsers, showError, revoke, revokePack } = vi.hoisted(() => ({
+  revoke: vi.fn(),
+  revokePack: vi.fn(),
   listSubscriptions: vi.fn(),
   assignSubscription: vi.fn(),
   showError: vi.fn(),
@@ -15,7 +17,7 @@ const { listSubscriptions, assignSubscription, getAllGroups, listUsers, searchUs
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
-    subscriptions: { list: listSubscriptions, assign: assignSubscription },
+    subscriptions: { list: listSubscriptions, assign: assignSubscription, revoke, revokePack },
     groups: { getAll: getAllGroups },
     users: { list: listUsers },
     usage: { searchUsers: searchUsageUsers }
@@ -48,6 +50,7 @@ const DataTableStub = {
         <slot name="cell-user" :row="row" />
         <slot name="cell-usage" :row="row" />
         <slot name="cell-expires_at" :row="row" />
+        <slot name="cell-actions" :row="row" />
       </div>
     </div>
   `
@@ -108,7 +111,6 @@ describe('admin subscription users', () => {
           props: ['show'],
           template: '<div v-if="show"><slot /><slot name="footer" /></div>'
         },
-        ConfirmDialog: true,
         EmptyState: true,
         Select: true,
         GroupBadge: true,
@@ -117,6 +119,50 @@ describe('admin subscription users', () => {
         Teleport: true
       }
     }
+  })
+
+  it('revokes the displayed order and keeps the remaining pack in the row', async () => {
+    const first = { pack_key: 'first', amount_usd: 50, used_usd: 33.81, starts_at: '2026-01-01T10:00:00Z', expires_at: '2097-01-31T10:00:00Z' }
+    const second = { ...first, pack_key: 'second', used_usd: 0, expires_at: '2098-02-02T10:00:00Z' }
+    const row = { id: 27, user_id: 17, status: 'active', expires_at: second.expires_at }
+    listSubscriptions.mockResolvedValueOnce({
+      items: [{ ...row, pack_summary: { packs: [first, second], amount_usd: 100, remaining_usd: 66.19 } }],
+      total: 1, pages: 1,
+    }).mockResolvedValueOnce({
+      items: [{ ...row, pack_summary: { packs: [first], amount_usd: 50, remaining_usd: 16.19 } }],
+      total: 1, pages: 1,
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[aria-label="payment.packs.next"]').trigger('click')
+    const buttons = () => wrapper.findAll('button').filter(b => b.text() === 'admin.subscriptions.revokePack')
+    await buttons()[0].trigger('click')
+    expect(wrapper.text()).toContain('admin.subscriptions.revokePackHint')
+    expect(revokePack).not.toHaveBeenCalled()
+    await buttons()[1].trigger('click')
+    await flushPromises()
+    expect(revokePack).toHaveBeenCalledWith(27, 'second')
+    expect(revoke).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('$16.19')
+    expect(wrapper.text()).toContain('$33.81 / $50.00')
+    expect(wrapper.find('[aria-label="payment.packs.next"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not fall back to full revocation when a pack key is missing', async () => {
+    listSubscriptions.mockResolvedValueOnce({
+      items: [{ id: 5, user_id: 17, status: 'active', pack_summary: { packs: [
+        { amount_usd: 50, used_usd: 1, starts_at: '2026-01-01', expires_at: '2098-02-02' },
+      ], amount_usd: 50, remaining_usd: 49 } }],
+      total: 1, pages: 1,
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'admin.subscriptions.revokePack')!.trigger('click')
+    expect(showError).toHaveBeenCalledWith('admin.subscriptions.packChanged')
+    expect(revoke).not.toHaveBeenCalled()
+    expect(revokePack).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('pages quota and expiry together without switching another user’s row', async () => {

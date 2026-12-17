@@ -263,7 +263,7 @@
                       <span v-else>{{ t('userSubscriptions.noExpiration') }}</span>
                     </div>
                   </div>
-                  <span class="badge badge-success shrink-0 text-[10px]">{{ t(sub.pack_summary?.remaining_usd === 0 ? 'payment.packs.spent' : 'userSubscriptions.status.active') }}</span>
+                  <span class="badge badge-success shrink-0 text-[10px]">{{ t(packStatusKey(sub) ?? 'userSubscriptions.status.active') }}</span>
                 </div>
               </div>
             </div>
@@ -381,6 +381,7 @@ import { platformAccentBarClass, platformBadgeLightClass, platformLabel } from '
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import SubscriptionPlanDetails from '@/components/payment/SubscriptionPlanDetails.vue'
 import { packQuota, planCredit } from '@/components/payment/subscriptionCredit'
+import { packStatusKey } from '@/composables/useSubscriptionPacks'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
@@ -1322,7 +1323,7 @@ onMounted(async () => {
   --billing-receipt: #111f34;
   --billing-tint: #203956;
 }
-.billing-workspace.manual-payment-workspace {
+.dark .billing-workspace.manual-payment-workspace {
   background: radial-gradient(ellipse at top, #131e30, transparent 64%), #0d1118;
 }
 .manual-payment-workspace :deep(.workspace-backdrop) { visibility: hidden; }

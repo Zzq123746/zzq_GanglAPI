@@ -10,6 +10,15 @@ export function firstUsablePack(sub: UserSubscription): number {
   ) ?? -1
 }
 
+export function packStatusKey(sub: UserSubscription) {
+  const summary = sub.pack_summary
+  if (sub.status !== 'active' || summary?.remaining_usd !== 0) return null
+  if (summary.packs.length > 1 && summary.packs.every(p => p.used_usd >= p.amount_usd)) {
+    return 'payment.packs.allSpent'
+  }
+  return summary.packs.some(p => p.used_usd < p.amount_usd) ? 'payment.packs.scheduled' : 'payment.packs.spent'
+}
+
 // The page only controls the view. The server chooses which pack to charge.
 export function useSubscriptionPacks() {
   const pages = ref<Record<number, number>>({})

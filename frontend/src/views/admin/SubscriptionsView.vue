@@ -416,7 +416,7 @@
                     : 'badge-danger'
               ]"
             >
-              {{ value === 'active' && row?.pack_summary?.remaining_usd === 0 ? t('payment.packs.spent') : t(`admin.subscriptions.status.${value}`) }}
+              {{ t(packStatusKey(row) ?? `admin.subscriptions.status.${value}`) }}
             </span>
           </template>
 
@@ -442,10 +442,11 @@
               <button
                 v-if="row.status === 'active'"
                 @click="handleRevoke(row)"
+                :disabled="revoking"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
                 <Icon name="ban" size="sm" />
-                <span class="text-xs">{{ t('admin.subscriptions.revoke') }}</span>
+                <span class="text-xs">{{ t(row.pack_summary?.packs.length ? 'admin.subscriptions.revokePack' : 'admin.subscriptions.revoke') }}</span>
               </button>
               <button
                 v-if="row.status === 'revoked'"
@@ -731,14 +732,26 @@
     <!-- Revoke Confirmation Dialog -->
     <ConfirmDialog
       :show="showRevokeDialog"
-      :title="t('admin.subscriptions.revokeSubscription')"
-      :message="t('admin.subscriptions.revokeConfirm', { user: revokingSubscription?.user?.email })"
-      :confirm-text="t('admin.subscriptions.revoke')"
+      :title="t(revokingPack ? 'admin.subscriptions.revokePack' : 'admin.subscriptions.revokeSubscription')"
+      :message="t(revokingPack ? 'admin.subscriptions.revokePackConfirm' : 'admin.subscriptions.revokeConfirm', { user: revokeUser })"
+      :confirm-text="revoking ? t('common.processing') : t(revokingPack ? 'admin.subscriptions.revokePack' : 'admin.subscriptions.revoke')"
       :cancel-text="t('common.cancel')"
       :danger="true"
       @confirm="confirmRevoke"
-      @cancel="showRevokeDialog = false"
-    />
+      @cancel="!revoking && (showRevokeDialog = false)"
+    >
+      <template v-if="revokingPack">
+        <div class="space-y-2 rounded-lg bg-gray-50 p-3 text-sm text-gray-800 dark:bg-dark-700 dark:text-gray-100">
+          <div class="flex items-center justify-between gap-2 font-semibold">
+            <span class="break-all">{{ revokingSubscription?.group?.name }}</span>
+            <span class="shrink-0">{{ t('payment.packs.page', { page: revokingPack.page, count: revokingPack.count }) }}</span>
+          </div>
+          <p>{{ t('payment.packs.used') }} ${{ revokingPack.used_usd.toFixed(2) }} / ${{ revokingPack.amount_usd.toFixed(2) }}</p>
+          <p>{{ t('payment.packs.expires') }} {{ formatDateTimeToMinute(revokingPack.expires_at) }}</p>
+        </div>
+        <p class="text-sm text-red-700 dark:text-red-300">{{ t(revokingPack.count === 1 ? 'admin.subscriptions.revokeLastPackHint' : 'admin.subscriptions.revokePackHint') }}</p>
+      </template>
+    </ConfirmDialog>
 
     <!-- Restore Confirmation Dialog -->
     <ConfirmDialog
@@ -848,7 +861,7 @@ import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
-import type { AdminUser, UserSubscription, Group, GroupPlatform, SubscriptionType } from '@/types'
+import type { AdminUser, UserSubscription, SubscriptionQuotaPack, Group, GroupPlatform, SubscriptionType } from '@/types'
 import type { SimpleUser } from '@/api/admin/usage'
 import type { SubscriptionBulkAction, SubscriptionBulkActionResult, BulkAssignSubscriptionResult } from '@/api/admin/subscriptions'
 import { useTableSelection } from '@/composables/useTableSelection'
@@ -868,7 +881,7 @@ import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import Icon from '@/components/icons/Icon.vue'
 import SubscriptionPackUsage from '@/components/common/SubscriptionPackUsage.vue'
-import { useSubscriptionPacks } from '@/composables/useSubscriptionPacks'
+import { packStatusKey, useSubscriptionPacks } from '@/composables/useSubscriptionPacks'
 import {
   getRemainingDurationParts,
   getRemainingExpiryDuration,
@@ -1098,6 +1111,13 @@ const resettingSubscription = ref<UserSubscription | null>(null)
 const resettingQuota = ref(false)
 const extendingSubscription = ref<UserSubscription | null>(null)
 const revokingSubscription = ref<UserSubscription | null>(null)
+const revoking = ref(false)
+const revokingPack = ref<(SubscriptionQuotaPack & { page: number; count: number; pack_key: string }) | null>(null)
+const revokeUser = computed(() => {
+  const sub = revokingSubscription.value
+  if (!sub) return ''
+  return [sub.user?.username, sub.user?.email].filter(Boolean).join(' · ') || '#' + sub.user_id
+})
 const restoringSubscription = ref<UserSubscription | null>(null)
 
 const assignForm = reactive({
@@ -1437,22 +1457,50 @@ const handleExtendSubscription = async () => {
 }
 
 const handleRevoke = (subscription: UserSubscription) => {
+  const packs = subscription.pack_summary?.packs
+  revokingPack.value = null
+  if (packs?.length) {
+    const index = pageFor(subscription)
+    const pack = packs[index]
+    if (!pack?.pack_key) {
+      appStore.showError(t('admin.subscriptions.packChanged'))
+      return
+    }
+    revokingPack.value = { ...pack, pack_key: pack.pack_key, page: index + 1, count: packs.length }
+  }
   revokingSubscription.value = subscription
   showRevokeDialog.value = true
 }
 
 const confirmRevoke = async () => {
-  if (!revokingSubscription.value) return
-
+  if (!revokingSubscription.value || revoking.value) return
+  const id = revokingSubscription.value.id
+  const pack = revokingPack.value
+  revoking.value = true
   try {
-    await adminAPI.subscriptions.revoke(revokingSubscription.value.id)
-    appStore.showSuccess(t('admin.subscriptions.subscriptionRevoked'))
+    if (pack) {
+      await adminAPI.subscriptions.revokePack(id, pack.pack_key)
+    } else {
+      await adminAPI.subscriptions.revoke(id)
+    }
+    appStore.showSuccess(t(pack ? 'admin.subscriptions.packRevoked' : 'admin.subscriptions.subscriptionRevoked'))
     showRevokeDialog.value = false
     revokingSubscription.value = null
-    loadSubscriptions()
+    delete pages.value[id]
+    removeSelectedIds([id])
+    await loadSubscriptions()
   } catch (error: any) {
+    if (pack && [404, 409].includes(error.response?.status ?? error.status)) {
+      showRevokeDialog.value = false
+      appStore.showError(t('admin.subscriptions.packChanged'))
+      delete pages.value[id]
+      await loadSubscriptions()
+      return
+    }
     appStore.showError(error.response?.data?.detail || t('admin.subscriptions.failedToRevoke'))
     console.error('Error revoking subscription:', error)
+  } finally {
+    revoking.value = false
   }
 }
 

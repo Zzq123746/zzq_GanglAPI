@@ -772,6 +772,7 @@ type Setting struct {
 // Only grant amounts and dates are visible to subscribers. Order identifiers,
 // refund state and payment details stay internal.
 type SubscriptionQuotaPack struct {
+	PackKey   string     `json:"pack_key,omitempty"` // Admin only
 	StartsAt  time.Time  `json:"starts_at"`
 	ExpiresAt time.Time  `json:"expires_at"`
 	ResetsAt  *time.Time `json:"resets_at,omitempty"`

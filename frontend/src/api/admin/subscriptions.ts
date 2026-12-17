@@ -160,6 +160,10 @@ export async function revoke(id: number): Promise<{ message: string }> {
   return data
 }
 
+export async function revokePack(id: number, packKey: string): Promise<void> {
+  await apiClient.post(`/admin/subscriptions/${id}/packs/${encodeURIComponent(packKey)}/revoke`)
+}
+
 /**
  * Restore revoked subscription
  * @param id - Subscription ID
@@ -238,6 +242,7 @@ export const subscriptionsAPI = {
   bulkAction,
   extend,
   revoke,
+  revokePack,
   restore,
   resetQuota,
   listByGroup,
