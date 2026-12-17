@@ -38,6 +38,40 @@ class SyncTests(unittest.TestCase):
         self.assertIsNone(sync.resolve_file("feature.go", text + disputed))
         self.assertIsNone(sync.resolve_file("feature.go", text.replace("\nA\n", "\n")))
 
+    def test_expanded_replacements_keep_both_sides_without_guessing(self):
+        text = "<<<<<<< ours\nA1\nA2\nb\n||||||| base\na\nb\n=======\na\nB\n>>>>>>> theirs\n"
+        self.assertEqual(sync.resolve_file("feature.go", text), "A1\nA2\nB\n")
+        for unsafe in [text.replace("a\nB", "X\nB"), text.replace("A1", "a"), text.replace("a\nb", "a\na")]:
+            self.assertIsNone(sync.resolve_file("feature.go", unsafe))
+
+    def test_merge_from_advancing_main_resolves_disjoint_hunks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git(root, "init", "-b", "main")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.com")
+            file = root / "feature.go"
+            file.write_text("a\nb\n")
+            git(root, "add", ".")
+            git(root, "commit", "-m", "base")
+            git(root, "switch", "-c", "upgrade")
+            file.write_text("A\nb\n")
+            git(root, "commit", "-am", "upgrade")
+            git(root, "switch", "main")
+            file.write_text("a\nB\n")
+            git(root, "commit", "-am", "custom")
+            advanced = git(root, "rev-parse", "HEAD")
+            git(root, "switch", "upgrade")
+            previous = os.getcwd()
+            try:
+                os.chdir(root)
+                result = subprocess.run(["git", "-c", "merge.conflictStyle=diff3", "merge", "--no-commit", advanced])
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(sync.resolve_index(1, merging=True), ([], ["feature.go"]))
+                self.assertEqual(file.read_text(), "A\nB\n")
+            finally:
+                os.chdir(previous)
+
     def test_only_open_bot_branches_in_the_same_repo_are_managed(self):
         pr = dict(base={"ref": "main"}, state="open", head={"repo": {"full_name": "owner/app"}},
                   user={"login": "github-actions[bot]"})
@@ -181,6 +215,17 @@ class SyncTests(unittest.TestCase):
                         self.assertFalse((local / ".github/gangl/v1.2.4.patch").exists())
                         self.assertTrue(any(path == "graphql" for _, path, _ in calls))
                         self.assertTrue(any(path.endswith("dispatches") for _, path, _ in calls))
+                        verified = git(local, "rev-parse", "HEAD")
+                        git(local, "switch", "main")
+                        (local / "custom.txt").write_text("new customization\n")
+                        git(local, "commit", "-am", "another update")
+                        advanced = git(local, "rev-parse", "HEAD")
+                        refreshed = sync.refresh_upgrade("upstream/v1.2.4", verified, "upgrade")
+                        for parent in (advanced, verified):
+                            git(local, "merge-base", "--is-ancestor", parent, refreshed)
+                        self.assertEqual((local / "custom.txt").read_text(), "new customization\n")
+                        self.assertEqual((local / feature).read_text(), "A\nB\n")
+                        self.assertEqual(git(remote, "rev-parse", "refs/heads/upstream/v1.2.4"), refreshed)
                         self.assertEqual(sum(path.endswith("/pulls") for _, path, _ in calls), 1)
                         return
             finally:

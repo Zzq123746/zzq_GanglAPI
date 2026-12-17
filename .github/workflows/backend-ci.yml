@@ -3,15 +3,15 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   shell:
-    # The container CLI is mocked. Keep native BSD tools and use a different
-    # macOS runner pool on re-run if GitHub cannot assign the first job.
-    runs-on: ${{ github.run_attempt == '1' && 'macos-latest' || 'macos-26-intel' }}
+    # Retain native coverage on manual runs, without queueing pushes on macOS.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && 'macos-latest' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts

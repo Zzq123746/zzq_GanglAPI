@@ -17,6 +17,14 @@ def run(args):
     return subprocess.check_output(args, text=True).strip()
 
 
+def install_programs(directory):
+    for name in ("agent.py", "install.py"):
+        target = directory / name
+        staged = directory / (name + ".new")
+        shutil.copy2(Path(__file__).with_name(name), staged)
+        os.replace(staged, target)
+
+
 def enable_service(config_path, update_now):
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     try:
@@ -57,8 +65,16 @@ def main():
     subprocess.run(["systemctl", "--version"], check=True, stdout=subprocess.DEVNULL)
     config_path = Path("/etc/gangl-updater/config.json")
     if config_path.exists():
+        config = read_json(config_path)
+        status = Path(config["bridge"]) / "status.json"
+        if ((Path(config["state_dir"]) / "pending.json").exists()
+                or (status.exists() and read_json(status).get("state") in ("queued", "running"))):
+            raise SystemExit("Wait for the current update to finish before upgrading the agent.")
+        install_programs(Path("/opt/gangl-updater"))
+        if not args.update_now:
+            subprocess.run(["systemctl", "restart", "gangl-updater"], check=True)
         enable_service(config_path, args.update_now)
-        print("Existing updater configuration retained. Service enabled.")
+        print("Updater upgraded. Existing configuration retained.")
         return
     app = json.loads(run(["docker", "inspect", args.container]))[0]
     labels = app["Config"].get("Labels") or {}
@@ -96,8 +112,7 @@ def main():
     if env.exists():
         shutil.copy2(env, backup / "environment.env")
     atomic_json(backup / "application.json", {"image": app["Image"], "container": args.container, "project": project, "service": service})
-    for name in ("agent.py", "install.py"):
-        shutil.copy2(Path(__file__).with_name(name), install_dir / name)
+    install_programs(install_dir)
     atomic_json(override, {"services": {service: {
         # Keep the exact running image while adding the bridge, even if its tag moved.
         "image": app["Image"],

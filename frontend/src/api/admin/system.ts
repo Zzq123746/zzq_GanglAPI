@@ -23,7 +23,18 @@ export interface VersionInfo {
   managed_update?: ManagedUpdateStatus
 }
 
+export type SyncPhase = 'checking' | 'detected' | 'syncing' | 'testing' | 'merging' | 'building' | 'ready' | 'delayed' | 'conflict' | 'failed' | 'unavailable'
+
 export interface ManagedUpdateStatus {
+  sync?: {
+    phase: SyncPhase
+    official_version?: string
+    checked_at?: string
+    cloud_at?: string
+    run_id?: number
+  }
+  backup_ready?: boolean
+  watchdog?: 'monitoring' | 'enabled' | 'triggered' | 'failed'
   state: 'idle' | 'queued' | 'running' | 'succeeded' | 'failed'
   phase: string
   message: string

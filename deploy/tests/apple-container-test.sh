@@ -5,6 +5,9 @@ set -euo pipefail
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(cd "${TEST_DIR}/.." && pwd)"
 SCRIPT="${DEPLOY_DIR}/apple-container.sh"
+if [[ "$(uname -s)" == Linux ]]; then
+    export PATH="${TEST_DIR}/fixtures/linux:${PATH}"
+fi
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sub2api-apple-test.XXXXXX")"
 STATE_DIR="${TEST_ROOT}/state"
 ENV_FILE="${TEST_ROOT}/sub2api.env"

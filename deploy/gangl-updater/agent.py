@@ -4,6 +4,7 @@ import argparse
 import copy
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 
 def utcnow():
@@ -120,6 +122,35 @@ class GitHub:
         return None
 
 
+def release_label(release):
+    return f"{release['version']}-r{release['sequence']}"
+
+
+def digest(path):
+    checksum = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            checksum.update(block)
+    return checksum.hexdigest()
+
+
+def dispatch_sync(token):
+    # No caller-controlled endpoint, workflow, ref, or inputs. Never redirect
+    # this credential to an asset host or a different repository.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            raise ValueError("Unexpected dispatch redirect")
+
+    endpoint = "https://api.github.com/repos/Zzq123746/zzq_GanglAPI/actions/workflows/gangl-upstream.yml/dispatches"
+    request = urllib.request.Request(endpoint, data=b'{"ref":"main"}', headers={
+        "User-Agent": "GanglAPI-Sync-Watchdog", "Content-Type": "application/json",
+        "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+    })
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
+        if response.status not in (200, 204):
+            raise RuntimeError("Sync dispatch failed")
+
+
 class Updater:
     def __init__(self, config, runner=None):
         self.config = config
@@ -137,10 +168,11 @@ class Updater:
             "release_url": "", "updated_at": utcnow(),
         }
         self.github = GitHub(config["repository"], os.environ.get("GANGL_GITHUB_TOKEN", ""))
+        self.dispatch_token = os.environ.pop("GANGL_SYNC_DISPATCH_TOKEN", "")
         self.state = read_json(self.state_path) if self.state_path.exists() else {}
 
-    def command(self, args, timeout=120, stdout=None):
-        result = self.run_command(args, cwd=self.config["working_dir"], stdin=subprocess.DEVNULL,
+    def command(self, args, timeout=120, stdout=None, stdin=subprocess.DEVNULL):
+        result = self.run_command(args, cwd=self.config["working_dir"], stdin=stdin,
                                   stdout=stdout or subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         if result.returncode:
             # No environment values or raw Docker errors are sent to the web UI.
@@ -174,10 +206,39 @@ class Updater:
         self.release = release
         sequence = self.state.get("sequence", 0)
         has_update = bool(release and release["commit"] != running_commit and release["sequence"] > sequence)
-        self.publish(current_version=version, latest_version=release["version"] if release else version,
+        self.publish(current_version=version, latest_version=release_label(release) if release else version,
                      has_update=has_update, release_url=release.get("release_url", "") if release else "")
         if self.status["state"] == "failed" and self.status["phase"] == "checking":
             self.publish(state="idle", phase="idle", message="")
+
+    def watchdog(self):
+        if not self.release or self.config["repository"] != "Zzq123746/zzq_GanglAPI":
+            return
+        token = self.dispatch_token
+        official = self.github.get("https://api.github.com/repos/Wei-Shaw/sub2api/releases/latest")
+        tag = official.get("tag_name", "")
+        if official.get("prerelease") or official.get("draft") or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+            raise ValueError("Invalid stable release")
+        state = "enabled" if token else "monitoring"
+        if token and tuple(map(int, tag[1:].split("."))) > tuple(map(int, self.release["version"].split("."))):
+            marker = self.state_dir / "last-dispatch.json"
+            last = read_json(marker) if marker.exists() else {}
+            if time.time() - last.get("time", 0) >= 1800:
+                # Let normal cloud checks and any running upgrade finish first.
+                runs = self.github.get("https://api.github.com/repos/Zzq123746/zzq_GanglAPI/actions/runs?per_page=30")
+                for run in runs["workflow_runs"]:
+                    if run["path"] not in (".github/workflows/gangl-upstream.yml", ".github/workflows/gangl-release.yml"):
+                        continue
+                    if run["head_branch"] not in ("main", "upstream/" + tag):
+                        continue
+                    when = dt.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")).timestamp()
+                    if time.time() - when < (5400 if run["status"] != "completed" else 900):
+                        break
+                else:
+                    dispatch_sync(token)
+                    atomic_json(marker, {"time": time.time(), "tag": tag})
+                    state = "triggered"
+        self.publish(watchdog=state)
 
     def take_request(self):
         request = self.bridge / "request.json"
@@ -193,17 +254,26 @@ class Updater:
             return None
         return data["id"]
 
+    def postgres(self, script, *args, stdin=subprocess.DEVNULL, stdout=None):
+        return self.command(["docker", "exec", "-i", self.config["postgres_container"],
+                             "sh", "-ec", script, "gangl", *args],
+                            timeout=900, stdin=stdin, stdout=stdout)
+
     def backup(self, operation):
         destination = self.state_dir / "backups" / operation
         destination.mkdir(parents=True, mode=0o700)
         with (destination / "database.dump").open("xb") as out:
-            self.command(["docker", "exec", self.config["postgres_container"], "sh", "-c",
-                          'exec pg_dump -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-sub2api}" -Fc'],
-                         timeout=600, stdout=out)
+            environment = read_json(self.override)["services"][self.config["service"]].get("environment", {})
+            database = environment.get("DATABASE_DBNAME", "")
+            self.postgres('exec pg_dump -U "${POSTGRES_USER:-postgres}" -d "${1:-${POSTGRES_DB:-sub2api}}" -Fc',
+                          database, stdout=out)
             out.flush()
             os.fsync(out.fileno())
         if (destination / "database.dump").stat().st_size < 32:
             raise RuntimeError("Database backup is empty")
+        with (destination / "database.dump").open("rb") as source:
+            self.postgres("exec pg_restore --list", stdin=source, stdout=subprocess.DEVNULL)
+        atomic_json(destination / "database.json", {"sha256": digest(destination / "database.dump")})
         shutil.copy2(self.override, destination / "compose-updater.json")
         for index, file in enumerate(self.config["compose_files"]):
             shutil.copy2(file, destination / f"compose-{index}.yaml")
@@ -219,6 +289,64 @@ class Updater:
                 with (destination / f"app-data-{index}.tar").open("xb") as out:
                     self.command(["tar", "-C", str(source), "-cf", "-", "."], timeout=600, stdout=out)
         return destination
+
+    def recovery_dir(self, operation):
+        if not re.fullmatch(r"[a-zA-Z0-9-]{1,80}", operation):
+            raise ValueError("Invalid operation ID")
+        if (self.state_dir / "pending.json").exists():
+            raise RuntimeError("Finish interrupted update recovery first")
+        return self.state_dir / "backups" / operation
+
+    def restore_copy(self, operation):
+        directory = self.recovery_dir(operation)
+        archive = directory / "database.dump"
+        if digest(archive) != read_json(directory / "database.json")["sha256"]:
+            raise ValueError("Backup checksum mismatch")
+        name = "gangl_restore_" + uuid.uuid4().hex
+        self.postgres('exec createdb -U "${POSTGRES_USER:-postgres}" -T template0 "$1"', name)
+        print("Isolated database:", name, flush=True)
+        with archive.open("rb") as source:
+            self.postgres('exec pg_restore -U "${POSTGRES_USER:-postgres}" -d "$1" --exit-on-error --single-transaction',
+                          name, stdin=source)
+        atomic_json(directory / "restored.json", {"database": name})
+        return name
+
+    def activate_copy(self, operation, confirm):
+        directory = self.recovery_dir(operation)
+        name = read_json(directory / "restored.json")["database"]
+        if not re.fullmatch(r"gangl_restore_[0-9a-f]{32}", name) or confirm != name:
+            raise ValueError("Confirm the exact isolated database name")
+        original = read_json(self.override)
+        updated = copy.deepcopy(original)
+        app = updated["services"][self.config["service"]]
+        if app["environment"].get("DATABASE_DBNAME") == name:
+            raise ValueError("Recovery database already active")
+        app["environment"]["DATABASE_DBNAME"] = name
+        image = self.container()["Image"]
+        # Preserve both databases. Only change the application connection.
+        atomic_json(directory / "before-activation.json", original)
+        pending = self.state_dir / "activation.json"
+        atomic_json(pending, {"override": original, "image": image})
+        try:
+            atomic_json(self.override, updated)
+            self.recreate()
+            self.wait_healthy(image)
+            actual = self.container()["Config"]["Env"]
+            if "DATABASE_DBNAME=" + name not in actual:
+                raise RuntimeError("Application did not select the recovery database")
+            pending.unlink()
+        except Exception:
+            self.recover_activation()
+            raise
+
+    def recover_activation(self):
+        pending = self.state_dir / "activation.json"
+        if pending.exists():
+            saved = read_json(pending)
+            atomic_json(self.override, saved["override"])
+            self.recreate()
+            self.wait_healthy(saved["image"])
+            pending.unlink()
 
     def wait_healthy(self, image, timeout=180):
         deadline = time.monotonic() + timeout
@@ -241,7 +369,7 @@ class Updater:
         old_image = None
         backup = None
         try:
-            self.publish(state="running", phase="checking", message="正在检查 GanglAPI 发布版本", operation_id=operation)
+            self.publish(state="running", phase="checking", message="正在检查 GanglAPI 发布版本", operation_id=operation, backup_ready=False)
             self.check()
             if not self.status["has_update"]:
                 self.publish(state="succeeded", phase="complete", message="当前已是最新发布版本")
@@ -263,6 +391,7 @@ class Updater:
             self.publish(phase="backing_up", message="正在备份数据库和站点文件")
             self.command(self.compose() + ["stop", "-t", "45", self.config["service"]], timeout=70)
             backup = self.backup(operation)
+            self.publish(backup_ready=True)
             journal.update(phase="backed_up", backup=str(backup))
             atomic_json(self.state_dir / "pending.json", journal)
             next_override = copy.deepcopy(old_override)
@@ -279,7 +408,7 @@ class Updater:
             atomic_json(self.state_path, self.state)
             (self.state_dir / "pending.json").unlink()
             self.publish(state="succeeded", phase="complete", message="更新完成",
-                         current_version=target["version"], has_update=False)
+                         current_version=release_label(target), has_update=False)
         except Exception:
             logging.exception("Update operation %s failed", operation)
             if old_override:
@@ -301,11 +430,14 @@ class Updater:
             self.publish(state="failed", phase="failed", message=message)
 
     def recover_interrupted(self):
+        self.recover_activation()
         pending = self.state_dir / "pending.json"
         if not pending.exists():
             return
         journal = read_json(pending)
         target = journal["target"]
+        self.publish(operation_id=journal.get("operation", ""), backup_ready=bool(journal.get("backup")
+                     and (Path(journal["backup"]) / "database.json").exists()))
         try:
             container = self.container()
             labels = container["Config"].get("Labels") or {}
@@ -328,7 +460,7 @@ class Updater:
 
     def serve(self):
         self.recover_interrupted()
-        next_check = 0
+        next_check = next_watchdog = 0
         while True:
             active = self.worker and self.worker.is_alive()
             if not active and not (self.state_dir / "pending.json").exists():
@@ -345,6 +477,14 @@ class Updater:
                     except Exception:
                         logging.exception("Release check failed")
                         self.publish(has_update=False, state="failed", phase="checking", message="暂时无法检查新版本，请稍后刷新")
+                    else:
+                        if time.monotonic() >= next_watchdog:
+                            try:
+                                self.watchdog()
+                            except Exception:
+                                logging.exception("Backup upstream check failed")
+                                self.publish(watchdog="failed")
+                            next_watchdog = time.monotonic() + 900
                     # Public repositories allow 60 unauthenticated API calls/hour.
                     # Each check fetches the release list and its manifest.
                     next_check = time.monotonic() + 300
@@ -355,13 +495,23 @@ class Updater:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="/etc/gangl-updater/config.json")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--restore-copy", metavar="OPERATION")
+    action.add_argument("--activate-copy", metavar="OPERATION")
+    parser.add_argument("--confirm-database", metavar="NAME")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     os.umask(0o077)
     config = read_json(args.config)
     lock = open(Path(config["state_dir"]) / "agent.lock", "a")
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    Updater(config).serve()
+    updater = Updater(config)
+    if args.restore_copy:
+        updater.restore_copy(args.restore_copy)
+    elif args.activate_copy:
+        updater.activate_copy(args.activate_copy, args.confirm_database)
+    else:
+        updater.serve()
 
 
 if __name__ == "__main__":

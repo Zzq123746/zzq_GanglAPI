@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Implement the -extract subset used by the mocked Apple container tests."""
+import json
+import sys
+
+if sys.argv[1] != "-extract" or sys.argv[4:] != ["-o", "-", "-"] or sys.argv[3] not in ("raw", "json"):
+    sys.exit("Unsupported plutil options")
+item = json.load(sys.stdin)
+for key in sys.argv[2].split("."):
+    item = item[int(key)] if isinstance(item, list) else item[key]
+print(json.dumps(item, separators=(",", ":")) if sys.argv[3] == "json" else item)

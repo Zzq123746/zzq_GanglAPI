@@ -69,6 +69,26 @@ describe('managed update detection', () => {
     expect(performUpdate).not.toHaveBeenCalled()
   })
 
+  it('labels cloud progress without enabling installation and alerts once per incident', async () => {
+    const cloud = { ...info, current_version: '0.2.29-r73', latest_version: '0.2.29-r73',
+      managed_update: { state: 'idle', sync: { phase: 'testing', official_version: 'v0.2.30', run_id: 33 } } }
+    checkUpdates.mockResolvedValue(cloud)
+    const wrapper = mount(VersionBadge)
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('v0.2.29-r73')
+    expect(wrapper.text()).toContain('v0.2.30')
+    expect(wrapper.text()).toContain('version.sync.testing')
+    expect(wrapper.get('a').attributes('href')).toBe('https://github.com/Zzq123746/zzq_GanglAPI/actions/runs/33')
+    expect(wrapper.text()).not.toContain('version.updateNow')
+    checkUpdates.mockResolvedValue({ ...cloud, managed_update: { state: 'idle', sync: { phase: 'conflict' } } })
+    await vi.advanceTimersByTimeAsync(4100)
+    expect(wrapper.get('[role="alert"]').text()).toContain('version.sync.conflict')
+    expect(useAppStore().toasts).toHaveLength(1)
+    expect(performUpdate).not.toHaveBeenCalled()
+  })
+
   it('does not check for ordinary users', async () => {
     auth.isAdmin = false
     mount(VersionBadge)

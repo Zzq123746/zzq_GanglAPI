@@ -97,7 +97,7 @@ jobs:
             GOPROXY=https://proxy.golang.org,direct
             GOSUMDB=sum.golang.org
           labels: |
-            org.opencontainers.image.version=${{ steps.metadata.outputs.version }}
+            org.opencontainers.image.version=${{ steps.metadata.outputs.version }}-r${{ github.run_number }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=ganglapi
@@ -125,7 +125,7 @@ jobs:
           tar -czf gangl-updater.tar.gz -C deploy/gangl-updater agent.py install.py README.md
           sha256sum gangl-updater.tar.gz > gangl-updater.sha256
           git archive --format=zip --output=gangl-pool-monitor.zip HEAD:extensions/pool-monitor
-          gh release create "$RELEASE_TAG" gangl-update.json gangl-updater.tar.gz gangl-updater.sha256 gangl-pool-monitor.zip --target "$GITHUB_SHA" --title "GanglAPI $RELEASE_VERSION" --generate-notes
+          gh release create "$RELEASE_TAG" gangl-update.json gangl-updater.tar.gz gangl-updater.sha256 gangl-pool-monitor.zip --target "$GITHUB_SHA" --title "GanglAPI v$RELEASE_VERSION-r$GITHUB_RUN_NUMBER" --generate-notes
   merge-upstream:
     needs: verify
     if: github.event_name == 'workflow_dispatch' && inputs.verify_only == true && startsWith(github.ref, 'refs/heads/upstream/v')
@@ -144,8 +144,16 @@ jobs:
           VERIFIED_SHA: ${{ github.sha }}
         run: |
           git fetch origin main
-          git merge-base --is-ancestor origin/main "$VERIFIED_SHA"
-          pr=$(gh pr list --head "$GITHUB_REF_NAME" --base main --state open --json number --jq '.[0].number')
-          test -n "$pr"
+          pr=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" \
+            | jq -r --arg sha "$VERIFIED_SHA" --arg repo "$GITHUB_REPOSITORY" '.[] | select(.head.sha == $sha and .head.repo.full_name == $repo and (.draft | not) and .user.login == "github-actions[bot]") | .number')
+          if [[ -z "$pr" ]]; then
+            echo "Upgrade head already changed or no eligible bot PR."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor origin/main "$VERIFIED_SHA"; then
+            echo "main advanced. Rebuild the upgrade and re-run verification."
+            gh workflow run gangl-upstream.yml --ref main
+            exit 0
+          fi
           gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$pr/merge" -f sha="$VERIFIED_SHA" -f merge_method=merge --jq '.merged' | grep -qx true
           gh workflow run gangl-release.yml --ref main -f verify_only=false

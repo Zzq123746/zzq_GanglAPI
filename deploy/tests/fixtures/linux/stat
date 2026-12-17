@@ -1,0 +1,8 @@
+#!/bin/sh
+if [ "$1" = '-f' ]; then
+    case "$2" in
+        '%Lp') exec /usr/bin/stat -c '%a' "$3" ;;
+        '%u') exec /usr/bin/stat -c '%u' "$3" ;;
+    esac
+fi
+exec /usr/bin/stat "$@"

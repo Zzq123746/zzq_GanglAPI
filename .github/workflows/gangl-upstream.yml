@@ -1,7 +1,11 @@
 name: GanglAPI Upstream Sync
 on:
   schedule:
-    - cron: '2-57/5 * * * *'
+    - cron: '*/5 * * * *'
+  workflow_run:
+    workflows: ["GanglAPI Release"]
+    branches: [main]
+    types: [completed]
   push:
     branches: [main]
     paths:
@@ -18,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sync:
-    if: github.repository == 'Zzq123746/zzq_GanglAPI' && github.ref == 'refs/heads/main'
+    if: github.repository == 'Zzq123746/zzq_GanglAPI' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     steps:
       - name: Check for a newer stable release before fetching history

@@ -67,6 +67,7 @@ type UpdateService struct {
 	buildType      string // "source" for manual builds, "release" for CI builds
 	managedDir     string
 	containerMode  bool
+	cloud          managedSyncCache
 }
 
 // NewUpdateService creates a new UpdateService
@@ -136,7 +137,11 @@ type GitHubAsset struct {
 // CheckUpdate checks for available updates
 func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInfo, error) {
 	if s.containerMode || s.ManagedUpdatesEnabled() {
-		return s.managedInfo()
+		info, err := s.managedInfo()
+		if err == nil && info.ManagedUpdate != nil {
+			info.ManagedUpdate.Sync = s.managedSync(info.LatestVersion)
+		}
+		return info, err
 	}
 	// Try cache first
 	if !force {

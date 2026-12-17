@@ -8,7 +8,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from agent import GitHub, Updater, atomic_json, validate_manifest
+from agent import GitHub, Updater, atomic_json, digest, read_json, validate_manifest
 from install import enable_service
 
 
@@ -160,6 +160,78 @@ class AgentTests(unittest.TestCase):
         recreate.assert_called_once()
         healthy.assert_called_once_with("old-id")
         self.assertFalse((self.agent.state_dir / "pending.json").exists())
+
+    def test_watchdog_only_dispatches_missing_upgrade_with_explicit_token(self):
+        self.agent.release = manifest()
+        latest = {"tag_name": "v0.2.28"}
+        recent = {"path": ".github/workflows/gangl-upstream.yml", "head_branch": "main",
+                  "created_at": self.agent.status["updated_at"], "status": "completed"}
+        empty = {"workflow_runs": []}
+        with patch.object(self.agent, "dispatch_token", ""), \
+             patch.object(self.agent.github, "get", side_effect=[
+                 latest, {"tag_name": "v0.2.27"}, latest, {"workflow_runs": [recent]}, latest, empty, latest
+             ]), patch("agent.dispatch_sync") as dispatch:
+            self.agent.watchdog()
+            self.assertEqual(self.agent.status["watchdog"], "monitoring")
+            self.agent.dispatch_token = "private-test"
+            self.agent.watchdog()
+            self.agent.watchdog()
+            dispatch.assert_not_called()
+            self.agent.watchdog()
+            self.assertEqual(self.agent.status["watchdog"], "triggered")
+            self.agent.watchdog()
+            dispatch.assert_called_once_with("private-test")
+            self.assertNotIn("private-test", (self.bridge / "status.json").read_text())
+
+    def test_restore_copy_requires_confirmation_and_never_replaces_database(self):
+        directory = self.agent.state_dir / "backups" / "abc"
+        directory.mkdir(parents=True)
+        archive = directory / "database.dump"
+        archive.write_bytes(b"test")
+        atomic_json(directory / "database.json", {"sha256": digest(archive)})
+        original = read_json(self.agent.override)
+        with patch.object(self.agent, "postgres") as postgres:
+            with self.assertRaises(ValueError):
+                self.agent.restore_copy("../abc")
+            name = self.agent.restore_copy("abc")
+            self.assertEqual(postgres.call_count, 2)
+            self.assertIn("createdb", postgres.call_args_list[0].args[0])
+            self.assertIn("--single-transaction", postgres.call_args.args[0])
+            self.assertEqual(postgres.call_args.args[1], name)
+            archive.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                self.agent.restore_copy("abc")
+            self.assertEqual(postgres.call_count, 2)
+        with self.assertRaises(ValueError):
+            self.agent.activate_copy("abc", "other")
+        self.assertEqual(read_json(self.agent.override), original)
+        container = {"Image": "old-id", "Config": {"Env": ["DATABASE_DBNAME=" + name]}}
+        with patch.object(self.agent, "container", return_value=container), \
+             patch.object(self.agent, "recreate") as recreate, \
+             patch.object(self.agent, "wait_healthy", side_effect=[RuntimeError("unhealthy"), None, None]):
+            with self.assertRaisesRegex(RuntimeError, "unhealthy"):
+                self.agent.activate_copy("abc", name)
+            self.assertEqual(recreate.call_count, 2)
+            self.assertEqual(read_json(self.agent.override), original)
+            self.assertFalse((self.agent.state_dir / "activation.json").exists())
+            self.agent.activate_copy("abc", name)
+            self.assertEqual(read_json(self.agent.override)["services"]["sub2api"]["environment"]["DATABASE_DBNAME"], name)
+            self.assertEqual(read_json(directory / "before-activation.json"), original)
+
+    def test_backup_after_recovery_uses_active_database(self):
+        override = read_json(self.agent.override)
+        override["services"]["sub2api"]["environment"]["DATABASE_DBNAME"] = "gangl_restore_test"
+        atomic_json(self.agent.override, override)
+        Path(self.config["compose_files"][0]).write_text("services: {}")
+        def pg(script, *args, **kwargs):
+            if "pg_dump" in script:
+                self.assertEqual(args, ("gangl_restore_test",))
+                kwargs["stdout"].write(b"dump" * 100)
+            else:
+                self.assertIn("pg_restore --list", script)
+        with patch.object(self.agent, "postgres", pg), patch.object(self.agent, "container", return_value={}):
+            backup = self.agent.backup("test")
+            self.assertEqual(read_json(backup / "database.json")["sha256"], digest(backup / "database.dump"))
 
     def test_failed_first_install_still_starts_service_for_retry(self):
         config_path = self.agent.state_dir / "config.json"

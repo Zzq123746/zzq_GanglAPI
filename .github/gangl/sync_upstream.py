@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Prepare an upstream-delta PR without needing all of upstream's Git history."""
+import difflib
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,27 @@ CONFLICT = re.compile(
 )
 
 
+def expand_adjacent(base, ours, theirs):
+    """Reconcile adjacent replacements including expanded blocks, never delete or guess anchors."""
+    if not base or max(len(base), len(ours), len(theirs)) > 256 or len(set(base)) != len(base):
+        return None
+    changes = []
+    for side in (ours, theirs):
+        for op, i, j, start, end in difflib.SequenceMatcher(None, base, side, autojunk=False).get_opcodes():
+            if op == "equal":
+                continue
+            if op != "replace" or end - start < j - i or set(side[start:end]).intersection(base):
+                return None
+            changes.append((i, j, side[start:end]))
+    cursor, merged = 0, []
+    for start, end, block in sorted(changes):
+        if start < cursor:
+            return None
+        merged.extend(base[cursor:start] + block)
+        cursor = end
+    return "".join(merged + base[cursor:])
+
+
 def resolve_file(name, text):
     """Resolve only recognized diff3 hunks. Any unknown hunk leaves the file unmerged."""
     def resolve(match):
@@ -64,7 +86,7 @@ def resolve_file(name, text):
                     return match[0]
                 merged.append(b if a == old else a)
             return "".join(merged)
-        return match[0]
+        return expand_adjacent(original, left, right) or match[0]
 
     result, count = CONFLICT.subn(resolve, text)
     if not count or re.search(r"^(?:<{7}|\|{7}|={7}|>{7})(?: |$)", result, re.M):
@@ -75,11 +97,15 @@ def resolve_file(name, text):
 def apply_delta(patch):
     result = subprocess.run(["git", "-c", "merge.conflictStyle=diff3", "apply",
                              "--3way", "--index", str(patch)])
+    return resolve_index(result.returncode)
+
+
+def resolve_index(returncode, merging=False):
     conflicts = subprocess.check_output(
         ["git", "diff", "--name-only", "--diff-filter=U", "-z"], text=True
     ).split("\0")[:-1]
     if not conflicts:
-        if result.returncode:
+        if returncode:
             raise SystemExit("Could not apply the upstream delta.")
         return [], []
     resolved, pending = [], []
@@ -89,7 +115,12 @@ def apply_delta(patch):
         if (path.suffix in {".go", ".ts", ".vue", ".js", ".py"} and
                 not path.is_symlink() and path.is_file() and path.stat().st_size <= 2_000_000):
             try:
-                merged = resolve_file(name, path.read_bytes().decode("utf-8"))
+                text = path.read_bytes().decode("utf-8")
+                if merging:
+                    text = re.sub(r"^<<<<<<< HEAD$", "<<<<<<< ours", text, flags=re.M)
+                    text = re.sub(r"^\|{7} [0-9a-f]{7,40}$", "||||||| base", text, flags=re.M)
+                    text = re.sub(r"^>>>>>>> [0-9a-f]{7,40}$", ">>>>>>> theirs", text, flags=re.M)
+                merged = resolve_file(name, text)
             except UnicodeDecodeError:
                 pass
         if merged is None:
@@ -171,6 +202,29 @@ def mark_ready(repository, pr, title, message):
         raise SystemExit(f"Could not mark upgrade ready: {pr['html_url']}")
 
 
+def configure_bot():
+    git("config", "user.name", "github-actions[bot]")
+    git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+
+
+def refresh_upgrade(branch, previous, title):
+    # Only advance the bot branch by a regular merge. A competing push is
+    # rejected by Git and no approval or verification travels to the new SHA.
+    if subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", previous]).returncode == 0:
+        return previous
+    configure_bot()
+    main_sha = git_text("rev-parse", "HEAD")
+    git("switch", "--detach", previous)
+    result = subprocess.run(["git", "-c", "merge.conflictStyle=diff3", "merge", "--no-commit", "--no-ff", main_sha])
+    if result.returncode:
+        conflicts, _ = resolve_index(result.returncode, merging=True)
+        if conflicts:
+            raise SystemExit("Cannot merge updated main safely. Review the upgrade PR. " + ", ".join(conflicts))
+    git("commit", "-m", title)
+    git("push", "origin", f"HEAD:refs/heads/{branch}")
+    return git_text("rev-parse", "HEAD")
+
+
 def main():
     config_path = Path(".github/gangl/upstream.json")
     baseline = json.loads(config_path.read_text())
@@ -208,7 +262,7 @@ def main():
             print("Preserving manual resolution:", pr["html_url"])
             return
         if git_text("log", "-1", "--format=%s", previous) == title:
-            # Resume an interrupted dispatch only for the exact bot upgrade.
+            previous = refresh_upgrade(branch, previous, title)
             if pr["draft"]:
                 mark_ready(repository, pr, title, message)
             ensure_verification(repository, branch, previous)
@@ -222,8 +276,7 @@ def main():
             print("Unresolved conflicts, waiting for an updated main:", pr["html_url"])
             return
 
-    git("config", "user.name", "github-actions[bot]")
-    git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+    configure_bot()
     git("fetch", "--depth=1", "--no-tags", "https://github.com/" + baseline["repository"] + ".git",
         "tag", baseline["tag"], "tag", tag)
     base = git_text("rev-parse", baseline["tag"] + "^{}")

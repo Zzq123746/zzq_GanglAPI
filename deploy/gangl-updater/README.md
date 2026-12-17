@@ -65,4 +65,36 @@ sudo journalctl -u gangl-updater -n 100 --no-pager
 
 更新失败后服务会尝试恢复原应用镜像。数据库迁移可能无法直接回退，因此不会自动把数据库覆盖成旧备份。若原镜像也无法启动，状态会明确显示恢复失败，需要根据备份和日志恢复。升级前备份同时保留数据库 dump、应用数据 tar 及 Compose 配置，备份目录仅 root 可读。
 
-升级服务自身的代码随本次源码提供。将 deploy/gangl-updater/agent.py 更新到 /opt/gangl-updater/agent.py 后，重启 gangl-updater 服务即可。
+## 更新中心与备用检测
+
+在管理员版本菜单查看已安装的镜像版本、Sub2API 官方正式版和 VPS 最近确认的 GanglAPI 发布包。镜像从本版起带有 `-r` 发布编号。旧镜像没有编号时只显示基础版本。应用在管理员访问时读取 GitHub 云端运行记录，匿名访问缓存 7 分钟，配置可读取 Actions 的 `UPDATE_GITHUB_TOKEN` 后缓存 1 分钟。云端状态仅供查看，安装资格由宿主服务确认。云端任务失败、检测延迟、冲突草稿和接口异常会在管理员页面提示。页面关闭时不会发出站内弹窗。
+
+每次 main 发布成功后还会复查官方版本。验证期间 main 有新提交时，机器人将新提交合并回自己的升级分支，重新验证新的提交。互不重叠的相邻替换可包含新增行。冲突涉及同一段逻辑时会停止自动合并，保留分支供检查。
+
+### 升级现有 VPS 服务
+
+网页更新只替换应用镜像。独立检测和数据库恢复命令由宿主服务提供。已有部署请在空闲时按上方下载步骤校验并解包，在解包目录以 root 运行 `python3 install.py`，省略 `--update-now`。安装器保留已有配置并重启服务。无需重复安装应用。
+
+升级服务每 15 分钟独立检查一次官方正式版。若需要在 GitHub 调度延迟时自动补触发，请在 VPS 的 `/etc/gangl-updater/environment` 中单独配置 `GANGL_SYNC_DISPATCH_TOKEN`，文件限 root 读取。使用仅限本仓库的细粒度令牌，授予 [Actions 写权限](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)。保持原有只读令牌不变。不要把此令牌放到应用容器或浏览器。配置完成后在无更新任务时运行 `systemctl restart gangl-updater`。
+
+官方版本领先已发布包、近期无同步或发布任务时，VPS 可请求在 main 运行 GanglAPI Upstream Sync，每 30 分钟最多触发一次。没有令牌时仅检测，GitHub 定时任务和发布后复查照常执行。VPS 检测不会触发安装。
+
+### 从已校验的数据库备份恢复
+
+以下步骤仅用于故障恢复。新版本服务在镜像切换前检查数据库归档目录并记录 SHA-256。保留足够空间容纳一个完整的数据库副本。恢复前暂停对外写入、核对操作编号和备份时间，确认站点使用 Compose 中的 `DATABASE_DBNAME` 选择 PostgreSQL 数据库。容器自定义配置、外部数据库和 Redis 缓存需单独确认。请先处理未完成的更新。
+
+1. 在 VPS 以 root 进入维护时段，停止更新服务。用面板显示的操作编号代替 OPERATION。
+
+```sh
+systemctl stop gangl-updater
+python3 /opt/gangl-updater/agent.py --restore-copy OPERATION
+```
+
+2. 命令会核对校验值，在新库中以单事务还原数据。确认命令成功，再核对打印的库名、数据和当前应用版本是否兼容。若只需检查备份，跳过切换，直接重新启动服务。
+3. 确定要让网站使用副本时，将 NAME 替换为上一步打印的完整库名。应用会重启。备份后写入的数据仍在原库，切换后网站看不到这些写入。此操作不会合并新数据，也不会恢复 Redis 或应用文件。
+
+```sh
+python3 /opt/gangl-updater/agent.py --activate-copy OPERATION --confirm-database NAME
+```
+
+4. 无论是否切换，结束时均运行 `systemctl start gangl-updater` 并确认应用健康。若切换健康检查失败，服务会尝试重新使用原连接。切换前的覆盖配置保存在相应备份目录的 `before-activation.json`。原数据库与副本均保留。核实数据并处理缓存后再恢复网站写入。

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,16 +17,21 @@ import (
 // Managed updates are performed by the host service, which owns Docker and the
 // release allowlist. The application may only request the latest trusted release.
 type ManagedUpdateStatus struct {
-	State          string `json:"state"`
-	Phase          string `json:"phase"`
-	Message        string `json:"message"`
-	CurrentVersion string `json:"current_version"`
-	LatestVersion  string `json:"latest_version"`
-	HasUpdate      bool   `json:"has_update"`
-	ReleaseURL     string `json:"release_url"`
-	UpdatedAt      string `json:"updated_at"`
-	OperationID    string `json:"operation_id,omitempty"`
+	Sync           *ManagedSyncStatus `json:"sync,omitempty"`
+	BackupReady    bool               `json:"backup_ready,omitempty"`
+	Watchdog       string             `json:"watchdog,omitempty"`
+	State          string             `json:"state"`
+	Phase          string             `json:"phase"`
+	Message        string             `json:"message"`
+	CurrentVersion string             `json:"current_version"`
+	LatestVersion  string             `json:"latest_version"`
+	HasUpdate      bool               `json:"has_update"`
+	ReleaseURL     string             `json:"release_url"`
+	UpdatedAt      string             `json:"updated_at"`
+	OperationID    string             `json:"operation_id,omitempty"`
 }
+
+var ganglRevision = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+)-r[1-9][0-9]*$`)
 
 func (s *UpdateService) ManagedUpdatesEnabled() bool { return s.managedDir != "" }
 
@@ -52,6 +58,17 @@ func (s *UpdateService) managedInfo() (*UpdateInfo, error) {
 	updated, err := time.Parse(time.RFC3339, status.UpdatedAt)
 	if err != nil || time.Since(updated) > 90*time.Second || updated.After(time.Now().Add(time.Minute)) {
 		return nil, infraerrors.New(503, "UPDATER_UNAVAILABLE", "更新服务已离线，请检查 VPS 上的 gangl-updater 服务")
+	}
+	// Older host agents pass the OCI version label and the full release URL.
+	// Preserve the application's semantic version for upstream compatibility.
+	if m := ganglRevision.FindStringSubmatch(status.CurrentVersion); m != nil && m[1] == s.currentVersion {
+		info.CurrentVersion = status.CurrentVersion
+	}
+	status.CurrentVersion = info.CurrentVersion
+	if tag, ok := strings.CutPrefix(status.ReleaseURL, "https://github.com/Zzq123746/zzq_GanglAPI/releases/tag/gangl-v"); ok {
+		if m := ganglRevision.FindStringSubmatch(tag); m != nil && m[1] == status.LatestVersion {
+			status.LatestVersion = tag
+		}
 	}
 	info.ManagedUpdate = &status
 	info.LatestVersion = status.LatestVersion

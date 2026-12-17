@@ -6,11 +6,12 @@
         @click="toggleDropdown"
         class="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors"
         :class="[
-          hasUpdate
+          hasUpdate || alertText
             ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:hover:bg-amber-900/50'
             : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-800 dark:text-dark-400 dark:hover:bg-dark-700'
         ]"
-        :title="hasUpdate ? t('version.updateAvailable') : t('version.upToDate')"
+        :title="alertText || (hasUpdate ? t('version.updateAvailable') : t('version.upToDate'))"
+        :aria-expanded="dropdownOpen"
       >
         <span v-if="currentVersion" class="font-medium">v{{ currentVersion }}</span>
         <span
@@ -18,7 +19,8 @@
           class="h-3 w-12 animate-pulse rounded bg-gray-200 font-medium dark:bg-dark-600"
         ></span>
         <!-- Update indicator -->
-        <span v-if="hasUpdate" class="relative flex h-2 w-2">
+        <span v-if="alertText" class="font-bold text-red-600 dark:text-red-400" aria-hidden="true">!</span>
+        <span v-else-if="hasUpdate" class="relative flex h-2 w-2">
           <span
             class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"
           ></span>
@@ -31,15 +33,17 @@
         <div
           v-if="dropdownOpen"
           ref="dropdownRef"
-          class="absolute left-0 z-50 mt-2 overflow-hidden whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
-          :class="rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64'"
+          class="z-50 mt-2 overflow-y-auto whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
+          :class="appStore.updateMode === 'managed'
+            ? 'fixed left-3 top-16 max-h-[calc(100dvh-6rem)] w-[min(22rem,calc(100vw-1.5rem))] md:absolute md:left-0 md:top-full'
+            : ['absolute left-0', rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64']"
         >
           <!-- Header with refresh button -->
           <div
             class="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-dark-700"
           >
             <span class="text-sm font-medium text-gray-700 dark:text-dark-300">{{
-              t('version.currentVersion')
+              appStore.updateMode === 'managed' ? t('version.center') : t('version.currentVersion')
             }}</span>
             <button
               @click="refreshVersion(true)"
@@ -58,7 +62,7 @@
 
           <div class="p-4">
             <!-- Loading state -->
-            <div v-if="loading" class="flex items-center justify-center py-6">
+            <div v-if="loading && appStore.updateMode !== 'managed'" class="flex items-center justify-center py-6">
               <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
                 <circle
                   class="opacity-25"
@@ -79,7 +83,7 @@
             <!-- Content -->
             <template v-else>
               <!-- Version display - centered and prominent -->
-              <div class="mb-4 text-center">
+              <div v-if="appStore.updateMode !== 'managed'" class="mb-4 text-center">
                 <div class="inline-flex items-center gap-2">
                   <span
                     v-if="currentVersion"
@@ -644,7 +648,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
@@ -672,6 +676,18 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 
 const isAdmin = computed(() => authStore.isAdmin)
+const alertText = computed(() => {
+  if (!isAdmin.value || appStore.updateMode !== 'managed') return ''
+  const status = appStore.managedUpdate
+  if (status?.state === 'failed') return status.message || t('version.updateFailed')
+  if (status?.watchdog === 'failed') return t('version.watchdogFailed')
+  const phase = status?.sync?.phase
+  return phase && ['failed', 'conflict', 'delayed', 'unavailable'].includes(phase)
+    ? t('version.sync.' + phase) : ''
+})
+watch(alertText, (message) => {
+  if (message) appStore.showWarning(t('version.center') + ' · ' + message, 8000)
+}, { immediate: true })
 
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
