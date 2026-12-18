@@ -23,6 +23,7 @@ const upgrade = { ...info, latest_version: '0.2.30', has_update: true }
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.useFakeTimers()
+  sessionStorage.clear()
   auth.isAdmin = true
   setActivePinia(createPinia())
   checkUpdates.mockReset().mockResolvedValue(info)
@@ -87,6 +88,45 @@ describe('managed update detection', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('version.sync.conflict')
     expect(useAppStore().toasts).toHaveLength(1)
     expect(performUpdate).not.toHaveBeenCalled()
+  })
+
+  it('keeps an old successful check quiet when the published release is current', async () => {
+    checkUpdates.mockResolvedValue({ ...info, current_version: '0.2.30-r75', latest_version: '0.2.30-r75',
+      managed_update: { state: 'idle', watchdog: 'enabled', sync: {
+        phase: 'ready', official_version: 'v0.2.30', cloud_at: '2026-12-18T00:25:18Z', checked_at: '2026-12-18T03:48:00Z'
+      } } })
+    const wrapper = mount(VersionBadge)
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('version.sync.ready')
+    expect(wrapper.text()).toContain('version.watchdog.enabled')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(useAppStore().toasts).toHaveLength(0)
+  })
+
+  it('does not replay a delay toast on reload, and alerts again after recovery', async () => {
+    const cloud = (phase: string, run_id = 30) => ({ ...info, managed_update: {
+      state: 'idle', sync: { phase, official_version: 'v0.2.30', run_id }
+    } })
+    checkUpdates.mockResolvedValue(cloud('delayed'))
+    const first = mount(VersionBadge)
+    await flushPromises()
+    expect(useAppStore().toasts).toHaveLength(1)
+    first.unmount()
+    setActivePinia(createPinia())
+    checkUpdates.mockResolvedValueOnce(cloud('checking')).mockResolvedValue(cloud('delayed', 31))
+    const second = mount(VersionBadge)
+    await flushPromises()
+    await second.get('button').trigger('click')
+    await flushPromises()
+    expect(second.get('[role="alert"]').text()).toContain('version.sync.delayed')
+    expect(useAppStore().toasts).toHaveLength(0)
+    checkUpdates.mockResolvedValue(cloud('testing'))
+    await vi.advanceTimersByTimeAsync(2000)
+    checkUpdates.mockResolvedValue(cloud('delayed', 32))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(useAppStore().toasts).toHaveLength(1)
   })
 
   it('does not check for ordinary users', async () => {

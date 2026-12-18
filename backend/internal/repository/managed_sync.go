@@ -52,6 +52,24 @@ func (c *githubReleaseClient) readCloud(ctx context.Context, path string, target
 	return json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(target)
 }
 
+// A quiet schedule alone does not mean a release is late. Give newly
+// published versions a full check window even if the last probe is old.
+func syncProbePhase(probe cloudRun, ahead bool, publishedAt time.Time) string {
+	const grace = 30 * time.Minute
+	switch {
+	case probe.Status == "completed" && probe.Conclusion != "success":
+		return "failed"
+	case !ahead:
+		return "ready"
+	case (probe.ID == 0 || time.Since(probe.Created) > grace) && time.Since(publishedAt) > grace:
+		return "delayed"
+	case probe.ID != 0 && probe.Status != "completed" && time.Since(probe.Created) <= grace:
+		return "syncing"
+	default:
+		return "detected"
+	}
+}
+
 func (c *githubReleaseClient) FetchManagedSync(ctx context.Context, published string) (service.ManagedSyncStatus, error) {
 	var data service.ManagedSyncStatus
 	official, err := c.FetchLatestRelease(ctx, "Wei-Shaw/sub2api")
@@ -88,21 +106,14 @@ func (c *githubReleaseClient) FetchManagedSync(ctx context.Context, published st
 		data.CloudAt = probe.Created.UTC().Format(time.RFC3339)
 		data.RunID = probe.ID
 	}
-	version, _, _ := strings.Cut(published, "-")
-	ahead := semver.Compare(official.TagName, "v"+version) > 0
-	data.Phase = "ready"
-	switch {
-	case probe.ID == 0 || time.Since(probe.Created) > 30*time.Minute:
-		data.Phase = "delayed"
-	case probe.Status == "completed" && probe.Conclusion != "success":
-		data.Phase = "failed"
-	case ahead && probe.Status != "completed":
-		data.Phase = "syncing"
-	case ahead:
-		data.Phase = "detected"
+	version, _, _ := strings.Cut(strings.TrimPrefix(published, "v"), "-")
+	if !semver.IsValid("v" + version) {
+		return data, fmt.Errorf("invalid published release")
 	}
-	// A main build can also be a new GanglAPI revision of the same upstream version.
+	ahead := semver.Compare(official.TagName, "v"+version) > 0
 	publishedAt, _ := time.Parse(time.RFC3339, official.PublishedAt)
+	data.Phase = syncProbePhase(probe, ahead, publishedAt)
+	// A main build can also be a new GanglAPI revision of the same upstream version.
 	if release.ID != 0 && (release.Branch != "main" || !ahead || !release.Created.Before(publishedAt)) {
 		switch {
 		case release.Status != "completed":

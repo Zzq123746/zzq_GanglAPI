@@ -3,12 +3,42 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
+
+func TestManagedSyncProbeAge(t *testing.T) {
+	now := time.Now().UTC()
+	old := now.Add(-4 * time.Hour)
+	stale := cloudRun{ID: 30, Status: "completed", Conclusion: "success", Created: old}
+	failed := stale
+	failed.Conclusion = "failure"
+	for _, tc := range []struct {
+		name      string
+		probe     cloudRun
+		ahead     bool
+		published time.Time
+		want      string
+	}{
+		{"already published", stale, false, old, "ready"},
+		{"no recent probe and current", cloudRun{}, false, old, "ready"},
+		{"just released", stale, true, now, "detected"},
+		{"waiting for first check", cloudRun{}, true, now, "detected"},
+		{"missed release", stale, true, old, "delayed"},
+		{"no probe for pending release", cloudRun{}, true, old, "delayed"},
+		{"old check failed", failed, false, old, "failed"},
+		{"pending check failed", failed, true, old, "failed"},
+		{"running", cloudRun{ID: 31, Status: "in_progress", Created: now}, true, old, "syncing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, syncProbePhase(tc.probe, tc.ahead, tc.published))
+		})
+	}
+}
 
 func TestManagedSyncFromCloud(t *testing.T) {
 	for _, tc := range []struct {
@@ -18,13 +48,14 @@ func TestManagedSyncFromCloud(t *testing.T) {
 		{"ready", "0.2.30-r17", "", "success", false, false},
 		{"detected", "0.2.29", "", "success", false, false},
 		{"conflict", "0.2.29", "", "success", false, true},
-		{"delayed", "0.2.30", "", "success", true, false},
+		{"ready", "0.2.30-r75", "", "success", true, false},
+		{"delayed", "0.2.29-r74", "", "success", true, false},
 		{"failed", "0.2.30", "", "failure", false, false},
 		{"testing", "0.2.29", "verify", "", false, false},
 		{"building", "0.2.30", "publish", "", false, false},
 		{"merging", "0.2.29", "merge-upstream", "", false, false},
 	} {
-		t.Run(tc.phase, func(t *testing.T) {
+		t.Run(tc.phase+"/"+tc.published, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				stamp := time.Now()
 				if tc.stale {
@@ -57,6 +88,7 @@ func TestManagedSyncFromCloud(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.phase, data.Phase)
 			require.Equal(t, "v0.2.30", data.OfficialVersion)
+			require.NotEmpty(t, data.CloudAt)
 		})
 	}
 }

@@ -676,17 +676,36 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 
 const isAdmin = computed(() => authStore.isAdmin)
-const alertText = computed(() => {
-  if (!isAdmin.value || appStore.updateMode !== 'managed') return ''
+const updateAlert = computed(() => {
+  if (!isAdmin.value || appStore.updateMode !== 'managed') return
   const status = appStore.managedUpdate
-  if (status?.state === 'failed') return status.message || t('version.updateFailed')
-  if (status?.watchdog === 'failed') return t('version.watchdogFailed')
-  const phase = status?.sync?.phase
-  return phase && ['failed', 'conflict', 'delayed', 'unavailable'].includes(phase)
-    ? t('version.sync.' + phase) : ''
+  if (status?.state === 'failed') {
+    return { id: 'host/' + (status.operation_id || status.phase), text: status.message || t('version.updateFailed') }
+  }
+  if (status?.watchdog === 'failed') return { id: 'watchdog', text: t('version.watchdogFailed') }
+  const sync = status?.sync
+  if (!sync || sync.phase === 'checking') return
+  if (['failed', 'conflict', 'delayed', 'unavailable'].includes(sync.phase)) {
+    const target = sync.phase === 'unavailable' ? '' : sync.official_version
+    return { id: sync.phase + '/' + target, text: t('version.sync.' + sync.phase) }
+  }
+  return null
 })
-watch(alertText, (message) => {
-  if (message) appStore.showWarning(t('version.center') + ' · ' + message, 8000)
+const alertText = computed(() => updateAlert.value?.text || '')
+
+// Keep the warning in the menu, but don't replay its toast when the sidebar
+// remounts or the tab reloads. Only a confirmed recovery clears the incident.
+watch(() => updateAlert.value && updateAlert.value.id, (incident) => {
+  if (incident === undefined) return
+  const key = 'gangl:update-alert:' + authStore.user?.id
+  try {
+    if (incident === null) sessionStorage.removeItem(key)
+    else if (sessionStorage.getItem(key) === incident) return
+    else sessionStorage.setItem(key, incident)
+  } catch {
+    // Restricted browser storage still allows in-page notifications.
+  }
+  if (incident) appStore.showWarning(t('version.center') + ' · ' + alertText.value, 8000)
 }, { immediate: true })
 
 const dropdownOpen = ref(false)
