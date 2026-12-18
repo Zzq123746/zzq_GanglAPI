@@ -6,6 +6,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -76,6 +77,21 @@ func Logger() gin.HandlerFunc {
 		}
 		if model != "" {
 			fields = append(fields, zap.String("model", model))
+		}
+
+		// Keep the gateway timings on successful requests too. Routing may
+		// include earlier attempts, and TTFT overlaps the upstream wait.
+		for _, timing := range [...]struct{ key, field string }{
+			{service.OpsAuthLatencyMsKey, "auth_latency_ms"},
+			{service.OpsRoutingLatencyMsKey, "routing_latency_ms"},
+			{service.OpsUpstreamLatencyMsKey, "upstream_latency_ms"},
+			{service.OpsTimeToFirstTokenMsKey, "ttft_ms"},
+		} {
+			if value, ok := c.Get(timing.key); ok {
+				if ms, ok := value.(int64); ok && ms >= 0 {
+					fields = append(fields, zap.Int64(timing.field, ms))
+				}
+			}
 		}
 
 		l := logger.FromContext(c.Request.Context()).With(fields...)

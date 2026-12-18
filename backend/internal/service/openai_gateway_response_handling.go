@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"runtime/debug"
 	"sort"
@@ -260,6 +261,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	capacityFailoverSuppressedLogged := false
 	failedMessage := ""
 	clientOutputStarted := false
+	visibleOutputSeen := false
 	codexFailureTerminal := account != nil && account.IsOpenAIOAuthLike()
 	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
 	var streamEarlyErr error
@@ -745,8 +747,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
 			}
 			startsClientOutput := forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
-			startsVisibleOutput := openAIStreamDataStartsVisibleOutput(data, eventType)
-			startsTTFTOutput := openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
+			startsVisibleOutput := !visibleOutputSeen && openAIStreamDataStartsVisibleOutput(data, eventType)
+			startsTTFTOutput := firstTokenMs == nil && openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
 			if stageFirstOutput {
 				eventStartsClientOutput = eventStartsClientOutput || startsClientOutput
 				eventStartsTTFTOutput = eventStartsTTFTOutput || startsTTFTOutput
@@ -778,8 +780,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// 写入客户端（客户端断开后继续 drain 上游）
 			if !clientDisconnected && !failureDelivered && !suppressCurrentEvent {
 				shouldFlush := queueDrained && (clientOutputStarted || startsClientOutput)
-				if firstTokenMs == nil && startsVisibleOutput {
-					// 保证首个 token 事件尽快出站，避免影响 TTFT。
+				if startsVisibleOutput {
+					// A reasoning event can set semantic TTFT before any visible
+					// content. Flush that first content at its own SSE boundary.
+					visibleOutputSeen = true
 					shouldFlush = true
 				}
 				eventShouldFlush = eventShouldFlush || shouldFlush
@@ -1843,8 +1847,55 @@ func openAICacheCreationTTLTokensFromUsage(value gjson.Result, aggregate int) (i
 	return 0, 0
 }
 
+func (s *OpenAIGatewayService) readOpenAINonStreamingBody(resp *http.Response, c *gin.Context, account *Account) ([]byte, error) {
+	if !isEventStreamResponse(resp.Header) && (account == nil || !account.IsOpenAIOAuthLike()) {
+		return ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	}
+	return readUpstreamResponseBodyWith(resp.Body, s.cfg, c, openAITooLargeError, readOpenAIThroughCompletion)
+}
+
+// Codex can send SSE even for a non-streaming client and leave the body open
+// after the final response. Keep the original bytes for output reconstruction
+// and usage parsing. A bare error is provisional and must not stop the read.
+func readOpenAIThroughCompletion(limited io.Reader) ([]byte, error) {
+	r := bufio.NewReader(limited)
+	var body []byte
+	var parser openAICompatSSEFrameParser
+	lineStart := 0
+	for {
+		part, err := r.ReadSlice('\n')
+		body = append(body, part...)
+		switch err {
+		case bufio.ErrBufferFull:
+			continue // Long lines are bounded by the response limit.
+		case io.EOF:
+			return body, nil
+		case nil:
+		default:
+			return nil, err
+		}
+		line := bytes.TrimSuffix(body[lineStart:len(body)-1], []byte("\r"))
+		lineStart = len(body)
+		if len(line) > 0 && !bytes.HasPrefix(line, []byte("data:")) && !bytes.HasPrefix(line, []byte("event:")) {
+			continue
+		}
+		frame, ok := parser.AddLine(string(line))
+		if !ok {
+			continue
+		}
+		kind := strings.TrimSpace(gjson.Get(frame.Data, "type").String())
+		if kind == "" {
+			kind = frame.EventType
+		}
+		if (kind == "response.completed" || kind == "response.done") &&
+			gjson.Valid(frame.Data) && gjson.Get(frame.Data, "response").IsObject() {
+			return body, nil
+		}
+	}
+}
+
 func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, mappedModel string) (*openaiNonStreamingResult, error) {
-	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	body, err := s.readOpenAINonStreamingBody(resp, c, account)
 	if err != nil {
 		return nil, err
 	}

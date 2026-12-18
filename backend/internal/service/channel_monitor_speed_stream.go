@@ -73,6 +73,7 @@ func runMonitorSpeedTest(ctx context.Context, m *ChannelMonitor, model string) (
 	if err != nil {
 		return nil, errors.New("invalid speed test URL")
 	}
+	req.Header.Set("User-Agent", "GanglAPI-Channel-Speed/1.0")
 	for key, value := range headers {
 		req.Header.Set(key, value)
 	}

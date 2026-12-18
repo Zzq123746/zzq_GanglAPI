@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
@@ -19,6 +20,78 @@ func newJSONBodyWithSSEContentTypeResponse(body string) *http.Response {
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+}
+
+func TestHandleNonStreamingResponseStopsAtCompletedFrame(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		passthrough bool
+		header      bool
+		terminal    string
+	}{
+		{"native", false, true, "data: {\"type\":\"response.completed\",\"response\":"},
+		{"oauth without content type", true, false, "event: response.done\r\ndata: {\"response\":"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			resp := newJSONBodyWithSSEContentTypeResponse("")
+			if !tc.header {
+				resp.Header.Del("Content-Type")
+			}
+			// A Codex bare error can still be followed by a successful completion.
+			// Fail if either bridge asks for another read after the final blank line.
+			body := "data: {\"type\":\"error\"}\n\n" + tc.terminal +
+				`{"id":"resp_done","usage":{"input_tokens":3,"output_tokens":4}}}` + "\r\n\r\n"
+			resp.Body = io.NopCloser(io.MultiReader(iotest.OneByteReader(strings.NewReader(body)), iotest.ErrReader(io.ErrUnexpectedEOF)))
+			svc := &OpenAIGatewayService{cfg: &config.Config{}}
+			account := &Account{ID: 1, Type: AccountTypeOAuth, Platform: PlatformOpenAI}
+			var usage *OpenAIUsage
+			if tc.passthrough {
+				result, err := svc.handleNonStreamingResponsePassthrough(context.Background(), resp, c, account, "gpt-5.4", "gpt-5.4")
+				require.NoError(t, err)
+				usage = result.usage
+			} else {
+				result, err := svc.handleNonStreamingResponse(context.Background(), resp, c, account, "gpt-5.4", "gpt-5.4")
+				require.NoError(t, err)
+				usage = result.usage
+			}
+			require.Equal(t, 3, usage.InputTokens)
+			require.Equal(t, 4, usage.OutputTokens)
+			require.Equal(t, "resp_done", gjson.Get(rec.Body.String(), "id").String())
+		})
+	}
+}
+
+func TestReadOpenAINonStreamingBodyBoundaries(t *testing.T) {
+	svc := &OpenAIGatewayService{cfg: &config.Config{}}
+	event := "event: response.completed\ndata: {\"response\":\ndata: {\"id\":\"" + strings.Repeat("x", 8192) + "\"}}\n\n"
+	read := func(data string, limit int) ([]byte, *httptest.ResponseRecorder, error) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		svc.cfg.Gateway.UpstreamResponseReadMaxBytes = int64(limit)
+		resp := newJSONBodyWithSSEContentTypeResponse("")
+		resp.Body = io.NopCloser(io.MultiReader(strings.NewReader(data), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		body, err := svc.readOpenAINonStreamingBody(resp, c, nil)
+		return body, rec, err
+	}
+	body, _, err := read(event, len(event))
+	require.NoError(t, err)
+	require.Equal(t, event, string(body))
+	_, rec, err := read(event, len(event)-1)
+	require.ErrorIs(t, err, ErrUpstreamResponseBodyTooLarge)
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	for _, partial := range []string{
+		strings.TrimSuffix(event, "\n"),
+		"data: {\"type\":\"response.completed\",\"response\":{\n\n",
+		"event: response.completed\ndata: {\"type\":\"response.created\",\"response\":{}}\n\n",
+		"data: {\"type\":\"response.completed\"}\n\n",
+	} {
+		_, _, err := read(partial, len(event))
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	}
 }
 

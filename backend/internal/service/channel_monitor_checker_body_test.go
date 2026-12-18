@@ -195,6 +195,9 @@ func TestRunCheckForModel_OpenAI_DefaultChatRequest(t *testing.T) {
 	if h.lastPath != providerOpenAIPath {
 		t.Fatalf("expected chat completions path %q, got %q", providerOpenAIPath, h.lastPath)
 	}
+	if got := h.lastHeaders.Get("User-Agent"); got != "GanglAPI-Channel-Probe/1.0" {
+		t.Errorf("unexpected probe User-Agent %q", got)
+	}
 	if h.lastBody["model"] != "gpt-test" {
 		t.Errorf("chat body should contain model=gpt-test, got %v", h.lastBody["model"])
 	}

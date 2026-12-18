@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"errors"
+	"io"
 	"testing"
 	"testing/iotest"
 
@@ -25,13 +26,13 @@ func TestResolveUpstreamResponseReadLimit(t *testing.T) {
 
 func TestReadUpstreamResponseBodyLimited(t *testing.T) {
 	t.Run("within limit", func(t *testing.T) {
-		body, err := readUpstreamResponseBodyLimited(bytes.NewReader([]byte("ok")), 2)
+		body, err := readUpstreamResponseBodyLimited(bytes.NewReader([]byte("ok")), 2, io.ReadAll)
 		require.NoError(t, err)
 		require.Equal(t, []byte("ok"), body)
 	})
 
 	t.Run("exceeds limit", func(t *testing.T) {
-		body, err := readUpstreamResponseBodyLimited(bytes.NewReader([]byte("toolong")), 3)
+		body, err := readUpstreamResponseBodyLimited(bytes.NewReader([]byte("toolong")), 3, io.ReadAll)
 		require.Nil(t, body)
 		require.Error(t, err)
 		require.True(t, errors.Is(err, ErrUpstreamResponseBodyTooLarge))

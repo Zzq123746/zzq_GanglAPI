@@ -10,6 +10,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -221,6 +222,37 @@ func TestLogger_AccessLogIncludesCoreFields(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("access log event not found")
+	}
+}
+
+func TestLogger_GatewayTimings(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sink := initMiddlewareTestLogger(t)
+	r := gin.New()
+	r.Use(Logger())
+	r.POST("/v1/responses", func(c *gin.Context) {
+		service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, 0)
+		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, 22)
+		service.SetOpsLatencyMs(c, service.OpsUpstreamLatencyMsKey, 301)
+		if c.Query("stream") == "true" {
+			service.SetOpsLatencyMs(c, service.OpsTimeToFirstTokenMsKey, 9200)
+		}
+		c.Status(http.StatusOK)
+	})
+	for _, stream := range []string{"true", "false"} {
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/responses?stream="+stream, nil))
+	}
+	events := sink.list()
+	if len(events) != 2 {
+		t.Fatalf("expected two access logs, got %d", len(events))
+	}
+	for key, want := range map[string]int64{"auth_latency_ms": 0, "routing_latency_ms": 22, "upstream_latency_ms": 301, "ttft_ms": 9200} {
+		if got := events[0].Fields[key]; got != want {
+			t.Errorf("%s = %v, want %d", key, got, want)
+		}
+	}
+	if _, ok := events[1].Fields["ttft_ms"]; ok {
+		t.Fatal("missing TTFT should not be logged as zero")
 	}
 }
 

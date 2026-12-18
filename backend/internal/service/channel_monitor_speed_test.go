@@ -170,6 +170,7 @@ func TestMonitorSpeedHTTPReadsIncrementalTextAndCancels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "Bearer test-only", r.Header.Get("Authorization"))
 		require.Equal(t, "text/event-stream", r.Header.Get("Accept"))
+		require.Equal(t, "GanglAPI-Channel-Speed/1.0", r.UserAgent())
 		var body map[string]any
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		require.Equal(t, true, body["stream"])

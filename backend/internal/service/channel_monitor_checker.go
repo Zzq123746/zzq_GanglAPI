@@ -549,6 +549,9 @@ func postRawJSON(ctx context.Context, fullURL string, payload []byte, headers ma
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	// Identify check traffic in usage and error logs. An explicit monitor
+	// User-Agent still wins. Never use this label for routing or permissions.
+	req.Header.Set("User-Agent", "GanglAPI-Channel-Probe/1.0")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
