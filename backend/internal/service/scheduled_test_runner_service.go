@@ -60,6 +60,9 @@ func (s *ScheduledTestRunnerService) Start() {
 
 		c := cron.New(cron.WithParser(scheduledTestCronParser), cron.WithLocation(loc))
 		c.Schedule(cron.Every(time.Second), cron.FuncJob(s.runScheduled))
+		if s.probes != nil && s.accountTestSvc != nil {
+			c.Schedule(cron.Every(5*time.Second), cron.FuncJob(s.recheckProtected))
+		}
 		s.cron = c
 		s.cron.Start()
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] started (tick=every second)")

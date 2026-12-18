@@ -395,8 +395,9 @@ func (s *defaultOpenAIAccountScheduler) attemptPreviousResponseLayer(
 		(req.StickyWeighted && req.PreviousResponseCanMove) {
 		return nil, false, nil
 	}
+	ownerCtx := withoutOverloadFallback(ctx)
 	selection, err := s.service.selectAccountByPreviousResponseIDForCapability(
-		ctx,
+		ownerCtx,
 		req.GroupID,
 		previousResponseID,
 		req.RequestedModel,
@@ -408,7 +409,7 @@ func (s *defaultOpenAIAccountScheduler) attemptPreviousResponseLayer(
 		return nil, true, err
 	}
 	if selection != nil && selection.Account != nil {
-		compatible, _ := s.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, selection.Account.ID), selection.Account, req)
+		compatible, _ := s.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ownerCtx, selection.Account.ID), selection.Account, req)
 		hasGroupMetadata := len(selection.Account.GroupIDs) > 0 || len(selection.Account.AccountGroups) > 0
 		groupCompatible := !hasGroupMetadata || selection.Account.matchesSchedulingGroup(req.GroupID)
 		if hasGroupMetadata && s.service != nil {
@@ -1811,6 +1812,9 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if account == nil {
 		return false, "account_nil"
 	}
+	if deferProtectedAccount(ctx, account) {
+		return false, "overload_protected"
+	}
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
 		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountMeetsClaimTier(ctx, account, publicModel) {
 			return false, "account_model_not_owned"
@@ -2240,7 +2244,18 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 			}
 		}
 	}
-	selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	pick := func(ctx context.Context) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+		return s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	}
+	pickWithFallback := func(ctx context.Context) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+		var fallback overloadFallback
+		selection, decision, err := pick(fallback.firstPass(ctx))
+		if fallback.retry(err) {
+			return pick(ctx)
+		}
+		return selection, decision, err
+	}
+	selection, decision, err := pickWithFallback(ctx)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
 		return selection, decision, err
 	}
@@ -2256,7 +2271,7 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 		return selection, decision, err
 	}
 	s.logOpenAIProxyStreamQuarantineFailOpen(requestedModel, blocked)
-	return s.selectAccountWithSchedulerBySize(withOpenAIProxyStreamQuarantineBypass(ctx), groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	return pickWithFallback(withOpenAIProxyStreamQuarantineBypass(ctx))
 }
 
 // selectAccountWithSchedulerBySize runs selectAccountWithSchedulerOnce once per
@@ -2370,7 +2385,8 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 	if s.checkChannelPricingRestriction(ctx, groupID, requestedModel) {
 		return nil, false, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
 	}
-	selection, err := s.selectAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
+	ownerCtx := withoutOverloadFallback(ctx)
+	selection, err := s.selectAccountByPreviousResponseIDForCapability(ownerCtx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
 	if err != nil {
 		return nil, false, err
 	}
@@ -2379,7 +2395,7 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 	}
 	account := selection.Account
 	scheduler := &defaultOpenAIAccountScheduler{service: s, stats: newOpenAIAccountRuntimeStats()}
-	compatible, _ := scheduler.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, account.ID), account, OpenAIAccountScheduleRequest{
+	compatible, _ := scheduler.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ownerCtx, account.ID), account, OpenAIAccountScheduleRequest{
 		GroupID:                 groupID,
 		Platform:                platform,
 		RequestedModel:          requestedModel,

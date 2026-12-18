@@ -71,7 +71,7 @@ func (s *OverloadProbeService) Configure(ctx context.Context, v OverloadProbeSet
 		}
 	}
 	if !v.Enabled {
-		_, err = tx.ExecContext(ctx, `WITH cleared AS (UPDATE accounts SET overload_probe_state='',overload_probe_since=clock_timestamp() WHERE overload_probe_state<>'' RETURNING id)
+		_, err = tx.ExecContext(ctx, `WITH cleared AS (UPDATE accounts SET overload_probe_state='',overload_probe_model=NULL,overload_recheck_at=NULL,overload_probe_since=clock_timestamp() WHERE overload_probe_state<>'' RETURNING id)
             INSERT INTO scheduler_outbox(event_type,account_id) SELECT $1,id FROM cleared`, SchedulerOutboxEventAccountChanged)
 		if err != nil {
 			return err
@@ -158,7 +158,7 @@ func (s *OverloadProbeService) transition(ctx context.Context, id int64, model s
 		// confirmed pending mark directly in the database, without serializing
 		// successful requests for unrelated accounts on the settings row.
 		_, err := s.db.ExecContext(ctx, `WITH cleared AS (
-            UPDATE accounts SET overload_probe_state='',overload_probe_since=clock_timestamp(),updated_at=now()
+            UPDATE accounts SET overload_probe_state='',overload_probe_model=NULL,overload_recheck_at=NULL,overload_probe_since=clock_timestamp(),updated_at=now()
             WHERE id=$1 AND overload_probe_state IN ('pending','protected') AND overload_probe_since<=$2
             AND EXISTS(SELECT 1 FROM overload_probe_settings WHERE enabled AND changed_at<=$2)
             RETURNING id)
@@ -209,8 +209,9 @@ func (s *OverloadProbeService) transition(ctx context.Context, id int64, model s
 		return nil
 	}
 	var since time.Time
-	if err = tx.QueryRowContext(ctx, `UPDATE accounts SET overload_probe_state=$2,overload_probe_since=clock_timestamp(),updated_at=now()
-		WHERE id=$1 RETURNING overload_probe_since`, id, next).Scan(&since); err != nil {
+	if err = tx.QueryRowContext(ctx, `UPDATE accounts SET overload_probe_state=$2,overload_probe_since=clock_timestamp(),updated_at=now(),
+        overload_probe_model=CASE WHEN $2::varchar='protected' THEN $3::text END,overload_recheck_at=NULL
+		WHERE id=$1 RETURNING overload_probe_since`, id, next, model).Scan(&since); err != nil {
 		return err
 	}
 	if next == "paused" {
@@ -249,8 +250,10 @@ func scheduleOverloadRecovery(ctx context.Context, tx *sql.Tx, id int64, model, 
 
 // Pausing is account-wide. Every group linked to this account must retain a
 // schedulable peer for the model. Unassigned accounts are left available.
-func hasOverloadReplacement(ctx context.Context, tx *sql.Tx, source *Account, model string, thresholds map[string]int) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT mine.group_id,g.require_privacy_set,g.model_allowlist,a.id,a.type,a.credentials,a.extra
+func hasOverloadReplacement(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, source *Account, model string, thresholds map[string]int) (bool, error) {
+	rows, err := db.QueryContext(ctx, `SELECT mine.group_id,g.require_privacy_set,g.model_allowlist,a.id,a.type,a.credentials,a.extra
         FROM account_groups mine JOIN groups g ON g.id=mine.group_id
         LEFT JOIN account_groups peers ON peers.group_id=mine.group_id AND peers.account_id<>mine.account_id
         LEFT JOIN accounts a ON a.id=peers.account_id AND a.platform='openai' AND a.deleted_at IS NULL
@@ -381,7 +384,7 @@ func (s *OverloadProbeService) rotationPreference(ctx context.Context, groupID i
 	ids := make([]int64, 0, len(accounts))
 	for i := range accounts {
 		a := &accounts[i]
-		if overloadProbeAccount(a) && isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, a, PlatformOpenAI, model, false, "") {
+		if overloadProbeAccount(a) && a.OverloadProbeState != "protected" && isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, a, PlatformOpenAI, model, false, "") {
 			ids = append(ids, a.ID)
 		}
 	}
