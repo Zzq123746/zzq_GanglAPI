@@ -1,10 +1,11 @@
 <template>
   <div v-if="summary" class="pack-usage" :class="{ compact }" data-testid="pack-usage">
-    <div class="pack-line">
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <div v-if="!compact || pack" class="pack-line flex-wrap">
+      <div v-if="!compact" class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span class="text-gray-500 dark:text-gray-400">{{ t('payment.packs.available') }}</span>
         <strong class="text-gray-900 dark:text-white">{{ money(summary.remaining_usd) }}</strong>
       </div>
+      <span v-else class="text-blue-600 dark:text-blue-400">{{ timing }}</span>
       <div v-if="summary.packs.length > 1" class="pack-pager">
         <button type="button" :aria-label="t('payment.packs.previous')" :disabled="page === 0" @click.stop="emit('select', page - 1)">
           <Icon name="chevronLeft" size="sm" />
@@ -16,17 +17,16 @@
       </div>
     </div>
     <template v-if="pack">
-      <div class="pack-line">
+      <div class="pack-line" :class="{ 'order-first': compact }">
         <span :class="stateColor">{{ t('payment.packs.' + state) }}</span>
         <div class="pack-track" role="progressbar" :aria-label="t('payment.packs.used')" :aria-valuenow="Math.round(percent)" aria-valuemin="0" aria-valuemax="100">
           <div class="h-full rounded-full" :class="barColor" :style="{ width: percent + '%' }" />
         </div>
         <span class="whitespace-nowrap">{{ t('payment.packs.used') }} {{ money(pack.used_usd) }} / {{ money(pack.amount_usd) }}</span>
       </div>
-      <div class="pack-line flex-wrap text-xs text-gray-500 dark:text-gray-400">
+      <div v-if="!compact" class="pack-line flex-wrap text-xs text-gray-500 dark:text-gray-400">
         <span>{{ t('payment.packs.remaining', { amount: money(Math.max(0, pack.amount_usd - pack.used_usd)) }) }}</span>
-        <span v-if="pack.resets_at">{{ t('payment.packs.resets', { date: formatDateTimeToMinute(pack.resets_at) }) }}</span>
-        <span v-else>{{ t('payment.packs.starts', { date: formatDateTimeToMinute(pack.starts_at) }) }}</span>
+        <span>{{ timing }}</span>
       </div>
       <p v-if="switchMessage" role="status" class="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
         <Icon name="checkCircle" size="sm" aria-hidden="true" />
@@ -52,6 +52,13 @@ const emit = defineEmits<{ select: [page: number] }>()
 const { t } = useI18n()
 const summary = computed(() => props.subscription.pack_summary)
 const pack = computed(() => summary.value?.packs[props.page])
+const timing = computed(() => {
+  const current = pack.value
+  if (!current) return ''
+  return current.resets_at
+    ? t('payment.packs.resets', { date: formatDateTimeToMinute(current.resets_at) })
+    : t('payment.packs.starts', { date: formatDateTimeToMinute(current.starts_at) })
+})
 const percent = computed(() => pack.value?.amount_usd
   ? Math.min(100, pack.value.used_usd / pack.value.amount_usd * 100) : 0)
 const currentPage = computed(() => firstUsablePack(props.subscription))

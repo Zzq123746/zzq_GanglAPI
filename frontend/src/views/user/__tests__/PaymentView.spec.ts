@@ -20,6 +20,7 @@ const routerPush = vi.hoisted(() => vi.fn())
 const routerResolve = vi.hoisted(() => vi.fn(() => ({ href: '/payment/stripe?mock=1' })))
 const createOrder = vi.hoisted(() => vi.fn())
 const refreshUser = vi.hoisted(() => vi.fn())
+const activeSubscriptions = vi.hoisted(() => [] as Record<string, unknown>[])
 const fetchActiveSubscriptions = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const showError = vi.hoisted(() => vi.fn())
 const showInfo = vi.hoisted(() => vi.fn())
@@ -76,7 +77,7 @@ vi.mock('@/stores/payment', () => ({
 
 vi.mock('@/stores/subscriptions', () => ({
   useSubscriptionStore: () => ({
-    activeSubscriptions: [],
+    activeSubscriptions,
     fetchActiveSubscriptions,
   }),
 }))
@@ -364,6 +365,25 @@ describe('PaymentView help text', () => {
 })
 
 describe('PaymentView subscription selection', () => {
+  afterEach(() => { activeSubscriptions.length = 0 })
+
+  it('shows days remaining instead of combined quota on current subscriptions', async () => {
+    activeSubscriptions.push({
+      id: 1, group_id: 3, status: 'active', group: { name: 'openai_subscribe_50', platform: 'openai' },
+      expires_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+      pack_summary: { remaining_usd: 48.02, amount_usd: 50, packs: [] },
+    }, { id: 2, group_id: 4, status: 'active', expires_at: null })
+    const wrapper = await mountSubscriptionPlanList(1)
+    const summary = wrapper.get('.billing-active-subscriptions').text()
+    expect(summary).toContain('openai_subscribe_50')
+    expect(summary).toContain('userSubscriptions.daysRemaining')
+    expect(translate).toHaveBeenCalledWith('userSubscriptions.daysRemaining', { days: 30 })
+    expect(summary).toContain('userSubscriptions.noExpiration')
+    expect(summary).not.toContain('payment.packs.available')
+    expect(summary).not.toContain('48.02')
+    wrapper.unmount()
+  })
+
   it.each([3, 4, 6])('keeps all %i plans available when switching the selected plan', async (planCount) => {
     const wrapper = await mountSubscriptionPlanList(planCount)
     const cards = wrapper.findAllComponents(SubscriptionPlanCard)

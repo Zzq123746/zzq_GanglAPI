@@ -258,8 +258,7 @@
                       <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
                     </div>
                     <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-400 dark:text-gray-500">
-                      <span v-if="sub.pack_summary">{{ t('payment.packs.available') }} {{ formatPaymentAmount(sub.pack_summary.remaining_usd, 'USD') }}</span>
-                      <span v-else-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
+                      <span v-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
                       <span v-else>{{ t('userSubscriptions.noExpiration') }}</span>
                     </div>
                   </div>
