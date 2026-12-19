@@ -16,7 +16,7 @@ export default {
   enabled: '开放新邀请', disabled: '活动已暂停，已有奖励仍可领取。', switchHint: '暂停后停止新增绑定和新订单奖励，已参与的订单继续结算。',
   search: '搜索推荐人或好友邮箱', source: '来源订单', flagged: '推荐人近 24 小时绑定人数达到 20 人，请核实', usage: '首次消耗', earned: '奖励生效', target: '到账订单',
   states: { registered: '已注册', opening: '开通中', pending: '待生效', ready: '待领取', claimed: '已到账', frozen: '退款处理中', refunded: '已退款', expired: '已过期' },
-  refundInfo: '重要：套餐只要产生过任何额度消耗，就不能退款。只有完全未使用的付费订阅，才可在付款 7 天内申请全额退款。申请后该笔套餐暂停使用，直至撤销或审核完成。',
+  refundInfo: '重要：只有额度完全未使用的订阅套餐，付款后 7 日内可申请全额退款。申请后，该套餐将暂停使用，直至撤销申请或退款处理完成。',
   withdraw: '撤销退款申请', reject: '关闭申请并恢复套餐', offline: '登记线下退款', receipt: '请仅在已完成线下退款后填写退款流水号（至少 6 位）。系统不会自动转账。',
   rejectConfirm: '确认此订单未退款，并关闭申请、恢复套餐使用权限？'
 }
