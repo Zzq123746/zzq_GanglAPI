@@ -16,7 +16,7 @@ export default {
   enabled: 'Accept referrals', disabled: 'Invitations are paused. Existing rewards can still be claimed.', switchHint: 'Pausing stops new referrals and qualifying purchases. Existing purchases will still be processed.',
   search: 'Search by referrer or friend email', source: 'Source order', flagged: 'At least 20 invites in 24 hours. Review this referrer.', usage: 'First use', earned: 'Qualified', target: 'Credited order',
   states: { registered: 'Registered', opening: 'Activating', pending: 'Pending', ready: 'To claim', claimed: 'Credited', frozen: 'Refund under review', refunded: 'Refunded', expired: 'Expired' },
-  refundInfo: 'Unused subscriptions can be refunded in full within 7 days. This purchase is frozen until your request is withdrawn or reviewed.',
+  refundInfo: 'Important: any quota usage makes the subscription non-refundable. Only a completely unused paid subscription can be fully refunded within 7 days. This purchase is frozen until your request is withdrawn or reviewed.',
   withdraw: 'Withdraw request', reject: 'Close request and restore plan', offline: 'Record offline refund', receipt: 'Enter the refund reference (6 or more characters) only after returning funds offline. This action sends no money.',
   rejectConfirm: 'Confirm no money was returned and restore this subscription?'
 }

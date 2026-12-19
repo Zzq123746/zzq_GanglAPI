@@ -17,7 +17,7 @@ import (
 
 const packRefundWindow = 168 * time.Hour
 
-var errPackRefund = infraerrors.Conflict("PACK_REFUND_UNAVAILABLE", "仅限付款未满 7 天且未消耗额度的订阅订单")
+var errPackRefund = infraerrors.Conflict("PACK_REFUND_UNAVAILABLE", "套餐产生任何额度消耗后不可退款，仅限付款未满 7 天且从未使用的订阅订单")
 
 func isPaidPack(o *dbent.PaymentOrder) bool {
 	return o != nil && o.OrderType == payment.OrderTypeSubscription && o.SubscriptionQuotaUsd != nil && o.SubscriptionGroupID != nil
@@ -82,7 +82,7 @@ func (s *PaymentService) changePackRefund(ctx context.Context, id, owner int64, 
 		}
 		update.SetRefundRequestedAt(now).SetRefundRequestedBy(strconv.FormatInt(owner, 10)).SetRefundRequestReason(strings.TrimSpace(reason)).SetRefundAmount(o.Amount)
 	case OrderStatusCompleted:
-		if o.Status != OrderStatusRefundRequested && !(owner == 0 && o.Status == OrderStatusRefundFailed) {
+		if o.Status != OrderStatusRefundRequested && (owner != 0 || o.Status != OrderStatusRefundFailed) {
 			return errPackRefund
 		}
 		action = "SUBSCRIPTION_REFUND_CLOSED"
