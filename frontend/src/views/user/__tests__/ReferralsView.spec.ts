@@ -20,7 +20,7 @@ vi.mock('@/components/common/Pagination.vue', () => ({ default: { template: '<di
 
 enableAutoUnmount(afterEach)
 const dashboard = {
-  enabled: true, can_bind: false, code: 'DEMO2026', total: 1, paid: 1, success: 1,
+  enabled: true, can_invite: true, can_bind: false, code: 'DEMO2026', total: 1, paid: 1, success: 1,
   ready: 10, claimed: 0, pending: 0, items: [{ invitee_id: 29, email: 'j***@a***.com', status: 'ready' }],
   packs: [{ name: 'Hello World', order_id: 15, remaining: 46.34 }, { name: 'Scale', order_id: 18, remaining: 380 }]
 }
@@ -30,10 +30,50 @@ beforeEach(() => {
   refresh.mockResolvedValue([])
 })
 describe('Subscription referrals', () => {
+  it('explains eligibility, both qualifying events, delivery and refunds without claiming', async () => {
+    const wrapper = mount(ReferralsView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await wrapper.get('button[aria-haspopup="dialog"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.find('details').exists()).toBe(false)
+    for (const key of ['qualify', 'binding', 'firstUse', 'afterWeek', 'automatic', 'choose', 'renew', 'deadline', 'example', 'friendRefund', 'ownRefund']) {
+      expect(dialog.text()).toContain(`referrals.rewardRules.${key}`)
+    }
+    expect(claim).not.toHaveBeenCalled()
+  })
+
+  it('allows a new user to enter a code without sharing a code of their own', async () => {
+    const fresh = { ...dashboard, can_invite: false, can_bind: true, total: 0, paid: 0, success: 0, ready: 0, items: [], packs: [] }
+    list.mockResolvedValueOnce(fresh).mockResolvedValueOnce({ ...fresh, can_bind: false })
+    const wrapper = mount(ReferralsView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('referrals.inviteEligibility')
+    expect(wrapper.text()).not.toContain('referrals.noItemsHint')
+    expect(wrapper.find('.link-bar, .stub').exists()).toBe(false)
+    await wrapper.get('form input').setValue('FRIEND01')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(bind).toHaveBeenCalledWith('FRIEND01')
+    expect(wrapper.find('form').exists()).toBe(false)
+  })
+
+  it('keeps rules and existing rewards available while waiting and shows the link after qualification', async () => {
+    list.mockResolvedValueOnce({ ...dashboard, can_invite: false, code: undefined })
+    const wrapper = mount(ReferralsView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.find('form, .link-bar, .stub').exists()).toBe(false)
+    expect(wrapper.get('button[aria-haspopup="dialog"]').text()).toBe('referrals.rules')
+    expect(wrapper.find('tbody button').exists()).toBe(true)
+    await wrapper.get('button.btn-secondary').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.link-bar input').element).toHaveProperty('value', expect.stringContaining('/register?aff=DEMO2026'))
+    expect(wrapper.get('.stub').text()).toContain('DEMO2026')
+  })
+
   it('requires an explicit purchase and credits only that order', async () => {
     const wrapper = mount(ReferralsView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
-    expect(wrapper.find('details').exists()).toBe(false)
+    expect(wrapper.find('form').exists()).toBe(false)
     expect(wrapper.get('.link-bar input').element).toHaveProperty('value', expect.stringContaining('/register?aff=DEMO2026'))
     await wrapper.get('tbody button').trigger('click')
     expect(wrapper.get('[role="dialog"]').text()).toContain('$56.34')

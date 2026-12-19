@@ -29,6 +29,7 @@ export interface ReferralPack {
 }
 export interface ReferralDashboard {
   code?: string
+  can_invite: boolean
   can_bind: boolean
   enabled: boolean
   total: number

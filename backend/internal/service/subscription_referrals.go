@@ -44,6 +44,14 @@ func (s *ReferralService) SetEnabled(ctx context.Context, enabled bool) error {
 var errReferralClosed = infraerrors.Conflict("REFERRAL_CLOSED", "已绑定推荐人或已有付款、消费记录，无法绑定")
 var errRewardUnavailable = infraerrors.Conflict("REWARD_UNAVAILABLE", "奖励已领取、过期或所选套餐不可用，请刷新")
 
+// The dashboard and the insert use the same history checks. The unique
+// membership row also guards against a simultaneous payment or first debit.
+const referralCanBindSQL = `
+ NOT EXISTS(SELECT FROM gangl_referral_members WHERE user_id=$1)
+ AND NOT EXISTS(SELECT FROM payment_orders WHERE user_id=$1 AND paid_at IS NOT NULL)
+ AND NOT EXISTS(SELECT FROM user_subscriptions WHERE user_id=$1 AND (status='expired' OR expires_at<=now() OR monthly_usage_usd>0))
+ AND NOT EXISTS(SELECT FROM usage_logs WHERE user_id=$1 AND actual_cost>0)`
+
 func (a *AffiliateService) BindSubscriptionInviter(ctx context.Context, uid int64, raw string) error {
 	code := strings.ToUpper(strings.TrimSpace(raw))
 	if uid < 1 || !isValidAffiliateCodeFormat(code) || !a.Referrals.Enabled(ctx) {
@@ -65,7 +73,7 @@ func (a *AffiliateService) BindSubscriptionInviter(ctx context.Context, uid int6
 	err = tx.QueryRowContext(ctx, `
  WITH RECURSIVE chain AS (
  SELECT a.user_id,a.inviter_id FROM user_affiliates a JOIN users u ON u.id=a.user_id
- WHERE a.aff_code=$1 AND u.deleted_at IS NULL AND u.status='active'
+ WHERE a.aff_code=$1 AND u.deleted_at IS NULL AND u.status='active' AND gangl_can_invite(a.user_id)
  UNION
  SELECT a.user_id,a.inviter_id FROM user_affiliates a JOIN chain c ON a.user_id=c.inviter_id
  )
@@ -80,9 +88,7 @@ func (a *AffiliateService) BindSubscriptionInviter(ctx context.Context, uid int6
 	var id int64
 	err = tx.QueryRowContext(ctx, `
  INSERT INTO gangl_referral_members(user_id,inviter_id)
- SELECT $1::bigint,$2::bigint WHERE NOT EXISTS(SELECT FROM payment_orders WHERE user_id=$1 AND paid_at IS NOT NULL)
- AND NOT EXISTS (SELECT FROM user_subscriptions WHERE user_id=$1 AND (status='expired' OR expires_at<=now() OR monthly_usage_usd>0))
- AND NOT EXISTS(SELECT FROM usage_logs WHERE user_id=$1 AND actual_cost>0)
+ SELECT $1::bigint,$2::bigint WHERE `+referralCanBindSQL+`
  ON CONFLICT DO NOTHING RETURNING user_id`, uid, inviter).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errReferralClosed

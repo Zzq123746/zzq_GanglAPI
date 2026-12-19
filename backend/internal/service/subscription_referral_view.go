@@ -26,17 +26,18 @@ type ReferralEntry struct {
 }
 
 type ReferralDashboard struct {
-	Code    string          `json:"code,omitempty"`
-	Enabled bool            `json:"enabled"`
-	CanBind bool            `json:"can_bind"`
-	Total   int             `json:"total"`
-	Paid    int             `json:"paid"`
-	Success int             `json:"success"`
-	Pending float64         `json:"pending"`
-	Ready   float64         `json:"ready"`
-	Claimed float64         `json:"claimed"`
-	Packs   []ReferralPack  `json:"packs"`
-	Items   []ReferralEntry `json:"items"`
+	Code      string          `json:"code,omitempty"`
+	Enabled   bool            `json:"enabled"`
+	CanInvite bool            `json:"can_invite"`
+	CanBind   bool            `json:"can_bind"`
+	Total     int             `json:"total"`
+	Paid      int             `json:"paid"`
+	Success   int             `json:"success"`
+	Pending   float64         `json:"pending"`
+	Ready     float64         `json:"ready"`
+	Claimed   float64         `json:"claimed"`
+	Packs     []ReferralPack  `json:"packs"`
+	Items     []ReferralEntry `json:"items"`
 }
 
 // Select the winning order, otherwise the earliest eligible one. Each person
@@ -81,11 +82,13 @@ func (a *AffiliateService) ReferralDashboard(ctx context.Context, uid int64, sea
 		if err != nil {
 			return nil, err
 		}
-		d.Code = profile.AffCode
-		if d.Enabled && profile.InviterID == nil {
-			if err = s.db.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM gangl_referral_members WHERE user_id=$1)
-    AND NOT EXISTS(SELECT FROM user_subscriptions WHERE user_id=$1 AND (expires_at<=now() OR status='expired'))`, uid).Scan(&d.CanBind); err != nil {
+		if d.Enabled {
+			if err = s.db.QueryRowContext(ctx, "SELECT gangl_can_invite($1), "+referralCanBindSQL, uid).Scan(&d.CanInvite, &d.CanBind); err != nil {
 				return nil, err
+			}
+			d.CanBind = d.CanBind && profile.InviterID == nil
+			if d.CanInvite {
+				d.Code = profile.AffCode
 			}
 		}
 		d.Packs, err = referralPacks(ctx, s.db, uid, false)

@@ -15,20 +15,20 @@
             <button class="btn btn-primary shrink-0 whitespace-nowrap" :disabled="busy">{{ t('common.search') }}</button>
           </form>
         </div>
-        <section v-else-if="data.enabled" class="pass">
+        <section v-else-if="data.enabled" class="pass" :class="{ 'pass-waiting': !link }">
           <div class="pass-main">
             <h2>{{ t('referrals.headline') }}</h2>
-            <p class="pass-summary mt-3 leading-6">{{ t('referrals.summary') }}</p>
-            <div class="link-bar">
+            <p class="pass-summary mt-3 leading-6">{{ t(link ? 'referrals.summary' : 'referrals.inviteEligibility') }}</p>
+            <div v-if="link" class="link-bar">
               <input readonly :aria-label="t('referrals.copyLink')" :value="link" @focus="($event.target as HTMLInputElement).select()" />
               <button @click="copy(link)"><Icon name="copy" size="sm" />{{ t('referrals.copyLink') }}</button>
             </div>
-            <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <button class="pass-tool" @click="copy(t('referrals.share', { site: app.siteName, link }))">{{ t('referrals.copyText') }}</button>
-              <button class="pass-tool" @click="rules = true">{{ t('referrals.rules') }}</button>
+            <div class="mt-3.5 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+              <button v-if="link" class="pass-tool" @click="copy(t('referrals.share', { site: app.siteName, link }))">{{ t('referrals.copyText') }}</button>
+              <button class="pass-tool" aria-haspopup="dialog" @click="rules = true">{{ t('referrals.rules') }}</button>
             </div>
           </div>
-          <div class="stub">
+          <div v-if="link" class="stub">
             <img v-if="qr" :src="qr" :alt="t('referrals.qr')" width="112" height="112" />
             <div>
               <span>{{ t('referrals.code') }}</span>
@@ -39,6 +39,15 @@
           </div>
         </section>
         <div v-else class="card p-5">{{ t('referrals.disabled') }}</div>
+
+        <section v-if="!admin && data.enabled && data.can_bind" class="card p-5">
+          <h2 class="font-semibold">{{ t('referrals.bind') }}</h2>
+          <p class="muted my-3">{{ t('referrals.bindHint') }}</p>
+          <form class="flex max-w-lg gap-2" @submit.prevent="bind">
+            <input v-model.trim="code" class="input min-w-0" maxlength="32" required :aria-label="t('referrals.input')" :placeholder="t('referrals.input')" />
+            <button class="btn btn-primary shrink-0" :disabled="busy || !code">{{ t('referrals.bind') }}</button>
+          </form>
+        </section>
 
         <section class="card overflow-hidden">
           <dl class="metrics">
@@ -65,7 +74,7 @@
           <div v-if="!data.items.length" class="px-4 pb-10 pt-5 text-center">
             <Icon name="users" size="xl" class="mx-auto mb-3 text-gray-400" />
             <p>{{ t('referrals.noItems') }}</p>
-            <p v-if="!admin && data.enabled" class="muted mt-2">{{ t('referrals.noItemsHint') }}</p>
+            <p v-if="link" class="muted mt-2">{{ t('referrals.noItemsHint') }}</p>
           </div>
           <div v-else class="overflow-x-auto">
             <table class="w-full text-left text-sm" :class="{ audit: admin }">
@@ -117,26 +126,74 @@
           </div>
           <Pagination v-if="data.total > 20" :page="page" :page-size="20" :total="data.total" :show-page-size-selector="false" @update:page="load" />
         </section>
-        <details v-if="!admin && data.can_bind" class="card p-5">
-          <summary class="cursor-pointer text-sm font-medium">{{ t('referrals.bind') }}</summary>
-          <p class="muted my-3">{{ t('referrals.bindHint') }}</p>
-          <form class="flex max-w-lg gap-2" @submit.prevent="bind">
-            <input v-model.trim="code" class="input" maxlength="32" required :placeholder="t('referrals.input')" />
-            <button class="btn btn-primary shrink-0" :disabled="busy || !code">{{ t('referrals.bind') }}</button>
-          </form>
-        </details>
       </template>
       <div v-else class="card p-12 text-center">
         <button v-if="!busy" class="btn btn-secondary" @click="load(1)">{{ t('common.refresh') }}</button>
         <Icon v-else name="refresh" class="mx-auto animate-spin" />
       </div>
     </div>
-    <BaseDialog :show="rules" :title="t('referrals.rules')" @close="rules = false">
-      <ul class="list-disc space-y-4 pl-5 text-sm leading-6 text-gray-700 dark:text-gray-300">
-        <li>{{ t('referrals.rule1') }}</li>
-        <li>{{ t('referrals.rule2') }}</li>
-        <li>{{ t('referrals.rule3') }}</li>
-      </ul>
+    <BaseDialog :show="rules" :title="t('referrals.rules')" width="wide" @close="rules = false">
+      <div class="reward-rules divide-y divide-gray-200 text-sm leading-6 text-gray-700 dark:divide-dark-700 dark:text-gray-300">
+        <section>
+          <h4>{{ t('referrals.rewardRules.rewardTitle') }}</h4>
+          <div>
+            <p>{{ t('referrals.rewardRules.reward') }}</p>
+            <p>{{ t('referrals.rewardRules.scope') }}</p>
+          </div>
+        </section>
+        <section>
+          <h4>{{ t('referrals.rewardRules.bindingTitle') }}</h4>
+          <div>
+            <dl>
+              <dt>{{ t('referrals.rewardRules.inviter') }}</dt>
+              <dd>{{ t('referrals.rewardRules.qualify') }}</dd>
+              <dt>{{ t('referrals.rewardRules.friend') }}</dt>
+              <dd>{{ t('referrals.rewardRules.binding') }}</dd>
+            </dl>
+            <p>{{ t('referrals.rewardRules.restrictions') }}</p>
+          </div>
+        </section>
+        <section>
+          <h4>{{ t('referrals.rewardRules.timingTitle') }}</h4>
+          <div>
+            <p>{{ t('referrals.rewardRules.purchase') }}</p>
+            <dl>
+              <dt>{{ t('referrals.rewardRules.used') }}</dt>
+              <dd>{{ t('referrals.rewardRules.firstUse') }}</dd>
+              <dt>{{ t('referrals.rewardRules.unused') }}</dt>
+              <dd>{{ t('referrals.rewardRules.afterWeek') }}</dd>
+            </dl>
+          </div>
+        </section>
+        <section>
+          <h4>{{ t('referrals.rewardRules.claimTitle') }}</h4>
+          <div>
+            <p>{{ t('referrals.rewardRules.deadline') }}</p>
+            <dl>
+              <dt>{{ t('referrals.rewardRules.single') }}</dt>
+              <dd>{{ t('referrals.rewardRules.automatic') }}</dd>
+              <dt>{{ t('referrals.rewardRules.multiple') }}</dt>
+              <dd>{{ t('referrals.rewardRules.choose') }}</dd>
+              <dt>{{ t('referrals.rewardRules.none') }}</dt>
+              <dd>{{ t('referrals.rewardRules.renew') }}</dd>
+            </dl>
+            <p>{{ t('referrals.rewardRules.expiry') }}</p>
+            <p class="rounded-lg bg-gray-50 px-3 py-2 tabular-nums dark:bg-dark-900/60">{{ t('referrals.rewardRules.example') }}</p>
+          </div>
+        </section>
+        <section>
+          <h4>{{ t('referrals.rewardRules.refundTitle') }}</h4>
+          <div>
+            <p>{{ t('referrals.rewardRules.eligibility') }}</p>
+            <dl>
+              <dt>{{ t('referrals.rewardRules.friendRefundTitle') }}</dt>
+              <dd>{{ t('referrals.rewardRules.friendRefund') }}</dd>
+              <dt>{{ t('referrals.rewardRules.ownRefundTitle') }}</dt>
+              <dd>{{ t('referrals.rewardRules.ownRefund') }}</dd>
+            </dl>
+          </div>
+        </section>
+      </div>
     </BaseDialog>
     <BaseDialog :show="!!claiming" :title="t('referrals.select')" @close="claiming = null">
       <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">{{ t('referrals.claimNote') }}</p>
@@ -188,7 +245,11 @@ const code = ref('')
 const rules = ref(false)
 const claiming = ref<ReferralEntry | null>(null)
 const selected = ref<number>()
-const link = computed(() => data.value?.code ? new URL('/register?aff=' + encodeURIComponent(data.value.code), window.location.origin).href : '')
+const link = computed(() => {
+  const d = data.value
+  if (props.admin || !d?.enabled || !d.can_invite || !d.code) return ''
+  return new URL('/register?aff=' + encodeURIComponent(d.code), window.location.origin).href
+})
 const money = (amount: number) => '$' + amount.toFixed(2)
 const copy = (text: string) => copyToClipboard(text, t('referrals.copied'))
 watch(link, async url => {
@@ -249,6 +310,11 @@ onMounted(() => load(1))
 </script>
 
 <style scoped>
+.reward-rules section { @apply grid gap-1.5 py-4 first:pt-0 last:pb-0 md:grid-cols-[8rem_1fr] md:gap-5; }
+.reward-rules h4 { @apply text-base font-semibold text-gray-900 dark:text-white; }
+.reward-rules section > div { @apply space-y-1.5; }
+.reward-rules dl { display: grid; grid-template-columns: auto 1fr; gap: .375rem 1rem; }
+.reward-rules dt { @apply font-medium text-gray-900 dark:text-gray-100; }
 .referrals {
   --line: var(--experience-border, #e3e9ee);
   --soft: var(--experience-muted, #64748b);
@@ -278,6 +344,7 @@ onMounted(() => load(1))
   --pass-control-text: #edeef3;
 }
 .pass { display: grid; grid-template-columns: 1fr 15rem; overflow: hidden; border-radius: 1.25rem; color: var(--pass-text); background: var(--pass-surface); border: 1px solid var(--pass-border); }
+.pass-waiting { grid-template-columns: minmax(0, 1fr); }
 .pass-main { min-width: 0; padding: clamp(1.25rem, 3vw, 2.25rem); background: radial-gradient(ellipse at top right, var(--pass-panel), transparent 70%); }
 .pass h2 { font-size: clamp(1.24rem, 2vw, 1.7rem); font-weight: 700; line-height: 1.4; }
 .link-bar { display: flex; gap: .5rem; padding: .35rem; border: 1px solid color-mix(in srgb, var(--pass-border) 75%, transparent); border-radius: .85rem; background: var(--pass-link-bg); margin: 1.45rem 0 .9rem; }

@@ -11,8 +11,36 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	dbmigrations "github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSubscriptionReferralEligibilityMigration(t *testing.T) {
+	ctx := context.Background()
+	tx := testTx(t)
+	_, err := tx.ExecContext(ctx, `
+ CREATE TEMP TABLE gangl_referral_members(user_id bigint PRIMARY KEY, inviter_id bigint);
+ CREATE TEMP TABLE user_subscriptions(user_id bigint, monthly_usage_usd numeric, weekly_usage_usd numeric, daily_usage_usd numeric, quota_packs jsonb);
+ CREATE TEMP TABLE usage_logs(user_id bigint, billing_type int, actual_cost numeric);
+ CREATE TEMP TABLE gangl_referral_orders(invitee_id bigint, first_use_at timestamptz);
+ INSERT INTO gangl_referral_members VALUES (1, 9), (2, NULL), (3, NULL), (4, NULL);
+ INSERT INTO user_subscriptions VALUES (1,0,0,0,'[{"used_usd":0.01}]'), (2,0,0,0,'[{"used_usd":0}]'), (5,0,0,1,NULL);
+ INSERT INTO usage_logs VALUES (2,1,0), (2,0,10), (3,1,0.01);
+ INSERT INTO gangl_referral_orders VALUES (2,NULL), (4,now());`)
+	require.NoError(t, err)
+	migration, err := dbmigrations.FS.ReadFile("267_gangl_referrer_quota_usage.sql")
+	require.NoError(t, err)
+	for range 2 {
+		_, err = tx.ExecContext(ctx, string(migration))
+		require.NoError(t, err)
+	}
+	var used string
+	var inviter int64
+	require.NoError(t, tx.QueryRowContext(ctx, `SELECT string_agg(user_id::text, ',' ORDER BY user_id), max(inviter_id)
+ FROM gangl_referral_members WHERE has_used_quota`).Scan(&used, &inviter))
+	require.Equal(t, "1,3,4,5", used)
+	require.Equal(t, int64(9), inviter)
+}
 
 func TestSubscriptionReferralLifecycle(t *testing.T) {
 	ctx := context.Background()
@@ -48,14 +76,14 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 		require.NoError(t, e)
 		return p.AffCode
 	}
-	buy := func(uid int64, age time.Duration, used float64) (int64, int64) {
+	buy := func(uid int64, age time.Duration) (int64, int64) {
 		at := now.Add(-age)
 		order, e := client.PaymentOrder.Create().SetUserID(uid).SetUserName("ref-user").SetUserEmail("ref@example.com").SetFeeRate(0).SetPaymentTradeNo(fmt.Sprint(time.Now().UnixNano())).SetClientIP("127.0.0.1").SetSrcHost("localhost").SetRechargeCode(fmt.Sprint(time.Now().UnixNano())).SetAmount(50).SetPayAmount(50).SetOrderType("subscription").
 			SetSubscriptionGroupID(group.ID).SetSubscriptionQuotaUsd(50).SetSubscriptionDays(30).SetPlanID(9999).
 			SetOutTradeNo(fmt.Sprintf("ref_%d_%d", uid, time.Now().UnixNano())).SetProviderKey(payment.TypeManual).SetPaymentType("alipay").
 			SetStatus("COMPLETED").SetPaidAt(at).SetCompletedAt(at).SetExpiresAt(now.Add(time.Hour)).Save(ctx)
 		require.NoError(t, e)
-		p := service.SubscriptionQuotaPack{OrderID: order.ID, StartsAt: at, ExpiresAt: at.Add(720 * time.Hour), AmountUSD: 50, UsedUSD: used}
+		p := service.SubscriptionQuotaPack{OrderID: order.ID, StartsAt: at, ExpiresAt: at.Add(720 * time.Hour), AmountUSD: 50}
 		sub, e := repo.GetByUserIDAndGroupID(ctx, uid, group.ID)
 		if e != nil {
 			s, e := client.UserSubscription.Create().SetUserID(uid).SetGroupID(group.ID).SetStartsAt(at).SetExpiresAt(p.ExpiresAt).SetStatus("active").SetQuotaPacks([]service.SubscriptionQuotaPack{p}).Save(ctx)
@@ -63,6 +91,9 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 			return order.ID, s.ID
 		}
 		sub.QuotaPacks = append(sub.QuotaPacks, p)
+		if p.ExpiresAt.After(sub.ExpiresAt) {
+			sub.ExpiresAt = p.ExpiresAt
+		}
 		require.NoError(t, repo.Update(ctx, sub))
 		return order.ID, sub.ID
 	}
@@ -73,17 +104,28 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 		return d
 	}
 	sponsor, first, second := user(), user(), user()
+	require.True(t, check(sponsor).CanBind)
+	require.Empty(t, check(sponsor).Code)
+	require.ErrorIs(t, a.BindInviterByCode(ctx, first, code(sponsor)), service.ErrAffiliateCodeInvalid)
+	_, sid := buy(sponsor, time.Hour)
+	require.False(t, check(sponsor).CanBind)
+	require.False(t, check(sponsor).CanInvite)
+	require.ErrorIs(t, a.BindSubscriptionInviter(ctx, first, code(sponsor)), service.ErrAffiliateCodeInvalid)
+	require.True(t, check(first).CanBind)
+	require.NoError(t, repo.IncrementUsage(ctx, sid, 3.66))
+	require.True(t, check(sponsor).CanInvite)
+	require.Equal(t, code(sponsor), check(sponsor).Code)
 	require.Error(t, a.BindSubscriptionInviter(ctx, sponsor, code(sponsor)))
-	require.NoError(t, a.BindSubscriptionInviter(ctx, first, code(sponsor)))
+	require.NoError(t, a.BindInviterByCode(ctx, first, code(sponsor)))
 	require.Error(t, a.BindSubscriptionInviter(ctx, sponsor, code(first)))
 	require.Error(t, a.BindSubscriptionInviter(ctx, first, code(second)))
-	_, sid := buy(sponsor, time.Hour, 3.66)
-	require.Error(t, a.BindSubscriptionInviter(ctx, sponsor, code(second)))
-	firstOrder, fid := buy(first, time.Minute, 0)
+	firstOrder, fid := buy(first, time.Minute)
 	require.Equal(t, 10., check(sponsor).Pending)
 	require.NoError(t, repo.IncrementUsage(ctx, fid, 0))
+	require.False(t, check(first).CanInvite)
 	require.Zero(t, check(sponsor).Success)
 	require.NoError(t, repo.IncrementUsage(ctx, fid, .01))
+	require.True(t, check(first).CanInvite)
 	require.Error(t, pay.RequestRefund(ctx, firstOrder, first, "used"))
 	d := check(sponsor)
 	require.Equal(t, 10., d.Claimed)
@@ -101,11 +143,11 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	require.Equal(t, 60., sub.QuotaPacks[0].AmountUSD)
 	require.Equal(t, 3.66, sub.QuotaPacks[0].UsedUSD)
 	require.Equal(t, 56.34, sub.PackTotalsAt(now).RemainingUSD)
-	buy(first, 169*time.Hour, 0)
+	buy(first, 169*time.Hour)
 	require.Equal(t, 10., check(sponsor).Claimed)
-	target, _ := buy(sponsor, time.Minute, 0)
+	target, _ := buy(sponsor, time.Minute)
 	require.NoError(t, a.BindSubscriptionInviter(ctx, second, code(sponsor)))
-	order, _ := buy(second, time.Hour, 0)
+	order, _ := buy(second, time.Hour)
 	require.NoError(t, pay.RequestRefund(ctx, order, second, "unused"))
 	require.Equal(t, "frozen", check(sponsor).Items[0].Status)
 	require.NoError(t, pay.CancelPackRefund(ctx, order, second, "test"))
@@ -117,10 +159,13 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	_, err = db.ExecContext(ctx, "UPDATE gangl_referral_orders SET due_at=now()-interval '1 hour' WHERE order_id=$1", order)
 	require.NoError(t, err)
 	require.Equal(t, "frozen", check(sponsor).Items[0].Status)
+	require.False(t, check(second).CanInvite)
 	require.NoError(t, pay.RecordManualPackRefund(ctx, order, "admin", "refund-receipt"))
 	require.Equal(t, "refunded", check(sponsor).Items[0].Status)
+	require.False(t, check(second).CanInvite)
 	require.Error(t, a.BindSubscriptionInviter(ctx, second, code(first)))
-	late, _ := buy(second, 169*time.Hour, 0)
+	late, _ := buy(second, 168*time.Hour)
+	require.True(t, check(second).CanInvite)
 	require.Error(t, pay.RequestRefund(ctx, late, second, "late"))
 	require.Equal(t, 10., check(sponsor).Ready)
 	require.Error(t, a.Referrals.Claim(ctx, first, second, target))
@@ -137,23 +182,57 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	require.Equal(t, 60., d.Packs[1].Amount)
 	require.Equal(t, 60., d.Packs[0].Amount)
 	require.Equal(t, 2, d.Success)
-	// Earn before the sponsor subscribes. A paid renewal wakes the 30-day claim.
+	// A used order and an unused renewal are assessed separately for refunds.
+	require.NoError(t, pay.RequestRefund(ctx, target, sponsor, "unused renewal"))
+	require.NoError(t, pay.RecordManualPackRefund(ctx, target, "admin", "returned-renewal"))
+	d = check(sponsor)
+	require.True(t, d.CanInvite)
+	require.Len(t, d.Packs, 1)
+	require.Equal(t, 70., d.Packs[0].Amount)
+
+	// Without an inviter, an unused purchase still qualifies after 168 hours.
+	// The first payment permanently prevents entering another person's code.
+	unlinked, friend := user(), user()
+	waiting, _ := buy(unlinked, 167*time.Hour)
+	require.Error(t, a.BindSubscriptionInviter(ctx, unlinked, code(sponsor)))
+	require.False(t, check(unlinked).CanBind)
+	require.False(t, check(unlinked).CanInvite)
+	require.Error(t, a.BindSubscriptionInviter(ctx, friend, code(unlinked)))
+	_, err = db.ExecContext(ctx, "UPDATE payment_orders SET paid_at=now()-interval '168 hours' WHERE id=$1", waiting)
+	require.NoError(t, err)
+	require.True(t, check(unlinked).CanInvite)
+	require.NoError(t, a.BindSubscriptionInviter(ctx, friend, code(unlinked)))
+	require.Zero(t, check(sponsor).Pending)
+
+	// A request made on time holds eligibility until closed without a refund.
+	review := user()
+	reviewOrder, _ := buy(review, time.Hour)
+	require.NoError(t, pay.RequestRefund(ctx, reviewOrder, review, "unused"))
+	_, err = db.ExecContext(ctx, "UPDATE payment_orders SET paid_at=paid_at-interval '7 days',refund_requested_at=refund_requested_at-interval '7 days' WHERE id=$1", reviewOrder)
+	require.NoError(t, err)
+	require.False(t, check(review).CanInvite)
+	require.NoError(t, pay.CancelPackRefund(ctx, reviewOrder, review, "withdrawn"))
+	require.True(t, check(review).CanInvite)
+
+	// A past subscription keeps eligibility. A renewal wakes the 30-day claim.
 	dormant, third := user(), user()
+	buy(dormant, 721*time.Hour)
 	require.NoError(t, a.BindSubscriptionInviter(ctx, third, code(dormant)))
-	buy(third, 169*time.Hour, 0)
+	buy(third, 169*time.Hour)
 	require.Equal(t, 10., check(dormant).Ready)
-	buy(dormant, time.Minute, 0)
+	buy(dormant, time.Minute)
 	require.Equal(t, 10., check(dormant).Claimed)
 
 	// Another sponsor misses the window. No replay on renewal or repeat purchase.
 	expired, fourth := user(), user()
+	buy(expired, 721*time.Hour)
 	require.NoError(t, a.BindSubscriptionInviter(ctx, fourth, code(expired)))
-	buy(fourth, 169*time.Hour, 0)
+	buy(fourth, 169*time.Hour)
 	require.Equal(t, 10., check(expired).Ready)
 	_, err = db.ExecContext(ctx, "UPDATE gangl_referral_rewards SET earned_at=now()-interval '721 hours',expires_at=now()-interval '1 hour' WHERE invitee_id=$1", fourth)
 	require.NoError(t, err)
-	newOrder, _ := buy(expired, time.Minute, 0)
-	buy(fourth, 169*time.Hour, 0)
+	newOrder, _ := buy(expired, time.Minute)
+	buy(fourth, 169*time.Hour)
 	d = check(expired)
 	require.Equal(t, "expired", d.Items[0].Status)
 	require.Zero(t, d.Claimed)
