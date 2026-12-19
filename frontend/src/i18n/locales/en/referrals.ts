@@ -1,7 +1,7 @@
 export default {
   title: 'Invite friends', admin: 'Subscription referrals', headline: 'Earn $10 in quota per referral',
   summary: 'Earn once per friend when they first use their paid plan or 7 days after payment if the order has not been refunded.',
-  inviteEligibility: 'Your code appears here when you first use subscription quota. An unused, activated 30-day paid plan also qualifies 7 days after payment, provided no refund is pending or complete.',
+  inviteEligibility: 'Your code appears here as soon as you successfully buy and activate a paid subscription. You can invite friends immediately without using quota. Orders under refund review do not qualify.',
   code: 'My referral code', copyCode: 'Copy code', copyLink: 'Copy link', copyText: 'Copy invitation', qr: 'Scan to register',
   share: 'I use a subscription on {site}. Here’s my invite link to sign up. {link}',
   rules: 'Reward rules',
@@ -11,7 +11,7 @@ export default {
     scope: 'Rewards add up with no limit on referrals. Each friend counts once, even if they renew or switch plans.',
     bindingTitle: 'Eligibility',
     inviter: 'Referrer',
-    qualify: 'You can invite friends as soon as you use subscription quota. An unused 30-day paid plan also qualifies once activated and 7 days have passed since payment. Pending or completed refunds exclude that order.',
+    qualify: 'You can invite friends as soon as you successfully buy and activate a 30-day paid plan. No quota use or seven-day wait is required. Orders under refund review do not qualify, and a refunded order no longer provides eligibility.',
     friend: 'Friend',
     binding: 'Friends can register with your link or QR code, or enter your code on the Invite friends page. They must link before their first payment and first quota use. Once they pay, they cannot add a code, even if the plan is unused or refunded.',
     restrictions: 'Each friend can link to one referrer permanently. You cannot refer yourself or each other. Accounts with expired subscriptions cannot add a referrer.',

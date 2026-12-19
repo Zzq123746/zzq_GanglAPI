@@ -57,7 +57,7 @@ describe('Subscription referrals', () => {
     expect(wrapper.find('form').exists()).toBe(false)
   })
 
-  it('keeps rules and existing rewards available while waiting and shows the link after qualification', async () => {
+  it('hides the link before purchase and shows it after qualification', async () => {
     list.mockResolvedValueOnce({ ...dashboard, can_invite: false, code: undefined })
     const wrapper = mount(ReferralsView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()

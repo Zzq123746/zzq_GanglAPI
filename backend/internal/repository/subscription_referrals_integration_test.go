@@ -23,6 +23,7 @@ func TestSubscriptionReferralEligibilityMigration(t *testing.T) {
  CREATE TEMP TABLE user_subscriptions(user_id bigint, monthly_usage_usd numeric, weekly_usage_usd numeric, daily_usage_usd numeric, quota_packs jsonb);
  CREATE TEMP TABLE usage_logs(user_id bigint, billing_type int, actual_cost numeric);
  CREATE TEMP TABLE gangl_referral_orders(invitee_id bigint, first_use_at timestamptz);
+	CREATE TEMP TABLE payment_orders(user_id bigint, order_type text, plan_id bigint, subscription_days int, subscription_quota_usd numeric, pay_amount numeric, amount numeric, status text, paid_at timestamptz, completed_at timestamptz, refund_at timestamptz, refund_amount numeric);
  INSERT INTO gangl_referral_members VALUES (1, 9), (2, NULL), (3, NULL), (4, NULL);
  INSERT INTO user_subscriptions VALUES (1,0,0,0,'[{"used_usd":0.01}]'), (2,0,0,0,'[{"used_usd":0}]'), (5,0,0,1,NULL);
  INSERT INTO usage_logs VALUES (2,1,0), (2,0,10), (3,1,0.01);
@@ -34,12 +35,23 @@ func TestSubscriptionReferralEligibilityMigration(t *testing.T) {
 		_, err = tx.ExecContext(ctx, string(migration))
 		require.NoError(t, err)
 	}
+	migration, err = dbmigrations.FS.ReadFile("268_gangl_referrer_paid_eligibility.sql")
+	require.NoError(t, err)
+	for range 2 {
+		_, err = tx.ExecContext(ctx, string(migration))
+		require.NoError(t, err)
+	}
 	var used string
 	var inviter int64
 	require.NoError(t, tx.QueryRowContext(ctx, `SELECT string_agg(user_id::text, ',' ORDER BY user_id), max(inviter_id)
  FROM gangl_referral_members WHERE has_used_quota`).Scan(&used, &inviter))
 	require.Equal(t, "1,3,4,5", used)
 	require.Equal(t, int64(9), inviter)
+	_, err = tx.ExecContext(ctx, `INSERT INTO payment_orders VALUES (6,'subscription',99,30,50,50,50,'COMPLETED',now(),now(),NULL,0)`)
+	require.NoError(t, err)
+	var canInvite bool
+	require.NoError(t, tx.QueryRowContext(ctx, `SELECT gangl_can_invite(6)`).Scan(&canInvite))
+	require.True(t, canInvite)
 }
 
 func TestSubscriptionReferralLifecycle(t *testing.T) {
@@ -106,23 +118,22 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	sponsor, first, second := user(), user(), user()
 	require.True(t, check(sponsor).CanBind)
 	require.Empty(t, check(sponsor).Code)
-	require.ErrorIs(t, a.BindInviterByCode(ctx, first, code(sponsor)), service.ErrAffiliateCodeInvalid)
 	_, sid := buy(sponsor, time.Hour)
 	require.False(t, check(sponsor).CanBind)
-	require.False(t, check(sponsor).CanInvite)
-	require.ErrorIs(t, a.BindSubscriptionInviter(ctx, first, code(sponsor)), service.ErrAffiliateCodeInvalid)
-	require.True(t, check(first).CanBind)
-	require.NoError(t, repo.IncrementUsage(ctx, sid, 3.66))
 	require.True(t, check(sponsor).CanInvite)
 	require.Equal(t, code(sponsor), check(sponsor).Code)
-	require.Error(t, a.BindSubscriptionInviter(ctx, sponsor, code(sponsor)))
+	require.True(t, check(first).CanBind)
 	require.NoError(t, a.BindInviterByCode(ctx, first, code(sponsor)))
+	require.False(t, check(first).CanBind)
+	require.NoError(t, repo.IncrementUsage(ctx, sid, 3.66))
+	require.True(t, check(sponsor).CanInvite)
+	require.Error(t, a.BindSubscriptionInviter(ctx, sponsor, code(sponsor)))
 	require.Error(t, a.BindSubscriptionInviter(ctx, sponsor, code(first)))
 	require.Error(t, a.BindSubscriptionInviter(ctx, first, code(second)))
 	firstOrder, fid := buy(first, time.Minute)
 	require.Equal(t, 10., check(sponsor).Pending)
 	require.NoError(t, repo.IncrementUsage(ctx, fid, 0))
-	require.False(t, check(first).CanInvite)
+	require.True(t, check(first).CanInvite)
 	require.Zero(t, check(sponsor).Success)
 	require.NoError(t, repo.IncrementUsage(ctx, fid, .01))
 	require.True(t, check(first).CanInvite)
@@ -148,6 +159,7 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	target, _ := buy(sponsor, time.Minute)
 	require.NoError(t, a.BindSubscriptionInviter(ctx, second, code(sponsor)))
 	order, _ := buy(second, time.Hour)
+	require.True(t, check(second).CanInvite)
 	require.NoError(t, pay.RequestRefund(ctx, order, second, "unused"))
 	require.Equal(t, "frozen", check(sponsor).Items[0].Status)
 	require.NoError(t, pay.CancelPackRefund(ctx, order, second, "test"))
@@ -190,16 +202,12 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	require.Len(t, d.Packs, 1)
 	require.Equal(t, 70., d.Packs[0].Amount)
 
-	// Without an inviter, an unused purchase still qualifies after 168 hours.
+	// A newly paid user can invite immediately without using quota or waiting.
 	// The first payment permanently prevents entering another person's code.
 	unlinked, friend := user(), user()
-	waiting, _ := buy(unlinked, 167*time.Hour)
+	buy(unlinked, time.Minute)
 	require.Error(t, a.BindSubscriptionInviter(ctx, unlinked, code(sponsor)))
 	require.False(t, check(unlinked).CanBind)
-	require.False(t, check(unlinked).CanInvite)
-	require.Error(t, a.BindSubscriptionInviter(ctx, friend, code(unlinked)))
-	_, err = db.ExecContext(ctx, "UPDATE payment_orders SET paid_at=now()-interval '168 hours' WHERE id=$1", waiting)
-	require.NoError(t, err)
 	require.True(t, check(unlinked).CanInvite)
 	require.NoError(t, a.BindSubscriptionInviter(ctx, friend, code(unlinked)))
 	require.Zero(t, check(sponsor).Pending)
@@ -207,6 +215,7 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	// A request made on time holds eligibility until closed without a refund.
 	review := user()
 	reviewOrder, _ := buy(review, time.Hour)
+	require.True(t, check(review).CanInvite)
 	require.NoError(t, pay.RequestRefund(ctx, reviewOrder, review, "unused"))
 	_, err = db.ExecContext(ctx, "UPDATE payment_orders SET paid_at=paid_at-interval '7 days',refund_requested_at=refund_requested_at-interval '7 days' WHERE id=$1", reviewOrder)
 	require.NoError(t, err)
@@ -214,7 +223,7 @@ func TestSubscriptionReferralLifecycle(t *testing.T) {
 	require.NoError(t, pay.CancelPackRefund(ctx, reviewOrder, review, "withdrawn"))
 	require.True(t, check(review).CanInvite)
 
-	// A past subscription keeps eligibility. A renewal wakes the 30-day claim.
+	// A past successful subscription keeps eligibility. A renewal wakes the 30-day claim.
 	dormant, third := user(), user()
 	buy(dormant, 721*time.Hour)
 	require.NoError(t, a.BindSubscriptionInviter(ctx, third, code(dormant)))
