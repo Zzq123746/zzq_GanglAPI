@@ -452,7 +452,8 @@ type PublicSettings struct {
 	ModelPlazaAdminOnly     bool `json:"model_plaza_admin_only"`
 	PluginManagementEnabled bool `json:"plugin_management_enabled"`
 
-	AffiliateEnabled bool `json:"affiliate_enabled"`
+	SubscriptionReferralsEnabled bool `json:"subscription_referrals_enabled"`
+	AffiliateEnabled             bool `json:"affiliate_enabled"`
 
 	RiskControlEnabled bool `json:"risk_control_enabled"`
 

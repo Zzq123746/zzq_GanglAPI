@@ -229,6 +229,7 @@ type AffiliateUserOverview struct {
 }
 
 type AffiliateService struct {
+	Referrals            *ReferralService
 	repo                 AffiliateRepository
 	settingService       *SettingService
 	authCacheInvalidator APIKeyAuthCacheInvalidator
@@ -297,6 +298,9 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 	}
 	if s == nil || s.repo == nil {
 		return infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
+	}
+	if s.Referrals != nil && s.Referrals.Enabled(ctx) {
+		return s.BindSubscriptionInviter(ctx, userID, code)
 	}
 	// 总开关关闭时，注册阶段静默忽略 aff 参数（不报错，避免阻断注册流程）
 	if !s.IsEnabled(ctx) {

@@ -1,0 +1,301 @@
+<template>
+  <AppLayout>
+    <div class="referrals mx-auto max-w-6xl space-y-5 text-gray-900 dark:text-white">
+      <template v-if="data">
+        <div v-if="admin" class="card flex flex-wrap items-center justify-between gap-4 p-5">
+          <div>
+            <label class="flex items-center gap-2 font-medium">
+              <input type="checkbox" :checked="data.enabled" :disabled="busy" @change="toggle" />
+              {{ t('referrals.enabled') }}
+            </label>
+            <p class="muted mt-2">{{ t('referrals.switchHint') }}</p>
+          </div>
+          <form class="flex w-full max-w-sm gap-2" @submit.prevent="load(1)">
+            <input v-model.trim="search" type="search" class="input min-w-0 flex-1" :placeholder="t('referrals.search')" />
+            <button class="btn btn-primary shrink-0 whitespace-nowrap" :disabled="busy">{{ t('common.search') }}</button>
+          </form>
+        </div>
+        <section v-else-if="data.enabled" class="pass">
+          <div class="pass-main">
+            <h2>{{ t('referrals.headline') }}</h2>
+            <p class="mt-3 leading-6 text-slate-300">{{ t('referrals.summary') }}</p>
+            <div class="link-bar">
+              <input readonly :aria-label="t('referrals.copyLink')" :value="link" @focus="($event.target as HTMLInputElement).select()" />
+              <button @click="copy(link)"><Icon name="copy" size="sm" />{{ t('referrals.copyLink') }}</button>
+            </div>
+            <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+              <button class="pass-tool" @click="copy(t('referrals.share', { site: app.siteName, link }))">{{ t('referrals.copyText') }}</button>
+              <button class="pass-tool" @click="rules = true">{{ t('referrals.rules') }}</button>
+            </div>
+          </div>
+          <div class="stub">
+            <img v-if="qr" :src="qr" :alt="t('referrals.qr')" width="112" height="112" />
+            <div>
+              <span>{{ t('referrals.code') }}</span>
+              <button :aria-label="t('referrals.copyCode')" @click="copy(data.code || '')">
+                {{ data.code }} <Icon name="copy" size="sm" />
+              </button>
+            </div>
+          </div>
+        </section>
+        <div v-else class="card p-5">{{ t('referrals.disabled') }}</div>
+
+        <section class="card overflow-hidden">
+          <dl class="metrics">
+            <div v-for="key in stats" :key="key">
+              <dt class="muted">{{ t('referrals.' + key) }}</dt>
+              <dd :class="{ highlight: key === 'ready' || key === 'claimed' }">
+                {{ ['ready', 'claimed', 'pending'].includes(key) ? money(data[key]) : data[key] }}
+              </dd>
+            </div>
+          </dl>
+          <div v-if="!admin && data.ready && !data.packs.length" class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 p-4 text-sm dark:border-dark-700">
+            {{ t('referrals.noPlan') }}
+            <RouterLink class="btn btn-primary" to="/purchase">{{ t('referrals.renew') }}</RouterLink>
+          </div>
+        </section>
+
+        <section class="card overflow-hidden">
+          <div class="flex items-center justify-between gap-3 px-5 py-4">
+            <h2 class="font-semibold">{{ t('referrals.records') }}</h2>
+            <button class="btn btn-secondary btn-sm" :disabled="busy" @click="load(page)">
+              <Icon name="refresh" size="sm" :class="{ 'animate-spin': busy }" /> {{ t('common.refresh') }}
+            </button>
+          </div>
+          <div v-if="!data.items.length" class="px-4 pb-10 pt-5 text-center">
+            <Icon name="users" size="xl" class="mx-auto mb-3 text-gray-400" />
+            <p>{{ t('referrals.noItems') }}</p>
+            <p v-if="!admin && data.enabled" class="muted mt-2">{{ t('referrals.noItemsHint') }}</p>
+          </div>
+          <div v-else class="overflow-x-auto">
+            <table class="w-full text-left text-sm" :class="{ audit: admin }">
+              <thead>
+                <tr>
+                  <th v-if="admin">{{ t('referrals.inviter') }}</th>
+                  <th>{{ t('referrals.email') }}</th>
+                  <th>{{ t('referrals.joined') }}</th>
+                  <th v-if="admin">{{ t('referrals.source') }}</th>
+                  <th>{{ t('referrals.state') }}</th>
+                  <th>{{ t('referrals.reward') }}</th>
+                  <th>{{ t('referrals.progress') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in data.items" :key="row.invitee_id">
+                  <td v-if="admin">{{ row.inviter }}<small v-if="row.flagged" class="block text-amber-600">{{ t('referrals.flagged') }}</small></td>
+                  <td>{{ row.email }}</td>
+                  <td class="muted">{{ date(row.bound_at) }}</td>
+                  <td v-if="admin">
+                    <template v-if="row.order_id">
+                      <span>#{{ row.order_id }} · {{ row.currency }} {{ row.paid?.toFixed(2) }}</span>
+                      <small v-if="row.source_plan" class="muted block">{{ row.source_plan }}</small>
+                    </template>
+                    <span v-else class="muted">—</span>
+                    <small v-if="row.first_use_at" class="muted block">{{ t('referrals.usage') }} {{ date(row.first_use_at) }}</small>
+                    <small v-if="row.earned_at" class="muted block">{{ t('referrals.earned') }} {{ date(row.earned_at) }}</small>
+                  </td>
+                  <td><span class="status" :class="row.status">{{ t('referrals.states.' + row.status) }}</span></td>
+                  <td class="tabular-nums" :class="{ highlight: row.status === 'claimed' }">
+                    {{ row.status === 'claimed' ? '+$10.00' : ['ready', 'pending', 'frozen'].includes(row.status) ? '$10.00' : '—' }}
+                  </td>
+                  <td>
+                    <div v-if="row.status === 'ready'" class="flex flex-wrap items-center gap-2">
+                      <button v-if="!admin && data.packs.length" class="btn btn-primary btn-sm" :disabled="busy" @click="openClaim(row)">
+                        {{ t('referrals.claim') }}
+                      </button>
+                      <small class="muted">{{ t('referrals.deadline', { date: date(row.expires_at) }) }}</small>
+                    </div>
+                    <span v-else-if="row.status === 'pending'" class="muted">{{ t('referrals.scheduled', { date: date(row.due_at) }) }}</span>
+                    <template v-else-if="row.status === 'claimed'">
+                      {{ row.plan || t('referrals.target') }} #{{ row.target }} <small class="muted block">{{ date(row.claimed_at) }}</small>
+                    </template>
+                    <span v-else class="muted">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <Pagination v-if="data.total > 20" :page="page" :page-size="20" :total="data.total" :show-page-size-selector="false" @update:page="load" />
+        </section>
+        <details v-if="!admin && data.can_bind" class="card p-5">
+          <summary class="cursor-pointer text-sm font-medium">{{ t('referrals.bind') }}</summary>
+          <p class="muted my-3">{{ t('referrals.bindHint') }}</p>
+          <form class="flex max-w-lg gap-2" @submit.prevent="bind">
+            <input v-model.trim="code" class="input" maxlength="32" required :placeholder="t('referrals.input')" />
+            <button class="btn btn-primary shrink-0" :disabled="busy || !code">{{ t('referrals.bind') }}</button>
+          </form>
+        </details>
+      </template>
+      <div v-else class="card p-12 text-center">
+        <button v-if="!busy" class="btn btn-secondary" @click="load(1)">{{ t('common.refresh') }}</button>
+        <Icon v-else name="refresh" class="mx-auto animate-spin" />
+      </div>
+    </div>
+    <BaseDialog :show="rules" :title="t('referrals.rules')" @close="rules = false">
+      <ul class="list-disc space-y-4 pl-5 text-sm leading-6 text-gray-700 dark:text-gray-300">
+        <li>{{ t('referrals.rule1') }}</li>
+        <li>{{ t('referrals.rule2') }}</li>
+        <li>{{ t('referrals.rule3') }}</li>
+      </ul>
+    </BaseDialog>
+    <BaseDialog :show="!!claiming" :title="t('referrals.select')" @close="claiming = null">
+      <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">{{ t('referrals.claimNote') }}</p>
+      <div class="space-y-3">
+        <label v-for="p in data?.packs" :key="p.order_id" class="choice" :class="{ selected: selected === p.order_id }">
+          <input v-model="selected" type="radio" name="pack" :value="p.order_id" />
+          <span class="min-w-0 flex-1">
+            <strong>{{ p.name }}</strong> <small class="muted">#{{ p.order_id }}</small>
+            <small class="muted mt-1 block">{{ t('referrals.expires', { date: date(p.expires_at) }) }}</small>
+            <span class="mt-2 block text-sm tabular-nums">{{ t('referrals.remaining') }} {{ money(p.remaining) }} <span class="mx-1">→</span> <b class="highlight">{{ t('referrals.after') }} {{ money(p.remaining + 10) }}</b></span>
+          </span>
+        </label>
+      </div>
+      <template #footer>
+        <button class="btn btn-secondary" @click="claiming = null">{{ t('common.cancel') }}</button>
+        <button :disabled="!selected || busy" class="btn btn-primary" @click="claim">{{ t('referrals.confirm') }}</button>
+      </template>
+    </BaseDialog>
+  </AppLayout>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import QRCode from 'qrcode'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import Pagination from '@/components/common/Pagination.vue'
+import Icon from '@/components/icons/Icon.vue'
+import { referrals, type ReferralDashboard, type ReferralEntry } from '@/api/referrals'
+import { useAppStore } from '@/stores/app'
+import { useSubscriptionStore } from '@/stores/subscriptions'
+import { useClipboard } from '@/composables/useClipboard'
+import { formatDateTimeToMinute as date } from '@/utils/format'
+import { extractApiErrorMessage } from '@/utils/apiError'
+
+const props = defineProps<{ admin?: boolean }>()
+const app = useAppStore()
+const subscriptions = useSubscriptionStore()
+const { t } = useI18n()
+const { copyToClipboard } = useClipboard()
+const stats = ['total', 'paid', 'success', 'pending', 'ready', 'claimed'] as const
+const data = ref<ReferralDashboard>()
+const page = ref(1)
+const busy = ref(false)
+const search = ref('')
+const qr = ref('')
+const code = ref('')
+const rules = ref(false)
+const claiming = ref<ReferralEntry | null>(null)
+const selected = ref<number>()
+const link = computed(() => data.value?.code ? new URL('/register?aff=' + encodeURIComponent(data.value.code), window.location.origin).href : '')
+const money = (amount: number) => '$' + amount.toFixed(2)
+const copy = (text: string) => copyToClipboard(text, t('referrals.copied'))
+watch(link, async url => {
+  qr.value = url ? await QRCode.toDataURL(url, { margin: 3, width: 280, color: { dark: '#112b30' } }) : ''
+})
+
+async function load(n: number) {
+  const admin = !!props.admin
+  busy.value = true
+  try {
+    const result = await referrals.list(admin, n, search.value)
+    if (admin === !!props.admin) {
+      page.value = n
+      data.value = result
+    }
+  } catch (err) {
+    app.showError(extractApiErrorMessage(err, t('common.error')))
+  } finally { busy.value = false }
+}
+
+async function update(action: () => Promise<unknown>, message: string) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await action()
+    app.showSuccess(message)
+  } catch (err) {
+    app.showError(extractApiErrorMessage(err, t('common.error')))
+  } finally { await load(page.value) }
+}
+function openClaim(item: ReferralEntry) {
+  selected.value = undefined
+  claiming.value = item
+}
+async function claim() {
+  const id = claiming.value?.invitee_id
+  const order = selected.value
+  if (!id || !order) return
+  await update(async () => {
+    await referrals.claim(id, order)
+    void subscriptions.fetchActiveSubscriptions(true).catch(() => undefined)
+  }, t('referrals.claimedToast'))
+  claiming.value = null
+}
+function toggle() {
+  return update(() => referrals.setEnabled(!data.value?.enabled), t('common.success'))
+}
+function bind() {
+  return update(() => referrals.bind(code.value), t('referrals.bound'))
+}
+watch(() => props.admin, () => {
+  data.value = undefined
+  claiming.value = null
+  search.value = ''
+  void load(1)
+})
+onMounted(() => load(1))
+</script>
+
+<style scoped>
+.referrals { --line: #e3e9ee; --soft: #64748b; --green: #047857; --accent: #effbf5; }
+.dark .referrals { --line: #314157; --soft: #a1b1c7; --green: #62e5b4; --accent: #153b36; }
+.pass { display: grid; grid-template-columns: 1fr 15rem; overflow: hidden; border-radius: 1.25rem; color: #f6fffb; background: #12283a; border: 1px solid #30495c; }
+.pass-main { min-width: 0; padding: clamp(1.25rem, 3vw, 2.25rem); background: radial-gradient(ellipse at top right,#164947,transparent 70%); }
+.pass h2 { font-size: clamp(1.24rem, 2vw, 1.7rem); font-weight: 700; line-height: 1.4; }
+.link-bar { display: flex; gap: .5rem; padding: .35rem; border: 1px solid #ffffff33; border-radius: .85rem; background: #071b2990; margin: 1.45rem 0 .9rem; }
+.link-bar input { text-overflow: ellipsis; flex: 1; min-width: 0; padding: 0 .5rem; color: #eefcf9; font-size: .94rem; background: transparent; border: none; }
+.link-bar button, .stub button { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; }
+.link-bar button { padding: .65rem 1rem; border-radius: .6rem; color: #10352e; background: #7defc2; font-size: .88rem; }
+.link-bar button:hover { background: #b0f8d9; }
+.pass-tool { color: #95e9cb; }
+.pass-tool:hover, .stub button:hover { text-decoration: underline; text-underline-offset: .28rem; }
+.stub { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1rem; background: #16383d; border-left: 2px dashed #45665e; padding: 1.25rem; color: #dcfff2; text-align: center; }
+.stub img { border-radius: .6rem; }
+.stub span { display: block; font-size: .8rem; color: #a6c5c5; }
+.stub button { max-width: 100%; overflow-wrap: anywhere; margin-top: .35rem; letter-spacing: .05em; }
+.metrics { display: grid; grid-template-columns: repeat(6, 1fr); padding: 1.35rem 0; row-gap: 1.25rem; }
+.metrics div { padding: 0 1.25rem; border-left: 1px solid var(--line); }
+.metrics div:first-child { border: none; }
+.metrics dd { margin-top: .35rem; font-size: clamp(1.15rem,1.6vw,1.48rem); font-weight: 650; font-variant-numeric: tabular-nums; }
+.muted { color: var(--soft, #64748b); font-size: .83rem; }
+.highlight { color: var(--green, #058560); }
+th, td { padding: .92rem 1.25rem; white-space: nowrap; border-top: 1px solid var(--line); }
+th { color: var(--soft); font-weight: 500; font-size: .81rem; }
+.status { font-size: .8rem; font-weight: 550; color: var(--soft); display: inline-flex; align-items: center; gap: .45rem; }
+.status::before { content: ''; background: currentColor; width: .45rem; height: .45rem; border-radius: 50%; }
+.ready,.claimed { color: var(--green); }
+.pending,.frozen { color: #b57918; }
+.choice { display: flex; align-items: center; gap: 1rem; padding: 1rem; cursor: pointer; border: 1px solid #8495a55e; border-radius: .85rem; }
+.choice.selected { background: #34d39914; border-color: #12ae80; }
+.choice input { accent-color: #059669; }
+.dark .choice { color: #eef6ff; --soft: #a2b3ca; --green: #76dfb6; }
+@media(max-width: 1150px) {
+  .metrics { grid-template-columns: repeat(3, 1fr); }
+  .metrics div:nth-child(4) { border: none; }
+}
+@media(max-width: 780px) {
+  .pass { grid-template-columns: minmax(0, 1fr); }
+  .stub { flex-direction: row-reverse; border: 0; border-top: 2px dashed #45665e; justify-content: space-between; text-align: left; }
+  .stub img { width: 82px; }
+  .metrics div { padding: 0 .75rem; }
+  .metrics dd { font-size: 1.03rem; }
+  table:not(.audit) thead { display: none; }
+  table:not(.audit) tr { display: grid; grid-template-columns: 1fr auto; padding: 1rem; border-top: 1px solid var(--line); gap: .45rem; }
+  table:not(.audit) td { padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  table:not(.audit) td:nth-child(2) { grid-column: 1; grid-row: 2; }
+  table:not(.audit) td:nth-child(3),table:not(.audit) td:nth-child(4) { text-align: right; }
+  table:not(.audit) td:last-child { grid-column: 1/-1; }
+}
+</style>

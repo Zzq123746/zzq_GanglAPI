@@ -530,3 +530,33 @@ func (h *PaymentHandler) UpdateConfig(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"message": "updated"})
 }
+
+func (h *PaymentHandler) ResolvePackRefund(c *gin.Context) {
+	id, ok := parseIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Action  string `json:"action" binding:"required,oneof=reject offline"`
+		Receipt string `json:"receipt" binding:"max=128"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "Invalid refund action")
+		return
+	}
+	actor := "admin"
+	if subject, exists := middleware.GetAuthSubjectFromContext(c); exists {
+		actor += ":" + strconv.FormatInt(subject.UserID, 10)
+	}
+	var err error
+	if req.Action == "offline" {
+		err = h.paymentService.RecordManualPackRefund(c.Request.Context(), id, actor, req.Receipt)
+	} else {
+		err = h.paymentService.CancelPackRefund(c.Request.Context(), id, 0, actor)
+	}
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"success": true})
+}

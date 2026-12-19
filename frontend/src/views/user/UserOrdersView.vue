@@ -22,6 +22,9 @@
               <Icon name="x" size="sm" />
               <span>{{ t('payment.orders.cancel') }}</span>
             </button>
+            <button v-if="row.order_type === 'subscription' && row.status === 'REFUND_REQUESTED'" class="btn btn-secondary btn-sm" :disabled="actionLoading" @click="withdraw(row.id)">
+              {{ t('referrals.withdraw') }}
+            </button>
             <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
               <Icon name="dollar" size="sm" />
               <span>{{ t('payment.orders.requestRefund') }}</span>
@@ -62,10 +65,11 @@
           </div>
           <div class="mt-2 flex justify-between text-sm">
             <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</span>
-            <span class="text-gray-900 dark:text-white">${{ refundTarget.amount.toFixed(2) }}</span>
+            <span class="text-gray-900 dark:text-white">{{ formatPaymentAmount(refundTarget.pay_amount, refundTarget.currency) }}</span>
           </div>
         </div>
         <div>
+          <p v-if="refundTarget.order_type === 'subscription'" class="mb-3 text-sm text-amber-700 dark:text-amber-400">{{ t('referrals.refundInfo') }}</p>
           <label class="input-label">{{ t('payment.refundReason') }}</label>
           <textarea v-model="refundReason" rows="3" class="input mt-1 w-full" :placeholder="t('payment.refundReasonPlaceholder')" />
         </div>
@@ -73,7 +77,7 @@
       <template #footer>
         <div class="flex justify-end gap-3">
           <button class="btn btn-secondary" @click="refundTarget = null">{{ t('common.cancel') }}</button>
-          <button class="btn btn-primary" :disabled="actionLoading || !refundReason.trim()" @click="confirmRefund">{{ actionLoading ? t('common.processing') : t('payment.orders.requestRefund') }}</button>
+          <button class="btn btn-primary" :disabled="actionLoading || (refundTarget?.order_type !== 'subscription' && !refundReason.trim())" @click="confirmRefund">{{ actionLoading ? t('common.processing') : t('payment.orders.requestRefund') }}</button>
         </div>
       </template>
     </BaseDialog>
@@ -85,6 +89,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores'
+import { formatPaymentAmount } from '@/components/payment/currency'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { PaymentOrder } from '@/types/payment'
@@ -157,7 +162,7 @@ async function confirmCancel() {
 function openRefundDialog(order: PaymentOrder) { refundTarget.value = order; refundReason.value = '' }
 
 async function confirmRefund() {
-  if (!refundTarget.value || !refundReason.value.trim()) return
+  if (!refundTarget.value || (refundTarget.value.order_type !== 'subscription' && !refundReason.value.trim())) return
   actionLoading.value = true
   try {
     await paymentAPI.requestRefund(refundTarget.value.id, { reason: refundReason.value.trim() })
@@ -174,8 +179,23 @@ async function confirmRefund() {
 
 function canRequestRefund(order: PaymentOrder): boolean {
   if (order.status !== 'COMPLETED') return false
+  if (order.order_type === 'subscription') {
+    if (!order.pack_refundable) return false
+    if (order.manual_payment) return true
+  }
   if (!order.provider_instance_id) return false
   return refundEligibleProviders.value.has(order.provider_instance_id)
+}
+
+async function withdraw(id: number) {
+  actionLoading.value = true
+  try {
+    await paymentAPI.cancelPackRefund(id)
+    appStore.showSuccess(t('common.success'))
+    await fetchOrders()
+  } catch (err) {
+    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  } finally { actionLoading.value = false }
 }
 
 async function loadRefundEligibility() {

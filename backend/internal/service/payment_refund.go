@@ -159,6 +159,9 @@ func (s *PaymentService) RequestRefund(ctx context.Context, oid, uid int64, reas
 	if err != nil {
 		return err
 	}
+	if isPaidPack(o) {
+		return s.changePackRefund(ctx, oid, uid, OrderStatusRefundRequested, strconv.FormatInt(uid, 10), reason)
+	}
 	u, err := s.userRepo.GetByID(ctx, o.UserID)
 	if err != nil {
 		return fmt.Errorf("get user: %w", err)
@@ -188,8 +191,11 @@ func (s *PaymentService) validateRefundRequest(ctx context.Context, oid, uid int
 	if o.UserID != uid {
 		return nil, infraerrors.Forbidden("FORBIDDEN", "no permission")
 	}
-	if o.OrderType != payment.OrderTypeBalance {
-		return nil, infraerrors.BadRequest("INVALID_ORDER_TYPE", "only balance orders can request refund")
+	if isPaidPack(o) && IsManualPaymentOrder(o) {
+		return o, nil
+	}
+	if !isPaidPack(o) && o.OrderType != payment.OrderTypeBalance {
+		return nil, infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported refund order")
 	}
 	if o.Status != OrderStatusCompleted {
 		return nil, infraerrors.BadRequest("INVALID_STATUS", "only completed orders can request refund")
@@ -237,6 +243,12 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	orderCurrency := PaymentOrderCurrency(o)
 	if amt-o.Amount > paymentAmountToleranceForCurrency(orderCurrency) {
 		return nil, nil, infraerrors.BadRequest("REFUND_AMOUNT_EXCEEDED", "refund amount exceeds recharge")
+	}
+	if isPaidPack(o) {
+		if amt != o.Amount || (o.Status == OrderStatusCompleted && !inPackRefundWindow(o, time.Now())) {
+			return nil, nil, errPackRefund
+		}
+		deduct = true
 	}
 	ga := calculateGatewayRefundAmount(o.Amount, o.PayAmount, amt, orderCurrency)
 	rr := strings.TrimSpace(reason)
@@ -311,6 +323,19 @@ func (s *PaymentService) invalidateRefundBalanceCache(ctx context.Context, userI
 }
 
 func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
+	if isPaidPack(p.Order) {
+		if p.DeductionType != packRefundDeduction || p.RefundAmount != p.Order.Amount {
+			return nil, errPackRefund
+		}
+		if err := s.changePackRefund(ctx, p.OrderID, 0, OrderStatusRefunding, "admin", p.Reason); err != nil {
+			return nil, err
+		}
+		resp, err := s.gwRefund(ctx, p)
+		if err != nil {
+			return s.handleGwFail(ctx, p, err)
+		}
+		return s.finishRefund(ctx, p, resp)
+	}
 	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed)).SetStatus(OrderStatusRefunding).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("lock: %w", err)
@@ -646,7 +671,7 @@ func (s *PaymentService) finalizeRefundFailedTx(ctx context.Context, p *RefundPl
 		return nil, infraerrors.Conflict("CONFLICT", "order status changed")
 	}
 
-	if p.deductionHeld && rollbackErr == nil {
+	if p.deductionHeld && rollbackErr == nil && !isPaidPack(p.Order) {
 		if err := s.returnHeldRefundDeduction(txCtx, p); err != nil {
 			return err, nil
 		}
@@ -661,7 +686,7 @@ func (s *PaymentService) finalizeRefundFailedTx(ctx context.Context, p *RefundPl
 			return nil, err
 		}
 	}
-	if err := createPaymentAuditLogTx(txCtx, tx.Client(), p.OrderID, "REFUND_FAILED", map[string]any{"detail": psErrMsg(gErr)}); err != nil {
+	if err := createPaymentAuditLogTx(txCtx, tx.Client(), p.OrderID, refundAuditAction(p.Order, "REFUND_FAILED"), map[string]any{"detail": psErrMsg(gErr)}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -738,7 +763,7 @@ func (d refundPendingAuditDetail) applyTo(p *RefundPlan) {
 func (s *PaymentService) latestRefundPendingDetail(ctx context.Context, oid int64) (refundPendingAuditDetail, error) {
 	detail := refundPendingAuditDetail{DeductionRollbackOK: true}
 	logEntry, err := s.entClient.PaymentAuditLog.Query().
-		Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(oid, 10)), paymentauditlog.ActionEQ("REFUND_PENDING")).
+		Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(oid, 10)), paymentauditlog.Or(paymentauditlog.ActionEQ("REFUND_PENDING"), paymentauditlog.ActionHasPrefix("REFUND_PENDING_"))).
 		Order(paymentauditlog.ByCreatedAt(sql.OrderDesc()), paymentauditlog.ByID(sql.OrderDesc())).
 		First(ctx)
 	if err != nil {
@@ -769,6 +794,14 @@ func (s *PaymentService) getRefundProvider(ctx context.Context, o *dbent.Payment
 }
 
 func (s *PaymentService) handleGwFail(ctx context.Context, p *RefundPlan, gErr error) (*RefundResult, error) {
+	if isPaidPack(p.Order) {
+		_, err := s.entClient.PaymentOrder.UpdateOneID(p.OrderID).SetStatus(OrderStatusRefundFailed).SetFailedAt(time.Now()).SetFailedReason(psErrMsg(gErr)).Save(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.writeAuditLog(ctx, p.OrderID, refundAuditAction(p.Order, "REFUND_GATEWAY_FAILED"), "admin", map[string]any{"detail": psErrMsg(gErr)})
+		return &RefundResult{Warning: "Refund failed. Subscription remains frozen until review."}, nil
+	}
 	if s.RollbackRefund(ctx, p, gErr) {
 		s.restoreStatus(ctx, p)
 		s.writeAuditLog(ctx, p.OrderID, "REFUND_GATEWAY_FAILED", "admin", map[string]any{"detail": psErrMsg(gErr)})
@@ -862,7 +895,7 @@ func (s *PaymentService) markRefundPending(ctx context.Context, p *RefundPlan, r
 	}
 	if _, err = tx.PaymentAuditLog.Create().
 		SetOrderID(strconv.FormatInt(p.OrderID, 10)).
-		SetAction("REFUND_PENDING").
+		SetAction(refundAuditAction(p.Order, "REFUND_PENDING")).
 		SetDetail(string(detail)).
 		SetOperator("admin").
 		Save(ctx); err != nil {

@@ -38,7 +38,8 @@
             </button>
             <template v-if="row.status === 'REFUND_REQUESTED'">
               <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ creditedAmountSymbol }}{{ row.refund_amount.toFixed(2) }}</span>
-              <button @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
+              <button v-if="row.manual_payment && row.order_type === 'subscription'" class="btn btn-secondary btn-sm" @click="resolveTarget = row; resolveAction = 'offline'; receipt = ''">{{ t('referrals.offline') }}</button>
+              <button v-else @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
                 <Icon name="check" size="sm" />
                 {{ t('payment.admin.approveRefund') }}
               </button>
@@ -55,6 +56,7 @@
               <Icon name="dollar" size="sm" />
               {{ t('payment.admin.refund') }}
             </button>
+            <button v-if="row.order_type === 'subscription' && ['REFUND_REQUESTED', 'REFUND_FAILED'].includes(row.status)" class="btn btn-secondary btn-sm" @click="resolveTarget = row; resolveAction = 'reject'; receipt = ''">{{ t('referrals.reject') }}</button>
           </div>
         </template>
       </OrderTable>
@@ -114,6 +116,15 @@
       </div>
     </BaseDialog>
 
+    <BaseDialog :show="!!resolveTarget" :title="t('referrals.' + resolveAction)" @close="resolveTarget = null">
+      <p class="mb-4 text-sm dark:text-gray-200">#{{ resolveTarget?.id }} · {{ t(resolveAction === 'offline' ? 'referrals.receipt' : 'referrals.rejectConfirm') }}</p>
+      <input v-if="resolveAction === 'offline'" v-model.trim="receipt" class="input" maxlength="128" :aria-label="t('referrals.receipt')" />
+      <template #footer>
+        <button class="btn btn-secondary" @click="resolveTarget = null">{{ t('common.cancel') }}</button>
+        <button class="btn btn-primary" :disabled="refundSubmitting || (resolveAction === 'offline' && receipt.length < 6)" @click="resolveRefund">{{ t('referrals.' + resolveAction) }}</button>
+      </template>
+    </BaseDialog>
+
     <BaseDialog :show="!!manualOrder" :title="t('manualPayment.confirmTitle')" @close="manualOrder = null">
       <form v-if="manualOrder" class="space-y-4" @submit.prevent="confirmManualReceipt">
         <p class="text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.confirmHelp') }}</p>
@@ -170,6 +181,22 @@ const selectedOrder = ref<PaymentOrder | null>(null)
 const showDetailDialog = ref(false)
 const showRefundDialog = ref(false)
 const refundSubmitting = ref(false)
+const resolveTarget = ref<PaymentOrder | null>(null)
+const resolveAction = ref<'offline' | 'reject'>('reject')
+const receipt = ref('')
+
+async function resolveRefund() {
+  if (!resolveTarget.value || refundSubmitting.value) return
+  refundSubmitting.value = true
+  try {
+    await adminPaymentAPI.resolvePackRefund(resolveTarget.value.id, resolveAction.value, receipt.value)
+    resolveTarget.value = null
+    appStore.showSuccess(t('common.success'))
+    await loadOrders()
+  } catch (err) {
+    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  } finally { refundSubmitting.value = false }
+}
 const refundRequireForce = ref(false)
 const refundWarning = ref('')
 const refundQueryingIds = ref(new Set<number>())

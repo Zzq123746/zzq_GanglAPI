@@ -1,3 +1,4 @@
+import referrals from './referrals'
 import siteContent from './siteContent'
 import manualPayment from './manualPayment'
 import homeModels from './homeModels'
@@ -13,6 +14,7 @@ import admin from './admin'
 import misc from './misc'
 
 export default {
+  referrals,
   siteContent,
   manualPayment,
   homeModels,

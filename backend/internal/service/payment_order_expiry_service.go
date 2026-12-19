@@ -58,6 +58,13 @@ func (s *PaymentOrderExpiryService) Start() {
 	if s == nil || s.paymentSvc == nil || s.interval <= 0 {
 		return
 	}
+	if a := s.paymentSvc.affiliateService; a != nil && a.Referrals != nil {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			a.Referrals.run(s.stopCh)
+		}()
+	}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

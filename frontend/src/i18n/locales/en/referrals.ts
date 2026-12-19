@@ -1,0 +1,22 @@
+export default {
+  title: 'Invite friends', admin: 'Subscription referrals', headline: 'Earn $10 in quota per referral',
+  summary: 'Earn once per friend when they first use their paid plan or after 7 days without a refund request.',
+  code: 'My referral code', copyCode: 'Copy code', copyLink: 'Copy link', copyText: 'Copy invitation', qr: 'Scan to register',
+  share: 'I use a subscription on {site}. Here’s my invite link to sign up. {link}',
+  rules: 'Reward rules', rule1: 'Only direct referrals qualify. Friends must enter a code before their first payment or usage. The link is permanent.',
+  rule2: 'The first debit on a paid subscription or 168 hours after payment qualifies. Refund requests pause processing. Refunded orders do not qualify.',
+  rule3: 'One active purchase receives the credit automatically. Choose one if you have several. Without an active plan, renew within 30 days. Credit expires with the selected purchase.',
+  copied: 'Copied to clipboard', total: 'Invited', paid: 'Paid', success: 'Qualified', pending: 'Pending', ready: 'To claim', claimed: 'Credited',
+  records: 'Invitations', email: 'Friend', inviter: 'Referrer', joined: 'Linked on', state: 'Status', reward: 'Reward', progress: 'Progress',
+  claim: 'Claim', select: 'Choose a subscription', expires: 'Expires {date}', remaining: 'Remaining', after: 'After claim', confirm: 'Claim $10',
+  claimNote: 'Your selected purchase will gain $10 without changing its expiry. This choice is final.', claimedToast: '$10 added to your subscription',
+  renew: 'Buy a plan', deadline: 'Claim by {date}', scheduled: 'On first use or {date}', noPlan: 'Buy a plan within 30 days to collect your reward.',
+  noItems: 'No invitations yet', noItemsHint: 'Share your personal link. Friends will appear here once they register.',
+  bind: 'Link a referrer', bindHint: 'Enter your friend’s code before your first payment or usage. This choice is final.', input: 'Enter a referral code', bound: 'Referrer linked',
+  enabled: 'Accept referrals', disabled: 'Invitations are paused. Existing rewards can still be claimed.', switchHint: 'Pausing stops new referrals and qualifying purchases. Existing purchases will still be processed.',
+  search: 'Search by referrer or friend email', source: 'Source order', flagged: 'At least 20 invites in 24 hours. Review this referrer.', usage: 'First use', earned: 'Qualified', target: 'Credited order',
+  states: { registered: 'Registered', opening: 'Activating', pending: 'Pending', ready: 'To claim', claimed: 'Credited', frozen: 'Refund under review', refunded: 'Refunded', expired: 'Expired' },
+  refundInfo: 'Unused subscriptions can be refunded in full within 7 days. This purchase is frozen until your request is withdrawn or reviewed.',
+  withdraw: 'Withdraw request', reject: 'Close request and restore plan', offline: 'Record offline refund', receipt: 'Enter the refund reference (6 or more characters) only after returning funds offline. This action sends no money.',
+  rejectConfirm: 'Confirm no money was returned and restore this subscription?'
+}

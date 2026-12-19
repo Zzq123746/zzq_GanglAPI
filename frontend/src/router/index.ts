@@ -271,6 +271,19 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/referrals',
+    name: 'SubscriptionReferrals',
+    component: () => import('@/views/user/ReferralsView.vue'),
+    meta: { requiresAuth: true, requiresSubscription: true, title: 'Invite friends', titleKey: 'referrals.title' }
+  },
+  {
+    path: '/admin/referrals',
+    name: 'AdminSubscriptionReferrals',
+    component: () => import('@/views/user/ReferralsView.vue'),
+    props: { admin: true },
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Subscription referrals', titleKey: 'referrals.admin' }
+  },
+  {
     path: '/affiliate',
     name: 'Affiliate',
     component: () => import('@/views/user/AffiliateView.vue'),

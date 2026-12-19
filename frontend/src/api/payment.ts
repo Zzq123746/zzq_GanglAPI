@@ -83,6 +83,10 @@ export const paymentAPI = {
     return apiClient.post<PublicOrderVerifyResult>('/payment/public/orders/resolve', { resume_token: resumeToken })
   },
 
+  cancelPackRefund(id: number) {
+    return apiClient.post(`/payment/orders/${id}/refund-cancel`)
+  },
+
   /** Request a refund for a completed order */
   requestRefund(id: number, data: { reason: string }) {
     return apiClient.post(`/payment/orders/${id}/refund-request`, data)

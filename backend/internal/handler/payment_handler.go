@@ -358,7 +358,16 @@ func (h *PaymentHandler) GetMyOrders(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Paginated(c, sanitizePaymentOrdersForResponse(orders), int64(total), page, pageSize)
+	out := sanitizePaymentOrdersForResponse(orders)
+	eligible, err := h.paymentService.RefundablePacks(c.Request.Context(), subject.UserID, orders)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	for i := range out {
+		out[i].PackRefundable = eligible[out[i].ID]
+	}
+	response.Paginated(c, out, int64(total), page, pageSize)
 }
 
 // GetOrder returns a single order for the authenticated user.
@@ -652,6 +661,8 @@ func isMobile(c *gin.Context) bool {
 }
 
 type PaymentOrderResult struct {
+	PackRefundable      bool       `json:"pack_refundable,omitempty"`
+	ManualPayment       bool       `json:"manual_payment,omitempty"`
 	ID                  int64      `json:"id"`
 	UserID              int64      `json:"user_id"`
 	Amount              float64    `json:"amount"`
@@ -691,6 +702,7 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
 		return nil
 	}
 	return &PaymentOrderResult{
+		ManualPayment:       service.IsManualPaymentOrder(order),
 		ID:                  order.ID,
 		UserID:              order.UserID,
 		Amount:              order.Amount,
@@ -718,4 +730,21 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
 
 func isWeChatBrowser(c *gin.Context) bool {
 	return strings.Contains(strings.ToLower(c.GetHeader("User-Agent")), "micromessenger")
+}
+
+func (h *PaymentHandler) CancelPackRefund(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id < 1 {
+		response.BadRequest(c, "Invalid order ID")
+		return
+	}
+	if err = h.paymentService.CancelPackRefund(c.Request.Context(), id, subject.UserID, strconv.FormatInt(subject.UserID, 10)); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"cancelled": true})
 }

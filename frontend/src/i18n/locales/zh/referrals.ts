@@ -1,0 +1,22 @@
+export default {
+  title: '邀请好友', admin: '订阅推荐奖励', headline: '每邀请一位好友订阅，得 $10 额度',
+  summary: '好友首次扣费或付款满 7 天未退款，奖励即生效。每位好友限一次。',
+  code: '我的推荐码', copyCode: '复制推荐码', copyLink: '复制链接', copyText: '复制邀请文案', qr: '扫码注册',
+  share: '我在用 {site} 的订阅套餐，欢迎通过我的专属链接注册。{link}',
+  rules: '奖励规则', rule1: '仅奖励直接推荐人。好友需在首次付款和使用额度前绑定推荐码，绑定后不可更改。',
+  rule2: '好友购买正式付费套餐后，首次扣除该订单额度或付款满 168 小时即可生效。退款处理中暂停，退款成功取消本单奖励。',
+  rule3: '仅有一笔有效付费订阅时自动加额，多笔可自选。暂无套餐时，30 天内续订可自动领取。领取后与所选套餐同时到期。',
+  copied: '已复制到剪贴板', total: '累计邀请', paid: '已付费', success: '推荐成功', pending: '待生效', ready: '待领取', claimed: '累计到账',
+  records: '邀请记录', email: '受邀好友', inviter: '推荐人', joined: '绑定时间', state: '状态', reward: '奖励额度', progress: '奖励进度',
+  claim: '领取奖励', select: '选择订阅套餐', expires: '{date} 到期', remaining: '剩余', after: '领取后', confirm: '确认领取 $10',
+  claimNote: '所选订单的总额度将增加 $10，到期时间保持不变。确认后无法转移。', claimedToast: '已为所选套餐增加 $10 额度',
+  renew: '购买套餐', deadline: '请于 {date} 前领取', scheduled: '首次使用或 {date} 生效', noPlan: '奖励保留 30 天，有效期内购买套餐即可领取。',
+  noItems: '还没有邀请记录', noItemsHint: '分享上方的专属链接，好友注册后就会显示在这里。',
+  bind: '绑定推荐人', bindHint: '尚未付款或使用过额度的账号，可在这里填写好友的推荐码。绑定后无法更换。', input: '输入好友的推荐码', bound: '已绑定推荐人',
+  enabled: '开放新邀请', disabled: '活动已暂停，已有奖励仍可领取。', switchHint: '暂停后停止新增绑定和新订单奖励，已参与的订单继续结算。',
+  search: '搜索推荐人或好友邮箱', source: '来源订单', flagged: '推荐人近 24 小时绑定人数达到 20 人，请核实', usage: '首次消耗', earned: '奖励生效', target: '到账订单',
+  states: { registered: '已注册', opening: '开通中', pending: '待生效', ready: '待领取', claimed: '已到账', frozen: '退款处理中', refunded: '已退款', expired: '已过期' },
+  refundInfo: '仅未使用的付费订阅可在付款 7 天内申请全额退款。申请后该笔套餐暂停使用，直至撤销或审核完成。',
+  withdraw: '撤销退款申请', reject: '关闭申请并恢复套餐', offline: '登记线下退款', receipt: '请仅在已完成线下退款后填写退款流水号（至少 6 位）。系统不会自动转账。',
+  rejectConfirm: '确认此订单未退款，并关闭申请、恢复套餐使用权限？'
+}

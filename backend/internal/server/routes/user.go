@@ -38,6 +38,9 @@ func RegisterUserRoutes(
 			}
 			user.PUT("/password", h.User.ChangePassword)
 			user.PUT("", h.User.UpdateProfile)
+			user.GET("/referrals", h.User.GetReferrals)
+			user.POST("/referrals/bind", panelRateLimiter.Heavy(), h.User.BindReferral)
+			user.POST("/referrals/claim", h.User.ClaimReferral)
 			user.GET("/aff", h.User.GetAffiliate)
 			user.POST("/aff/transfer", h.User.TransferAffiliateQuota)
 			user.POST("/account-bindings/email/send-code", h.User.SendEmailBindingCode)

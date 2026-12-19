@@ -327,3 +327,28 @@ func parseAffiliateRecordEndTime(raw string, userTZ string) *time.Time {
 	}
 	return nil
 }
+
+func (h *AffiliateHandler) SubscriptionReferrals(c *gin.Context) {
+	page, size := response.ParsePagination(c)
+	d, err := h.affiliateService.ReferralDashboard(c.Request.Context(), 0, strings.TrimSpace(c.Query("search")), page, size)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, d)
+}
+
+func (h *AffiliateHandler) SetSubscriptionReferrals(c *gin.Context) {
+	var req struct {
+		Enabled *bool `json:"enabled" binding:"required"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "Missing enabled")
+		return
+	}
+	if err := h.affiliateService.Referrals.SetEnabled(c.Request.Context(), *req.Enabled); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"enabled": *req.Enabled})
+}

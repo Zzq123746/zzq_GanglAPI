@@ -122,7 +122,8 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		ModelPlazaAdminOnly:     settings.ModelPlazaAdminOnly,
 		PluginManagementEnabled: settings.PluginManagementEnabled,
 
-		AffiliateEnabled: settings.AffiliateEnabled,
+		SubscriptionReferralsEnabled: settings.SubscriptionReferralsEnabled,
+		AffiliateEnabled:             settings.AffiliateEnabled,
 
 		RiskControlEnabled: settings.RiskControlEnabled,
 

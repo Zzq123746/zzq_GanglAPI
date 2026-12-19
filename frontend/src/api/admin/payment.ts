@@ -120,6 +120,10 @@ export const adminPaymentAPI = {
     return apiClient.post(`/admin/payment/orders/${id}/retry`)
   },
 
+  resolvePackRefund(id: number, action: 'reject' | 'offline', receipt: string) {
+    return apiClient.post(`/admin/payment/orders/${id}/refund/resolve`, { action, receipt })
+  },
+
   /** Process a refund */
   refundOrder(id: number, data: { amount: number; reason: string; deduct_balance?: boolean; force?: boolean }) {
     return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund`, data)

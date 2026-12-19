@@ -290,6 +290,7 @@ export interface PublicSettings {
   model_plaza_admin_only?: boolean
   plugin_management_enabled: boolean
   service_quota_enabled: boolean
+  subscription_referrals_enabled?: boolean
   affiliate_enabled: boolean
   allow_user_view_error_requests?: boolean
   /** True when the deployment configures MCP_PUBLIC_URL; MCP is disabled otherwise. */

@@ -95,6 +95,7 @@ export interface CheckoutInfoResponse {
 // ==================== Orders ====================
 
 export interface PaymentOrder {
+  pack_refundable?: boolean
   manual_payment?: boolean
   id: number
   user_id: number

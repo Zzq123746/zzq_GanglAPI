@@ -242,6 +242,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyModelPlazaAdminOnly,
 		SettingKeyPluginManagementEnabled,
+		referralsEnabledKey,
 		SettingKeyAffiliateEnabled,
 		SettingKeyRiskControlEnabled,
 		SettingKeyAllowUserViewErrorRequests,
@@ -379,7 +380,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ModelPlazaAdminOnly:     settings[SettingKeyModelPlazaAdminOnly] == "true",
 		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
 
-		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
+		SubscriptionReferralsEnabled: settings[referralsEnabledKey] == "true",
+		AffiliateEnabled:             settings[SettingKeyAffiliateEnabled] == "true",
 
 		RiskControlEnabled: settings[SettingKeyRiskControlEnabled] == "true",
 
@@ -654,6 +656,7 @@ type PublicSettingsInjectionPayload struct {
 	ModelPlazaRequireAuth         bool `json:"model_plaza_require_auth"`
 	ModelPlazaAdminOnly           bool `json:"model_plaza_admin_only"`
 	PluginManagementEnabled       bool `json:"plugin_management_enabled"`
+	SubscriptionReferralsEnabled  bool `json:"subscription_referrals_enabled"`
 	AffiliateEnabled              bool `json:"affiliate_enabled"`
 	RiskControlEnabled            bool `json:"risk_control_enabled"`
 	AllowUserViewErrorRequests    bool `json:"allow_user_view_error_requests"`
@@ -742,6 +745,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ModelPlazaRequireAuth:                settings.ModelPlazaRequireAuth,
 		ModelPlazaAdminOnly:                  settings.ModelPlazaAdminOnly,
 		PluginManagementEnabled:              settings.PluginManagementEnabled,
+		SubscriptionReferralsEnabled:         settings.SubscriptionReferralsEnabled,
 		AffiliateEnabled:                     settings.AffiliateEnabled,
 		RiskControlEnabled:                   settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:           settings.AllowUserViewErrorRequests,
