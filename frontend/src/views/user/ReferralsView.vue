@@ -259,9 +259,9 @@ onMounted(() => load(1))
   --pass-text: #172746;
   --pass-muted: #536b91;
   --pass-link-bg: #f9fbff;
-  --pass-control: var(--experience-surface, #ffffff);
-  --pass-control-hover: var(--surface-canvas, #f7f8fa);
-  --pass-control-text: var(--experience-ink, #191b21);
+  --pass-control: #ffffff;
+  --pass-control-hover: #f2f5fb;
+  --pass-control-text: #172746;
 }
 .dark .referrals {
   --line: var(--experience-border, #314157);
@@ -271,11 +271,11 @@ onMounted(() => load(1))
   --pass-panel: #1d2a42;
   --pass-border: #2c3950;
   --pass-text: #f4f7ff;
-  --pass-muted: #b5c0d8;
+  --pass-muted: #a1b1c7;
   --pass-link-bg: #0e1729cc;
-  --pass-control: var(--experience-surface, #15171e);
-  --pass-control-hover: var(--surface-canvas, #0d0f14);
-  --pass-control-text: var(--experience-ink, #edeef3);
+  --pass-control: #15171e;
+  --pass-control-hover: #1d2130;
+  --pass-control-text: #edeef3;
 }
 .pass { display: grid; grid-template-columns: 1fr 15rem; overflow: hidden; border-radius: 1.25rem; color: var(--pass-text); background: var(--pass-surface); border: 1px solid var(--pass-border); }
 .pass-main { min-width: 0; padding: clamp(1.25rem, 3vw, 2.25rem); background: radial-gradient(ellipse at top right, var(--pass-panel), transparent 70%); }
