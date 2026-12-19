@@ -18,7 +18,7 @@
         <section v-else-if="data.enabled" class="pass">
           <div class="pass-main">
             <h2>{{ t('referrals.headline') }}</h2>
-            <p class="mt-3 leading-6 text-slate-300">{{ t('referrals.summary') }}</p>
+            <p class="pass-summary mt-3 leading-6">{{ t('referrals.summary') }}</p>
             <div class="link-bar">
               <input readonly :aria-label="t('referrals.copyLink')" :value="link" @focus="($event.target as HTMLInputElement).select()" />
               <button @click="copy(link)"><Icon name="copy" size="sm" />{{ t('referrals.copyLink') }}</button>
@@ -249,21 +249,49 @@ onMounted(() => load(1))
 </script>
 
 <style scoped>
-.referrals { --line: #e3e9ee; --soft: #64748b; --green: #047857; --accent: #effbf5; }
-.dark .referrals { --line: #314157; --soft: #a1b1c7; --green: #62e5b4; --accent: #153b36; }
-.pass { display: grid; grid-template-columns: 1fr 15rem; overflow: hidden; border-radius: 1.25rem; color: #f6fffb; background: #12283a; border: 1px solid #30495c; }
-.pass-main { min-width: 0; padding: clamp(1.25rem, 3vw, 2.25rem); background: radial-gradient(ellipse at top right,#164947,transparent 70%); }
+.referrals {
+  --line: var(--experience-border, #e3e9ee);
+  --soft: var(--experience-muted, #64748b);
+  --green: #047857;
+  --pass-surface: #f2f6ff;
+  --pass-panel: #e6edff;
+  --pass-border: #c5d3ef;
+  --pass-text: #172746;
+  --pass-muted: #536b91;
+  --pass-link-bg: #f9fbff;
+  --pass-control: var(--experience-surface, #ffffff);
+  --pass-control-hover: var(--surface-canvas, #f7f8fa);
+  --pass-control-text: var(--experience-ink, #191b21);
+}
+.dark .referrals {
+  --line: var(--experience-border, #314157);
+  --soft: var(--experience-muted, #a1b1c7);
+  --green: #62e5b4;
+  --pass-surface: #151e30;
+  --pass-panel: #1d2a42;
+  --pass-border: #2c3950;
+  --pass-text: #f4f7ff;
+  --pass-muted: #b5c0d8;
+  --pass-link-bg: #0e1729cc;
+  --pass-control: var(--experience-surface, #15171e);
+  --pass-control-hover: var(--surface-canvas, #0d0f14);
+  --pass-control-text: var(--experience-ink, #edeef3);
+}
+.pass { display: grid; grid-template-columns: 1fr 15rem; overflow: hidden; border-radius: 1.25rem; color: var(--pass-text); background: var(--pass-surface); border: 1px solid var(--pass-border); }
+.pass-main { min-width: 0; padding: clamp(1.25rem, 3vw, 2.25rem); background: radial-gradient(ellipse at top right, var(--pass-panel), transparent 70%); }
 .pass h2 { font-size: clamp(1.24rem, 2vw, 1.7rem); font-weight: 700; line-height: 1.4; }
-.link-bar { display: flex; gap: .5rem; padding: .35rem; border: 1px solid #ffffff33; border-radius: .85rem; background: #071b2990; margin: 1.45rem 0 .9rem; }
-.link-bar input { text-overflow: ellipsis; flex: 1; min-width: 0; padding: 0 .5rem; color: #eefcf9; font-size: .94rem; background: transparent; border: none; }
+.link-bar { display: flex; gap: .5rem; padding: .35rem; border: 1px solid color-mix(in srgb, var(--pass-border) 75%, transparent); border-radius: .85rem; background: var(--pass-link-bg); margin: 1.45rem 0 .9rem; }
+.link-bar input { text-overflow: ellipsis; flex: 1; min-width: 0; padding: 0 .5rem; color: var(--pass-text); font-size: .94rem; background: transparent; border: none; }
 .link-bar button, .stub button { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; }
-.link-bar button { padding: .65rem 1rem; border-radius: .6rem; color: #10352e; background: #7defc2; font-size: .88rem; }
-.link-bar button:hover { background: #b0f8d9; }
-.pass-tool { color: #95e9cb; }
+.link-bar button { padding: .65rem 1rem; border: 1px solid var(--pass-border); border-radius: .6rem; color: var(--pass-control-text); background: var(--pass-control); font-size: .88rem; }
+.link-bar button:hover { background: var(--pass-control-hover); }
+.pass-summary { color: var(--pass-muted); }
+.pass-tool { color: var(--pass-muted); }
+.pass-tool:hover { color: var(--pass-text); }
 .pass-tool:hover, .stub button:hover { text-decoration: underline; text-underline-offset: .28rem; }
-.stub { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1rem; background: #16383d; border-left: 2px dashed #45665e; padding: 1.25rem; color: #dcfff2; text-align: center; }
+.stub { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1rem; background: var(--pass-panel); border-left: 2px dashed var(--pass-border); padding: 1.25rem; color: var(--pass-text); text-align: center; }
 .stub img { border-radius: .6rem; }
-.stub span { display: block; font-size: .8rem; color: #a6c5c5; }
+.stub span { display: block; font-size: .8rem; color: var(--pass-muted); }
 .stub button { max-width: 100%; overflow-wrap: anywhere; margin-top: .35rem; letter-spacing: .05em; }
 .metrics { display: grid; grid-template-columns: repeat(6, 1fr); padding: 1.35rem 0; row-gap: 1.25rem; }
 .metrics div { padding: 0 1.25rem; border-left: 1px solid var(--line); }
@@ -287,7 +315,7 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
 }
 @media(max-width: 780px) {
   .pass { grid-template-columns: minmax(0, 1fr); }
-  .stub { flex-direction: row-reverse; border: 0; border-top: 2px dashed #45665e; justify-content: space-between; text-align: left; }
+  .stub { flex-direction: row-reverse; border: 0; border-top: 2px dashed var(--pass-border); justify-content: space-between; text-align: left; }
   .stub img { width: 82px; }
   .metrics div { padding: 0 .75rem; }
   .metrics dd { font-size: 1.03rem; }
