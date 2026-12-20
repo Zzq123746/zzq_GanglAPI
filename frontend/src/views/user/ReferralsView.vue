@@ -66,7 +66,7 @@
               <div v-else class="referral-qr-placeholder" aria-hidden="true"></div>
             </div>
             <button type="button" class="referral-save" :disabled="!qr" @click="downloadQr">
-              <Icon name="download" size="sm" />{{ t('referrals.saveQr') }}
+              <Icon name="download" size="sm" /><span>{{ t('referrals.saveQr') }}</span>
             </button>
           </div>
         </section>
@@ -181,12 +181,12 @@
       </div>
     </div>
     <BaseDialog :show="rules" :title="t('referrals.rules')" width="extra-wide" @close="rules = false">
-      <div class="reward-rules">
+      <main class="reward-rules" tabindex="0">
         <section>
-          <h4>{{ t('referrals.rewardRules.rewardTitle') }}</h4>
+          <h2>{{ t('referrals.rewardRules.rewardTitle') }}</h2>
           <div>
             <article class="rule-callout">
-              <p v-html="ruleHtml('referrals.rewardRules.rewardLead')"></p>
+              <span v-html="ruleHtml('referrals.rewardRules.rewardLead')"></span>
               <small v-html="ruleHtml('referrals.rewardRules.rewardNote')"></small>
             </article>
             <dl>
@@ -196,7 +196,7 @@
           </div>
         </section>
         <section>
-          <h4>{{ t('referrals.rewardRules.bindingTitle') }}</h4>
+          <h2>{{ t('referrals.rewardRules.bindingTitle') }}</h2>
           <div>
             <dl>
               <dt>{{ t('referrals.rewardRules.inviter') }}</dt>
@@ -215,7 +215,7 @@
           </div>
         </section>
         <section>
-          <h4>{{ t('referrals.rewardRules.timingTitle') }}</h4>
+          <h2>{{ t('referrals.rewardRules.timingTitle') }}</h2>
           <div>
             <dl>
               <dt>{{ t('referrals.rewardRules.purchaseTitle') }}</dt>
@@ -228,10 +228,11 @@
           </div>
         </section>
         <section>
-          <h4>{{ t('referrals.rewardRules.claimTitle') }}</h4>
+          <h2>{{ t('referrals.rewardRules.claimTitle') }}</h2>
           <div>
-            <p v-html="ruleHtml('referrals.rewardRules.deadline')"></p>
             <dl>
+              <dt>{{ t('referrals.rewardRules.deadlineTitle') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.deadline')"></dd>
               <dt>{{ t('referrals.rewardRules.single') }}</dt>
               <dd v-html="ruleHtml('referrals.rewardRules.automatic')"></dd>
               <dt>{{ t('referrals.rewardRules.multiple') }}</dt>
@@ -240,14 +241,14 @@
               <dd v-html="ruleHtml('referrals.rewardRules.renew')"></dd>
               <dt>{{ t('referrals.rewardRules.expiryTitle') }}</dt>
               <dd>
-                <p v-html="ruleHtml('referrals.rewardRules.expiry')"></p>
+                <span v-html="ruleHtml('referrals.rewardRules.expiry')"></span>
                 <aside class="rule-example tabular-nums" v-html="ruleHtml('referrals.rewardRules.example')"></aside>
               </dd>
             </dl>
           </div>
         </section>
         <section>
-          <h4>{{ t('referrals.rewardRules.refundTitle') }}</h4>
+          <h2>{{ t('referrals.rewardRules.refundTitle') }}</h2>
           <div>
             <dl>
               <dt>{{ t('referrals.rewardRules.eligibilityTitle') }}</dt>
@@ -265,7 +266,7 @@
             </dl>
           </div>
         </section>
-      </div>
+      </main>
     </BaseDialog>
     <BaseDialog :show="!!claiming" :title="t('referrals.select')" @close="claiming = null">
       <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">{{ t('referrals.claimNote') }}</p>
@@ -344,7 +345,7 @@ function downloadQr() {
   anchor.click()
 }
 watch(link, async url => {
-  qr.value = url ? await QRCode.toDataURL(url, { margin: 3, width: 280, color: { dark: '#142b45' } }) : ''
+  qr.value = url ? await QRCode.toDataURL(url, { margin: 4, width: 280, color: { dark: '#101e31', light: '#f1f6fb' } }) : ''
 })
 
 async function load(n: number) {
@@ -404,32 +405,34 @@ onMounted(() => load(1))
 </script>
 
 <style scoped>
-:global(.modal-content:has(.reward-rules)) { width: min(100%, 1000px); max-width: 1000px; max-height: 94dvh; padding: 0; overflow: hidden; background: #1d293b; color: #ced8e6; border: 1px solid #37475d; border-radius: 18px; box-shadow: 0 22px 70px rgb(6 13 25 / 44%); font-family: "Microsoft YaHei UI", sans-serif; }
+:global(.modal-content:has(.reward-rules)) { display: block; width: min(100%, 1000px); max-width: 1000px; max-height: 94dvh; padding: 0; overflow: hidden; background: #1d293b; color: #ced8e6; border: 1px solid #37475d; border-radius: 18px; box-shadow: 0 22px 70px rgb(6 13 25 / 44%); font: 15px/1.75 "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Gangl Sans SC", sans-serif; }
 :global(.modal-content:has(.reward-rules) .modal-header) { padding: 17px 30px; border-color: #36465c; background: transparent; }
-:global(.modal-content:has(.reward-rules) .modal-title) { color: #f6f9ff; font-size: 21px; }
-:global(.modal-content:has(.reward-rules) .modal-header button) { color: #adbed3; background: transparent; }
+:global(.modal-content:has(.reward-rules) .modal-title) { margin: 0; color: #f6f9ff; font-size: 21px; font-weight: 700; line-height: 1.75; }
+:global(.modal-content:has(.reward-rules) .modal-header button) { width: auto; height: auto; margin: 0; padding: 1px 6px; color: #adbed3; background: transparent; border: 0; border-radius: 0; font-size: 25px; line-height: normal; }
 :global(.modal-content:has(.reward-rules) .modal-header button:hover) { color: #fff; background: rgb(255 255 255 / 8%); }
-:global(.modal-content:has(.reward-rules) .modal-body) { min-height: 0; max-height: calc(94dvh - 76px); padding: 0; overflow-y: auto; scrollbar-color: #485970 transparent; scrollbar-width: thin; }
-.reward-rules { min-width: 0; padding: 0 30px; color: #ced8e6; font-size: 15px; line-height: 1.75; }
+:global(.modal-content:has(.reward-rules) .modal-header button svg) { width: 21px; height: 21px; }
+:global(.modal-content:has(.reward-rules) .modal-body) { flex: none; min-height: 0; max-height: none; padding: 0; overflow: visible; }
+.reward-rules { min-width: 0; max-height: calc(94dvh - 76px); padding: 0 30px; overflow-y: auto; color: #ced8e6; font-size: 15px; line-height: 1.75; scrollbar-color: #485970 transparent; scrollbar-width: thin; }
 .reward-rules section { display: grid; grid-template-columns: 15% minmax(0, 1fr); padding: 23px 0; }
 .reward-rules section + section { border-top: 1px solid #344359; }
-.reward-rules h4 { margin: 0; color: #f6f9ff; font-size: 17px; line-height: 26px; font-weight: 700; }
-.reward-rules section:first-child h4 { padding-top: 11px; }
+.reward-rules h2 { margin: 0; color: #f6f9ff; font-size: 17px; line-height: 26px; font-weight: 700; }
+.reward-rules h2:has(+ div article) { padding-top: 11px; }
 .reward-rules section > div { min-width: 0; }
 .reward-rules p { margin: 0; }
 .reward-rules dl { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 12px 16px; margin: 0; }
 .reward-rules dt { color: #b5cae6; font-weight: 600; }
-.reward-rules dd { min-width: 0; color: #ced8e6; overflow-wrap: anywhere; text-wrap: pretty; }
-.reward-rules b { color: #f6f9ff; font-weight: 700; }
-.reward-rules strong { color: #8ee6d1; font-weight: 700; }
+.reward-rules dd { min-width: 0; margin: 0; color: #ced8e6; text-wrap: pretty; }
+/* Emphasis is rendered through v-html, so these nodes need deep selectors. */
+.reward-rules :deep(b) { color: #f6f9ff; font-weight: 700; }
+.reward-rules :deep(strong) { color: #8ee6d1; font-weight: 700; }
 .reward-rules dd p + p { margin-top: 6px; }
 .reward-rules .rule-callout { margin-bottom: 15px; padding: 10px 16px; border-left: 3px solid #74dcc6; border-radius: 4px 9px 9px 4px; color: #edf7fa; background: #233b46; font-size: 16px; }
-.reward-rules .rule-callout strong { font-family: Arial, sans-serif; font-size: 24px; vertical-align: -2px; }
+.reward-rules .rule-callout :deep(strong) { font: 700 24px Arial, sans-serif; vertical-align: -2px; }
 .reward-rules small { display: block; color: #adbed2; font-size: 14px; }
 .reward-rules .rule-example { margin-top: 9px; padding: 10px 14px; border-radius: 8px; color: #b9c9de; background: #162235; font-size: 14px; font-variant-numeric: tabular-nums; }
-.referral-refresh-button { width: 3.5rem; height: 2.75rem; padding: 0; justify-content: center; border: 1px solid #b8c9dc; border-radius: .75rem; background: #eef4fb; color: #47617e; box-shadow: none; }
+.referral-refresh-button { width: 3.25rem; height: 2.5rem; padding: 0; justify-content: center; border: 1px solid #b8c9dc; border-radius: .7rem; background: #eef4fb; color: #47617e; box-shadow: none; }
 .referral-refresh-button:hover { border-color: #8fa9c6; background: #e4eef9; color: #294866; }
-.referral-refresh-button :deep(svg) { width: 1.5rem; height: 1.5rem; }
+.referral-refresh-button :deep(svg) { width: 1.375rem; height: 1.375rem; }
 .dark .referral-refresh-button { border-color: #4b5d76; background: #1b2a40; color: #e7eef8; }
 .dark .referral-refresh-button:hover { border-color: #6b82a0; background: #243650; color: #fff; }
 .referrals, .choice, .referral-confirm { --reward-accent: #5b8fc5; --rule-accent: #4d82b9; }
@@ -485,7 +488,8 @@ onMounted(() => load(1))
 .referral-qr { width: 90%; max-width: 100%; overflow: hidden; border-radius: 0; }
 .referral-qr img, .referral-qr-placeholder { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; }
 .referral-qr-placeholder { background: linear-gradient(135deg, #dce9f7, #fff); }
-.referral-save { min-height: 29px; height: 2.6cqw; margin-bottom: .3cqw; color: #142943; font-size: clamp(13px, 1.12cqw, 17px); font-weight: 700; gap: .5em; }
+.referral-save { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-height: 29px; height: 2.6cqw; padding: 0; margin-bottom: .3cqw; border: 0; background: transparent; color: #142943; font-size: clamp(13px, 1.12cqw, 17px); font-weight: 700; gap: .5em; line-height: 1.25; white-space: nowrap; }
+.referral-save :deep(svg) { flex-shrink: 0; width: 1.08em; height: 1.08em; }
 .referral-save:hover:enabled { color: #315e91; }
 .referral-save:disabled { cursor: wait; opacity: .55; }
 .referral-details { grid-column: 2; grid-row: 1; position: relative; z-index: 1; display: flex; min-width: 0; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1.5cqw; }
@@ -630,12 +634,11 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
 @media(max-width: 760px) {
   :global(.modal-overlay:has(.reward-rules)) { padding: 3vh 2vw; }
   :global(.modal-content:has(.reward-rules)) { max-height: 94dvh; border-radius: 18px; }
-  :global(.modal-content:has(.reward-rules) .modal-header) { padding: 14px 17px; }
+  :global(.modal-content:has(.reward-rules) .modal-header) { min-height: 0; padding: 14px 17px; }
   :global(.modal-content:has(.reward-rules) .modal-title) { font-size: 21px; }
   .reward-rules { padding: 0 17px; font-size: 14px; }
   .reward-rules section { display: block; padding: 18px 0; }
-  .reward-rules h4 { margin-bottom: 12px; }
-  .reward-rules section:first-child h4 { padding-top: 0; }
+  .reward-rules h2 { margin-bottom: 12px; padding: 0 !important; }
   .reward-rules dl { grid-template-columns: 5em minmax(0, 1fr); gap: 12px 10px; }
   .reward-rules .rule-callout { font-size: 14px; }
   .reward-rules small, .reward-rules .rule-example { font-size: 13px; }

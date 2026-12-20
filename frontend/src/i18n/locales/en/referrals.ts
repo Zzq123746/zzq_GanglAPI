@@ -29,6 +29,7 @@ export default {
     unused: 'No usage',
     afterWeek: '**You earn the reward 7 days (168 hours) after payment if the order has not been refunded**.',
     claimTitle: 'Claim and use',
+    deadlineTitle: 'Claim deadline',
     deadline: '**Claim within 30 days of earning the reward or it expires**. See Invitations for the deadline.',
     single: 'One plan',
     automatic: 'We add the reward automatically, even if **you have used all the quota** on an unexpired plan.',
