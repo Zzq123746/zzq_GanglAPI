@@ -430,11 +430,11 @@ onMounted(() => load(1))
 .reward-rules .rule-callout :deep(strong) { font: 700 24px Arial, sans-serif; vertical-align: -2px; }
 .reward-rules small { display: block; color: #adbed2; font-size: 14px; }
 .reward-rules .rule-example { margin-top: 9px; padding: 10px 14px; border-radius: 8px; color: #b9c9de; background: #162235; font-size: 14px; font-variant-numeric: tabular-nums; }
-.referral-refresh-button { width: 3.25rem; height: 2.5rem; padding: 0; justify-content: center; border: 1px solid #b8c9dc; border-radius: .7rem; background: #eef4fb; color: #47617e; box-shadow: none; }
-.referral-refresh-button:hover { border-color: #8fa9c6; background: #e4eef9; color: #294866; }
+.referral-refresh-button { width: 50px; height: 40px; padding: 0; justify-content: center; border: 1px solid #aac6ed; border-radius: .7rem; background: transparent !important; color: #47617e; box-shadow: none; }
+.referral-refresh-button:hover { border-color: #8fa9c6; background: transparent !important; color: #294866; }
 .referral-refresh-button :deep(svg) { width: 1.375rem; height: 1.375rem; }
-.dark .referral-refresh-button { border-color: #4b5d76; background: #1b2a40; color: #e7eef8; }
-.dark .referral-refresh-button:hover { border-color: #6b82a0; background: #243650; color: #fff; }
+.dark .referral-refresh-button { border-color: #4b5d76; background: transparent !important; color: #e7eef8; }
+.dark .referral-refresh-button:hover { border-color: #6b82a0; background: transparent !important; color: #fff; }
 .referrals, .choice, .referral-confirm { --reward-accent: #5b8fc5; --rule-accent: #4d82b9; }
 .dark .referrals, .dark .choice, .dark .referral-confirm { --reward-accent: #a5c9ef; --rule-accent: #a5c9ef; }
 .referrals {
