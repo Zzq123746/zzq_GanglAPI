@@ -75,7 +75,7 @@
               :title="t('common.refresh')"
               @click="load(page)"
             >
-              <Icon name="refresh" size="sm" :class="{ 'animate-spin': busy }" />
+              <Icon name="refresh" size="md" :class="{ 'animate-spin': busy }" />
             </button>
           </div>
           <div v-if="!data.items.length" class="px-4 pb-10 pt-5 text-center">
@@ -143,7 +143,7 @@
           :title="t('common.refresh')"
           @click="load(1)"
         >
-          <Icon name="refresh" size="sm" />
+          <Icon name="refresh" size="md" />
         </button>
         <Icon v-else name="refresh" class="mx-auto animate-spin" />
       </div>
@@ -153,71 +153,89 @@
         <section>
           <h4>{{ t('referrals.rewardRules.rewardTitle') }}</h4>
           <div>
-            <p>{{ t('referrals.rewardRules.reward') }}</p>
-            <p>{{ t('referrals.rewardRules.scope') }}</p>
+            <p v-html="ruleHtml('referrals.rewardRules.reward')"></p>
+            <p v-html="ruleHtml('referrals.rewardRules.scope')"></p>
           </div>
         </section>
         <section>
           <h4>{{ t('referrals.rewardRules.bindingTitle') }}</h4>
           <div>
             <dl>
-              <dt>{{ t('referrals.rewardRules.inviter') }}</dt>
-              <dd>
-                <p>{{ t('referrals.rewardRules.qualify') }}</p>
-                <p>{{ t('referrals.rewardRules.refundEligibility') }}</p>
-              </dd>
-              <dt>{{ t('referrals.rewardRules.friend') }}</dt>
-              <dd>
-                <p>{{ t('referrals.rewardRules.binding') }}</p>
-                <p>{{ t('referrals.rewardRules.bindingLimit') }}</p>
-              </dd>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.inviter') }}</dt>
+                <dd>
+                  <p v-html="ruleHtml('referrals.rewardRules.qualify')"></p>
+                  <p v-html="ruleHtml('referrals.rewardRules.refundEligibility')"></p>
+                </dd>
+              </div>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.friend') }}</dt>
+                <dd>
+                  <p v-html="ruleHtml('referrals.rewardRules.binding')"></p>
+                  <p v-html="ruleHtml('referrals.rewardRules.bindingLimit')"></p>
+                </dd>
+              </div>
             </dl>
-            <p>{{ t('referrals.rewardRules.restrictions') }}</p>
+            <p v-html="ruleHtml('referrals.rewardRules.restrictions')"></p>
           </div>
         </section>
         <section>
           <h4>{{ t('referrals.rewardRules.timingTitle') }}</h4>
           <div>
-            <p>{{ t('referrals.rewardRules.purchase') }}</p>
+            <p v-html="ruleHtml('referrals.rewardRules.purchase')"></p>
             <dl>
-              <dt>{{ t('referrals.rewardRules.used') }}</dt>
-              <dd>{{ t('referrals.rewardRules.firstUse') }}</dd>
-              <dt>{{ t('referrals.rewardRules.unused') }}</dt>
-              <dd>{{ t('referrals.rewardRules.afterWeek') }}</dd>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.used') }}</dt>
+                <dd v-html="ruleHtml('referrals.rewardRules.firstUse')"></dd>
+              </div>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.unused') }}</dt>
+                <dd v-html="ruleHtml('referrals.rewardRules.afterWeek')"></dd>
+              </div>
             </dl>
           </div>
         </section>
         <section>
           <h4>{{ t('referrals.rewardRules.claimTitle') }}</h4>
           <div>
-            <p>{{ t('referrals.rewardRules.deadline') }}</p>
+            <p v-html="ruleHtml('referrals.rewardRules.deadline')"></p>
             <dl>
-              <dt>{{ t('referrals.rewardRules.single') }}</dt>
-              <dd>{{ t('referrals.rewardRules.automatic') }}</dd>
-              <dt>{{ t('referrals.rewardRules.multiple') }}</dt>
-              <dd>{{ t('referrals.rewardRules.choose') }}</dd>
-              <dt>{{ t('referrals.rewardRules.none') }}</dt>
-              <dd>{{ t('referrals.rewardRules.renew') }}</dd>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.single') }}</dt>
+                <dd v-html="ruleHtml('referrals.rewardRules.automatic')"></dd>
+              </div>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.multiple') }}</dt>
+                <dd v-html="ruleHtml('referrals.rewardRules.choose')"></dd>
+              </div>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.none') }}</dt>
+                <dd v-html="ruleHtml('referrals.rewardRules.renew')"></dd>
+              </div>
             </dl>
-            <p>{{ t('referrals.rewardRules.expiry') }}</p>
-            <p class="tabular-nums text-gray-600 dark:text-gray-400">{{ t('referrals.rewardRules.example') }}</p>
+            <p v-html="ruleHtml('referrals.rewardRules.expiry')"></p>
+            <p class="rule-example tabular-nums" v-html="ruleHtml('referrals.rewardRules.example')"></p>
           </div>
         </section>
         <section>
           <h4>{{ t('referrals.rewardRules.refundTitle') }}</h4>
           <div>
-            <p>{{ t('referrals.rewardRules.eligibility') }}</p>
+            <p v-html="ruleHtml('referrals.rewardRules.eligibility')"></p>
             <dl>
-              <dt>{{ t('referrals.rewardRules.friendRefundTitle') }}</dt>
-              <dd>
-                <p>{{ t('referrals.rewardRules.friendRefund') }}</p>
-                <p>{{ t('referrals.rewardRules.repurchase') }}</p>
-              </dd>
-              <dt>{{ t('referrals.rewardRules.ownRefundTitle') }}</dt>
-              <dd>
-                <p>{{ t('referrals.rewardRules.ownRefund') }}</p>
-                <p>{{ t('referrals.rewardRules.reclaim') }}</p>
-              </dd>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.friendRefundTitle') }}</dt>
+                <dd>
+                  <p v-html="ruleHtml('referrals.rewardRules.friendRefund')"></p>
+                  <p v-html="ruleHtml('referrals.rewardRules.repurchase')"></p>
+                </dd>
+              </div>
+              <div class="rule-row">
+                <dt>{{ t('referrals.rewardRules.ownRefundTitle') }}</dt>
+                <dd>
+                  <p v-html="ruleHtml('referrals.rewardRules.ownRefund')"></p>
+                  <p v-html="ruleHtml('referrals.rewardRules.reclaim')"></p>
+                </dd>
+              </div>
             </dl>
           </div>
         </section>
@@ -280,6 +298,11 @@ const link = computed(() => {
 })
 const money = (amount: number) => '$' + amount.toFixed(2)
 const copy = (text: string) => copyToClipboard(text, t('referrals.copied'))
+const ruleHtml = (key: string) => t(key)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
 watch(link, async url => {
   qr.value = url ? await QRCode.toDataURL(url, { margin: 3, width: 280, color: { dark: '#112b30' } }) : ''
 })
@@ -341,15 +364,20 @@ onMounted(() => load(1))
 </script>
 
 <style scoped>
-.reward-rules section { @apply grid gap-2 py-5 first:pt-0 last:pb-0 md:grid-cols-[8rem_minmax(0,1fr)] md:gap-5; }
+.reward-rules section { @apply grid gap-2 py-5 first:pt-0 last:pb-0 md:grid-cols-[8rem_minmax(0,1fr)] md:gap-6; }
 .reward-rules h4 { @apply text-base font-semibold text-gray-900 dark:text-white; }
-.reward-rules section > div { @apply space-y-2.5; }
-.reward-rules dl { @apply grid gap-x-4 gap-y-2.5 sm:grid-cols-[auto_minmax(0,1fr)]; }
-.reward-rules dt { @apply font-medium text-gray-900 dark:text-gray-100; }
-.reward-rules dd { @apply -mt-2 space-y-1 sm:mt-0; }
-.referral-refresh-button { @apply h-9 w-9 justify-center p-0; }
-.referrals, .choice, .referral-confirm { --reward-accent: #426994; }
-.dark .referrals, .dark .choice, .dark .referral-confirm { --reward-accent: #a5c9ef; }
+.reward-rules section > div { @apply space-y-3; }
+.reward-rules dl { @apply space-y-2; }
+.reward-rules .rule-row { @apply grid items-start gap-x-5 border-t border-gray-200/80 py-2.5 first:border-t-0 first:pt-0 dark:border-dark-700/80 sm:grid-cols-[7rem_minmax(0,1fr)]; }
+.reward-rules dt { @apply font-semibold; color: var(--rule-accent); }
+.reward-rules dd { @apply min-w-0 space-y-1 text-gray-700 dark:text-gray-200; }
+.reward-rules strong { @apply font-bold; color: var(--rule-accent); }
+.reward-rules dd p + p { @apply mt-1.5; }
+.reward-rules .rule-example { @apply text-gray-500 dark:text-gray-400; }
+.referral-refresh-button { @apply h-10 w-10 justify-center p-0; color: var(--reward-accent); border-color: color-mix(in srgb, var(--reward-accent) 48%, var(--line)); background: color-mix(in srgb, var(--reward-accent) 7%, transparent); }
+.referral-refresh-button:hover:enabled { background: color-mix(in srgb, var(--reward-accent) 15%, transparent); border-color: var(--reward-accent); }
+.referrals, .choice, .referral-confirm { --reward-accent: #5b8fc5; --rule-accent: #4d82b9; }
+.dark .referrals, .dark .choice, .dark .referral-confirm { --reward-accent: #acd3fb; --rule-accent: #acd3fb; }
 .referrals {
   --line: var(--experience-border, #e3e9ee);
   --soft: var(--experience-muted, #64748b);
@@ -383,11 +411,11 @@ onMounted(() => load(1))
 .link-bar { display: flex; gap: .5rem; padding: .35rem; border: 1px solid color-mix(in srgb, var(--pass-border) 75%, transparent); border-radius: .85rem; background: var(--pass-link-bg); margin: 1.45rem 0 .9rem; }
 .link-bar input { text-overflow: ellipsis; flex: 1; min-width: 0; padding: 0 .5rem; color: var(--pass-text); font-size: .94rem; background: transparent; border: none; }
 .link-bar button, .stub button { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; }
-.link-bar button { padding: .65rem 1rem; border: 1px solid var(--pass-border); border-radius: .6rem; color: var(--pass-control-text); background: var(--pass-control); font-size: .88rem; }
-.link-bar button:hover { background: var(--pass-control-hover); }
+.link-bar button { padding: .65rem 1rem; border: 1px solid color-mix(in srgb, var(--reward-accent) 55%, var(--pass-border)); border-radius: .6rem; color: #10243d; background: var(--reward-accent); font-size: .88rem; }
+.link-bar button:hover { background: color-mix(in srgb, var(--reward-accent) 82%, white); }
 .pass-summary { color: var(--pass-muted); }
-.pass-tool { color: var(--pass-muted); }
-.pass-tool:hover { color: var(--pass-text); }
+.pass-tool, .stub button { color: var(--reward-accent); }
+.pass-tool:hover, .stub button:hover { color: var(--reward-accent); }
 .pass-tool:hover, .stub button:hover { text-decoration: underline; text-underline-offset: .28rem; }
 .stub { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1rem; background: var(--pass-panel); border-left: 2px dashed var(--pass-border); padding: 1.25rem; color: var(--pass-text); text-align: center; }
 .stub img { border-radius: .6rem; }
@@ -428,5 +456,9 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
   table:not(.audit) td:nth-child(2) { grid-column: 1; grid-row: 2; }
   table:not(.audit) td:nth-child(3),table:not(.audit) td:nth-child(4) { text-align: right; }
   table:not(.audit) td:last-child { grid-column: 1/-1; }
+}
+@media(max-width: 640px) {
+  .reward-rules .rule-row { display: block; padding-block: .6rem; }
+  .reward-rules dt { margin-bottom: .2rem; }
 }
 </style>
