@@ -63,7 +63,7 @@
             <span class="reward-art-spark reward-art-spark-two">✦</span>
             <span class="reward-art-orbit reward-art-orbit-one"></span>
             <span class="reward-art-orbit reward-art-orbit-two"></span>
-            <img class="reward-art-image" src="/images/referral-reward-10.png" alt="" />
+            <img class="reward-art-image" :src="rewardArtUrl" alt="" />
           </div>
         </section>
         <div v-else class="card p-5">{{ t('referrals.disabled') }}</div>
@@ -211,8 +211,11 @@
                   <p v-html="ruleHtml('referrals.rewardRules.bindingLimit')"></p>
                 </dd>
               </div>
+              <div class="rule-row binding-limit-row">
+                <dt>{{ t('referrals.rewardRules.bindingLimitTitle') }}</dt>
+                <dd v-html="ruleHtml('referrals.rewardRules.restrictions')"></dd>
+              </div>
             </dl>
-            <p v-html="ruleHtml('referrals.rewardRules.restrictions')"></p>
           </div>
         </section>
         <section>
@@ -316,6 +319,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Icon from '@/components/icons/Icon.vue'
+import rewardArtUrl from '@/assets/referral-reward-10.png'
 import { referrals, type ReferralDashboard, type ReferralEntry } from '@/api/referrals'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
@@ -428,6 +432,7 @@ onMounted(() => load(1))
 .reward-rules section { display: grid; grid-template-columns: 15% minmax(0, 1fr); column-gap: 20px; padding: 23px 30px; }
 .reward-rules section + section { border-top: 1px solid #344359; }
 .reward-rules h4 { margin: 0; color: #f6f9ff; font-size: 17px; line-height: 26px; font-weight: 700; }
+.reward-rules section:first-child h4 { padding-top: 11px; }
 .reward-rules section > div { min-width: 0; }
 .reward-rules p { margin: 0; }
 .reward-rules dl { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 12px; column-gap: 16px; margin: 0; }
@@ -554,6 +559,7 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
   :global(.modal-content:has(.reward-rules) .modal-title) { font-size: 19px; }
   .reward-rules section { display: block; padding: 18px 17px; }
   .reward-rules h4 { margin-bottom: 12px; }
+  .reward-rules section:first-child h4 { padding-top: 0; }
   .reward-rules .rule-row { grid-template-columns: 5em minmax(0, 1fr); column-gap: 10px; }
   .reward-rules .rule-callout { font-size: 14px; }
   .reward-rules small, .reward-rules .rule-example { font-size: 13px; }

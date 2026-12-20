@@ -36,7 +36,7 @@ describe('Subscription referrals', () => {
     await wrapper.get('button[aria-haspopup="dialog"]').trigger('click')
     const dialog = wrapper.get('[role="dialog"]')
     expect(dialog.find('details').exists()).toBe(false)
-    for (const key of ['rewardLead', 'rewardNote', 'awardFrequency', 'qualify', 'refundEligibility', 'binding', 'bindingLimit', 'purchase', 'firstUse', 'afterWeek', 'automatic', 'choose', 'renew', 'expiry', 'deadline', 'example', 'eligibility', 'friendRefund', 'repurchase', 'ownRefund', 'reclaim']) {
+    for (const key of ['rewardLead', 'rewardNote', 'awardFrequency', 'qualify', 'refundEligibility', 'binding', 'bindingLimit', 'bindingLimitTitle', 'restrictions', 'purchase', 'firstUse', 'afterWeek', 'automatic', 'choose', 'renew', 'expiry', 'deadline', 'example', 'eligibility', 'friendRefund', 'repurchase', 'ownRefund', 'reclaim']) {
       expect(dialog.text()).toContain(`referrals.rewardRules.${key}`)
     }
     expect(claim).not.toHaveBeenCalled()
@@ -80,7 +80,7 @@ describe('Subscription referrals', () => {
     expect(wrapper.get('.referral-link-group').exists()).toBe(true)
     expect(wrapper.get('.referral-code-row').text()).toContain('DEMO2026')
     expect(wrapper.get('.referral-link-group a').attributes('target')).toBe('_blank')
-    expect(wrapper.get('.reward-art-image').attributes('src')).toBe('/images/referral-reward-10.png')
+    expect(wrapper.get('.reward-art-image').attributes('src')).toContain('referral-reward-10')
     await wrapper.get('tbody button').trigger('click')
     expect(wrapper.get('[role="dialog"]').text()).toContain('$56.34')
     expect(wrapper.get('[role="dialog"] .btn-primary').attributes('disabled')).toBeDefined()

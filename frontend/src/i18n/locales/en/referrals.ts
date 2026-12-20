@@ -20,7 +20,7 @@ export default {
     friend: 'Friend',
     binding: 'Friends can sign up with your link or QR code, or enter your code on the Invite friends page.',
     bindingLimit: '**They must link before their first payment and first quota use**. They cannot link after a payment, refund or subscription expiry.',
-    restrictions: 'Each friend can link to one referrer permanently. You cannot refer yourself or each other.',
+    bindingLimitTitle: 'Binding limits', restrictions: 'Each friend can link to one referrer permanently. You cannot refer yourself or each other.',
     timingTitle: 'When you earn',
     purchaseTitle: 'Plan requirement',
     purchase: '**Your friend must activate a paid 30-day plan with quota**. Registration alone, gifts and redemption codes do not count.',

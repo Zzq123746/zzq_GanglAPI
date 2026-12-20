@@ -20,7 +20,7 @@ export default {
     friend: '受邀好友',
     binding: '可通过邀请链接或二维码注册，也可在「邀请好友」页填写推荐码。',
     bindingLimit: '**须在首次付款、首次使用额度前绑定**。已付款、已退款或有过期订阅的账号不能补绑。',
-    restrictions: '每人只能绑定一位推荐人，绑定后不可更换。不能邀请自己或互相邀请。',
+    bindingLimitTitle: '绑定限制', restrictions: '每人只能绑定一位推荐人，绑定后不可更换。不能邀请自己或互相邀请。',
     timingTitle: '奖励生效',
     purchaseTitle: '套餐要求',
     purchase: '**好友须付费开通含额度的 30 天套餐**。仅注册、获赠套餐或用兑换码开通均不计入。',
