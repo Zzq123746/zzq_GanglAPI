@@ -15,55 +15,59 @@
             <button class="btn btn-primary shrink-0 whitespace-nowrap" :disabled="busy">{{ t('common.search') }}</button>
           </form>
         </div>
-        <section v-else-if="data.enabled" class="referral-hero" :class="{ 'referral-hero-waiting': !link }">
-          <div v-if="link" class="qr-ticket" :aria-label="t('referrals.qr')">
-            <div class="qr-ticket-paper">
-              <img v-if="qr" :src="qr" :alt="t('referrals.qr')" width="176" height="176" />
-              <div v-else class="qr-ticket-placeholder" aria-hidden="true"></div>
-              <button type="button" class="qr-save" :disabled="!qr" @click="downloadQr">
-                <Icon name="download" size="sm" />{{ t('referrals.saveQr') }}
-              </button>
-            </div>
+        <section v-else-if="data.enabled" class="referral-metal" :class="{ 'referral-metal-waiting': !link }" :aria-label="t('referrals.headline')">
+          <div class="referral-shape" aria-hidden="true"></div>
+          <div v-if="link" class="referral-sculpt" aria-hidden="true">
+            <svg class="referral-stars" viewBox="0 0 780 340" fill="none">
+              <path d="M140 250C-83 460 901 98 678 31C529 -15 79 209 99 292" stroke="#a5c9ef" stroke-opacity=".32" stroke-width="1.4" />
+              <path d="M152 221C-70 437 936 100 698 51C496 26 158 200 137 270" stroke="#a6c6e4" stroke-opacity=".14" stroke-width="1.1" />
+              <circle cx="570" cy="36" r="4.5" fill="#d9eaff" />
+              <circle cx="404" cy="213" r="3" fill="#a5c9ef" />
+            </svg>
+            <img class="referral-metal-art reward-art-image" :src="rewardArtUrl" alt="" />
+            <svg v-for="spark in sparks" :key="spark" class="referral-spark" :class="'referral-spark-' + spark" viewBox="0 0 40 40">
+              <path fill="currentColor" d="M20 0C22 16 24 18 40 20C24 22 22 24 20 40C18 24 16 22 0 20C16 18 18 16 20 0Z" />
+            </svg>
           </div>
-          <div class="referral-hero-main">
-            <h2>
-              <span>{{ t('referrals.headlineLead') }}</span>
-              <span class="hero-accent">{{ t('referrals.headlineAccent') }}</span>
-            </h2>
+          <div class="referral-details">
+            <h1 class="referral-title">
+              <span>{{ headlineLead }}</span><span><b class="referral-title-separator">{{ headlineSeparator }}</b>{{ headlineAccent }}</span>
+            </h1>
             <template v-if="!link">
-              <p class="hero-waiting-copy">{{ t('referrals.inviteEligibility') }}</p>
+              <p class="referral-waiting-copy">{{ t('referrals.inviteEligibility') }}</p>
               <button type="button" class="referral-rules-link mt-4" aria-haspopup="dialog" @click="rules = true">
                 {{ t('referrals.rules') }} <Icon name="arrowUpRight" size="xs" />
               </button>
             </template>
             <template v-else>
-              <div class="referral-code-row">
+              <div class="referral-codebar referral-code-row">
                 <span>{{ t('referrals.code') }}</span>
                 <button type="button" class="referral-code-copy" :aria-label="t('referrals.copyCode')" @click="copy(data.code || '')">
                   <strong>{{ data.code }}</strong><Icon name="copy" size="sm" />
                 </button>
-                <span class="referral-code-divider" aria-hidden="true"></span>
                 <button type="button" class="referral-rules-link" aria-haspopup="dialog" @click="rules = true">
                   {{ t('referrals.rules') }} <Icon name="arrowUpRight" size="xs" />
                 </button>
               </div>
-              <div class="referral-actions">
+              <div class="referral-cta">
                 <div class="referral-link-group">
-                  <button type="button" @click="copy(link)"><Icon name="link" size="sm" />{{ t('referrals.copyLink') }}</button>
-                  <a :href="link" target="_blank" rel="noopener noreferrer">{{ t('referrals.viewInvite') }}</a>
+                  <button type="button" class="referral-action referral-primary" @click="copy(link)"><Icon name="link" size="sm" />{{ t('referrals.copyLink') }}</button>
+                  <a class="referral-show-link" :href="link" target="_blank" rel="noopener noreferrer" :aria-label="t('referrals.viewInvite')">{{ t('referrals.viewInvite') }}</a>
                 </div>
-                <button type="button" class="referral-copy-text" @click="copy(t('referrals.share', { site: app.siteName, link }))">
+                <button type="button" class="referral-action referral-copy-text" @click="copy(t('referrals.share', { site: app.siteName, link }))">
                   <Icon name="document" size="sm" />{{ t('referrals.copyText') }}
                 </button>
               </div>
             </template>
           </div>
-          <div v-if="link" class="reward-art" aria-hidden="true">
-            <span class="reward-art-spark reward-art-spark-one">✦</span>
-            <span class="reward-art-spark reward-art-spark-two">✦</span>
-            <span class="reward-art-orbit reward-art-orbit-one"></span>
-            <span class="reward-art-orbit reward-art-orbit-two"></span>
-            <img class="reward-art-image" :src="rewardArtUrl" alt="" />
+          <div v-if="link" class="referral-stamp qr-ticket" :aria-label="t('referrals.qr')">
+            <div class="referral-qr">
+              <img v-if="qr" :src="qr" :alt="t('referrals.qr')" width="176" height="176" />
+              <div v-else class="referral-qr-placeholder" aria-hidden="true"></div>
+            </div>
+            <button type="button" class="referral-save" :disabled="!qr" @click="downloadQr">
+              <Icon name="download" size="sm" />{{ t('referrals.saveQr') }}
+            </button>
           </div>
         </section>
         <div v-else class="card p-5">{{ t('referrals.disabled') }}</div>
@@ -186,10 +190,8 @@
               <small v-html="ruleHtml('referrals.rewardRules.rewardNote')"></small>
             </article>
             <dl>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.awardFrequencyTitle') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.awardFrequency')"></dd>
-              </div>
+              <dt>{{ t('referrals.rewardRules.awardFrequencyTitle') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.awardFrequency')"></dd>
             </dl>
           </div>
         </section>
@@ -197,24 +199,18 @@
           <h4>{{ t('referrals.rewardRules.bindingTitle') }}</h4>
           <div>
             <dl>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.inviter') }}</dt>
-                <dd>
-                  <p v-html="ruleHtml('referrals.rewardRules.qualify')"></p>
-                  <p v-html="ruleHtml('referrals.rewardRules.refundEligibility')"></p>
-                </dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.friend') }}</dt>
-                <dd>
-                  <p v-html="ruleHtml('referrals.rewardRules.binding')"></p>
-                  <p v-html="ruleHtml('referrals.rewardRules.bindingLimit')"></p>
-                </dd>
-              </div>
-              <div class="rule-row binding-limit-row">
-                <dt>{{ t('referrals.rewardRules.bindingLimitTitle') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.restrictions')"></dd>
-              </div>
+              <dt>{{ t('referrals.rewardRules.inviter') }}</dt>
+              <dd>
+                <p v-html="ruleHtml('referrals.rewardRules.qualify')"></p>
+                <p v-html="ruleHtml('referrals.rewardRules.refundEligibility')"></p>
+              </dd>
+              <dt>{{ t('referrals.rewardRules.friend') }}</dt>
+              <dd>
+                <p v-html="ruleHtml('referrals.rewardRules.binding')"></p>
+                <p v-html="ruleHtml('referrals.rewardRules.bindingLimit')"></p>
+              </dd>
+              <dt>{{ t('referrals.rewardRules.bindingLimitTitle') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.restrictions')"></dd>
             </dl>
           </div>
         </section>
@@ -222,18 +218,12 @@
           <h4>{{ t('referrals.rewardRules.timingTitle') }}</h4>
           <div>
             <dl>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.purchaseTitle') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.purchase')"></dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.used') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.firstUse')"></dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.unused') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.afterWeek')"></dd>
-              </div>
+              <dt>{{ t('referrals.rewardRules.purchaseTitle') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.purchase')"></dd>
+              <dt>{{ t('referrals.rewardRules.used') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.firstUse')"></dd>
+              <dt>{{ t('referrals.rewardRules.unused') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.afterWeek')"></dd>
             </dl>
           </div>
         </section>
@@ -242,25 +232,17 @@
           <div>
             <p v-html="ruleHtml('referrals.rewardRules.deadline')"></p>
             <dl>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.single') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.automatic')"></dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.multiple') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.choose')"></dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.none') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.renew')"></dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.expiryTitle') }}</dt>
-                <dd>
-                  <p v-html="ruleHtml('referrals.rewardRules.expiry')"></p>
-                  <aside class="rule-example tabular-nums" v-html="ruleHtml('referrals.rewardRules.example')"></aside>
-                </dd>
-              </div>
+              <dt>{{ t('referrals.rewardRules.single') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.automatic')"></dd>
+              <dt>{{ t('referrals.rewardRules.multiple') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.choose')"></dd>
+              <dt>{{ t('referrals.rewardRules.none') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.renew')"></dd>
+              <dt>{{ t('referrals.rewardRules.expiryTitle') }}</dt>
+              <dd>
+                <p v-html="ruleHtml('referrals.rewardRules.expiry')"></p>
+                <aside class="rule-example tabular-nums" v-html="ruleHtml('referrals.rewardRules.example')"></aside>
+              </dd>
             </dl>
           </div>
         </section>
@@ -268,24 +250,18 @@
           <h4>{{ t('referrals.rewardRules.refundTitle') }}</h4>
           <div>
             <dl>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.eligibilityTitle') }}</dt>
-                <dd v-html="ruleHtml('referrals.rewardRules.eligibility')"></dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.friendRefundTitle') }}</dt>
-                <dd>
-                  <p v-html="ruleHtml('referrals.rewardRules.friendRefund')"></p>
-                  <p v-html="ruleHtml('referrals.rewardRules.repurchase')"></p>
-                </dd>
-              </div>
-              <div class="rule-row">
-                <dt>{{ t('referrals.rewardRules.ownRefundTitle') }}</dt>
-                <dd>
-                  <p v-html="ruleHtml('referrals.rewardRules.ownRefund')"></p>
-                  <p v-html="ruleHtml('referrals.rewardRules.reclaim')"></p>
-                </dd>
-              </div>
+              <dt>{{ t('referrals.rewardRules.eligibilityTitle') }}</dt>
+              <dd v-html="ruleHtml('referrals.rewardRules.eligibility')"></dd>
+              <dt>{{ t('referrals.rewardRules.friendRefundTitle') }}</dt>
+              <dd>
+                <p v-html="ruleHtml('referrals.rewardRules.friendRefund')"></p>
+                <p v-html="ruleHtml('referrals.rewardRules.repurchase')"></p>
+              </dd>
+              <dt>{{ t('referrals.rewardRules.ownRefundTitle') }}</dt>
+              <dd>
+                <p v-html="ruleHtml('referrals.rewardRules.ownRefund')"></p>
+                <p v-html="ruleHtml('referrals.rewardRules.reclaim')"></p>
+              </dd>
             </dl>
           </div>
         </section>
@@ -333,6 +309,7 @@ const subscriptions = useSubscriptionStore()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const stats = ['total', 'paid', 'success', 'pending', 'ready', 'claimed'] as const
+const sparks = ['one', 'two', 'three', 'four', 'five'] as const
 const data = ref<ReferralDashboard>()
 const page = ref(1)
 const busy = ref(false)
@@ -342,6 +319,9 @@ const code = ref('')
 const rules = ref(false)
 const claiming = ref<ReferralEntry | null>(null)
 const selected = ref<number>()
+const headlineLead = computed(() => t('referrals.headlineLead').replace(/[，,]\s*$/, ''))
+const headlineSeparator = computed(() => t('referrals.headlineLead').includes('，') ? '，' : ',')
+const headlineAccent = computed(() => t('referrals.headlineAccent'))
 const link = computed(() => {
   const d = data.value
   if (props.admin || !d?.enabled || !d.can_invite || !d.code) return ''
@@ -354,6 +334,8 @@ const ruleHtml = (key: string) => t(key)
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;')
   .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+  .replace(/__(.+?)__/g, '<b>$1</b>')
+  .replace(/\n/g, '<br>')
 function downloadQr() {
   if (!qr.value || !data.value?.code) return
   const anchor = document.createElement('a')
@@ -428,27 +410,32 @@ onMounted(() => load(1))
 :global(.modal-content:has(.reward-rules) .modal-header button) { color: #adbed3; background: transparent; }
 :global(.modal-content:has(.reward-rules) .modal-header button:hover) { color: #fff; background: rgb(255 255 255 / 8%); }
 :global(.modal-content:has(.reward-rules) .modal-body) { min-height: 0; max-height: calc(94vh - 76px); padding: 0; overflow-y: auto; scrollbar-color: #485970 transparent; scrollbar-width: thin; }
-.reward-rules { min-width: 0; color: #ced8e6; font-size: 15px; line-height: 1.75; }
-.reward-rules section { display: grid; grid-template-columns: 15% minmax(0, 1fr); column-gap: 20px; padding: 23px 30px; }
+.reward-rules { min-width: 0; padding: 0 30px; color: #ced8e6; font-size: 15px; line-height: 1.75; }
+.reward-rules section { display: grid; grid-template-columns: 15% minmax(0, 1fr); padding: 23px 0; }
 .reward-rules section + section { border-top: 1px solid #344359; }
 .reward-rules h4 { margin: 0; color: #f6f9ff; font-size: 17px; line-height: 26px; font-weight: 700; }
 .reward-rules section:first-child h4 { padding-top: 11px; }
 .reward-rules section > div { min-width: 0; }
 .reward-rules p { margin: 0; }
-.reward-rules dl { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 12px; column-gap: 16px; margin: 0; }
-.reward-rules .rule-row { display: grid; grid-template-columns: 6em minmax(0, 1fr); grid-column: 1 / -1; column-gap: 16px; align-items: start; }
+.reward-rules dl { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 12px 16px; margin: 0; }
 .reward-rules dt { color: #b5cae6; font-weight: 600; }
 .reward-rules dd { min-width: 0; color: #ced8e6; overflow-wrap: anywhere; text-wrap: pretty; }
+.reward-rules b { color: #f6f9ff; font-weight: 700; }
 .reward-rules strong { color: #8ee6d1; font-weight: 700; }
 .reward-rules dd p + p { margin-top: 6px; }
 .reward-rules .rule-callout { margin-bottom: 15px; padding: 10px 16px; border-left: 3px solid #74dcc6; border-radius: 4px 9px 9px 4px; color: #edf7fa; background: #233b46; font-size: 16px; }
 .reward-rules .rule-callout strong { font-family: Arial, sans-serif; font-size: 24px; vertical-align: -2px; }
 .reward-rules small { display: block; color: #adbed2; font-size: 14px; }
 .reward-rules .rule-example { margin-top: 9px; padding: 10px 14px; border-radius: 8px; color: #b9c9de; background: #162235; font-size: 14px; font-variant-numeric: tabular-nums; }
-.referral-refresh-button { justify-content: center; }
+.referral-refresh-button { width: 5rem; height: 4rem; padding: 0; justify-content: center; border-radius: 1rem; }
+.referral-refresh-button :deep(svg) { width: 2rem; height: 2rem; }
 .referrals, .choice, .referral-confirm { --reward-accent: #5b8fc5; --rule-accent: #4d82b9; }
-.dark .referrals, .dark .choice, .dark .referral-confirm { --reward-accent: #acd3fb; --rule-accent: #acd3fb; }
+.dark .referrals, .dark .choice, .dark .referral-confirm { --reward-accent: #a5c9ef; --rule-accent: #a5c9ef; }
 .referrals {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  container: referral / inline-size;
   --line: var(--experience-border, #e3e9ee);
   --soft: var(--experience-muted, #64748b);
   --pass-surface: #f2f6ff;
@@ -474,42 +461,57 @@ onMounted(() => load(1))
   --pass-control-hover: #1d2130;
   --pass-control-text: #edeef3;
 }
-.referral-hero { --hero-text: #f4f7ff; --hero-muted: #a1b1c7; --hero-border: #31445f; --hero-accent: #acd3fb; display: grid; grid-template-columns: minmax(10.5rem, 13rem) minmax(0, 1fr) minmax(17rem, .82fr); min-height: 20rem; overflow: hidden; border: 1px solid var(--hero-border); border-radius: 1.45rem; color: var(--hero-text); background: radial-gradient(ellipse at 86% 20%, #263b5d 0%, transparent 42%), linear-gradient(135deg, #18263d 0%, #111d31 100%); box-shadow: 0 1.25rem 3rem rgb(5 14 29 / 0.18); }
-.referral-hero-waiting { grid-template-columns: minmax(0, 1fr); }
-.referral-hero-main { min-width: 0; align-self: center; padding: clamp(2rem, 4vw, 3.75rem) 0; }
-.referral-hero h2 { display: flex; flex-wrap: wrap; gap: .3em; font-size: clamp(2rem, 3.7vw, 3.7rem); font-weight: 800; letter-spacing: -.045em; line-height: 1.12; }
-.hero-accent { color: var(--hero-accent); }
-.hero-waiting-copy { max-width: 42rem; margin-top: 1.25rem; color: var(--hero-muted); font-size: 1rem; line-height: 1.75; }
-.referral-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: 1.7rem; color: var(--hero-muted); font-size: 1rem; }
-.referral-code-copy { display: inline-flex; align-items: center; gap: .45rem; color: var(--hero-text); transition: color .15s ease; }
-.referral-code-copy:hover, .referral-rules-link:hover { color: var(--hero-accent); }
-.referral-code-copy strong { color: var(--hero-text); letter-spacing: .04em; }
-.referral-code-divider { width: 1px; height: 1.25rem; margin: 0 .35rem; background: var(--hero-border); }
-.referral-rules-link { display: inline-flex; align-items: center; gap: .25rem; color: var(--hero-muted); transition: color .15s ease; }
-.referral-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1.8rem; }
-.referral-link-group { display: inline-flex; align-items: stretch; overflow: hidden; border: 1px solid color-mix(in srgb, var(--reward-accent) 22%, transparent); border-radius: .7rem; background: var(--reward-accent); color: #10243d; box-shadow: 0 .6rem 1.4rem rgb(87 143 197 / 0.18); }
-.referral-link-group button, .referral-link-group a { display: inline-flex; align-items: center; gap: .55rem; min-height: 3rem; padding: .7rem 1.1rem; font-size: .94rem; font-weight: 700; }
-.referral-link-group button { border-right: 1px solid rgb(16 36 61 / 0.22); }
-.referral-link-group button:hover, .referral-link-group a:hover { background: rgb(255 255 255 / 0.18); }
-.referral-copy-text { display: inline-flex; align-items: center; gap: .55rem; min-height: 3rem; padding: .7rem 1.1rem; border: 1px solid var(--hero-border); border-radius: .7rem; color: var(--hero-text); background: rgb(10 20 36 / 0.32); font-size: .94rem; font-weight: 700; }
-.referral-copy-text:hover { border-color: var(--hero-accent); color: var(--hero-accent); }
-.qr-ticket { display: flex; align-items: center; justify-content: center; padding: 1.5rem; }
-.qr-ticket-paper { position: relative; display: flex; width: min(100%, 12.5rem); flex-direction: column; align-items: center; gap: .75rem; padding: 1.15rem 1rem .9rem; border-radius: .6rem; background: #f1f6fd; color: #18304d; box-shadow: .7rem .8rem 0 rgb(112 163 216 / 0.62), 0 1.3rem 2.4rem rgb(4 14 28 / 0.25); transform: rotate(-2deg); }
-.qr-ticket-paper::before, .qr-ticket-paper::after { position: absolute; right: .55rem; left: .55rem; height: .4rem; background: radial-gradient(circle, #182b45 0 .11rem, transparent .13rem) 0 50% / .7rem .4rem repeat-x; content: ''; opacity: .8; }
-.qr-ticket-paper::before { top: -.2rem; }
-.qr-ticket-paper::after { bottom: -.2rem; }
-.qr-ticket-paper img, .qr-ticket-placeholder { width: 100%; max-width: 11rem; aspect-ratio: 1; border-radius: .15rem; background: white; object-fit: contain; }
-.qr-ticket-placeholder { background: linear-gradient(135deg, #dce9f7, #fff); }
-.qr-save { display: inline-flex; align-items: center; gap: .45rem; color: #18304d; font-size: .86rem; font-weight: 700; }
-.qr-save:hover:enabled { color: #376d9f; }
-.qr-save:disabled { cursor: wait; opacity: .55; }
-.reward-art { position: relative; min-height: 20rem; overflow: hidden; }
-.reward-art-image { position: absolute; z-index: 2; top: 50%; left: 50%; width: min(100%, 34rem); max-width: none; transform: translate(-50%, -50%) rotate(-3deg); filter: drop-shadow(.08rem .16rem .05rem rgb(3 14 29 / .5)); }
-.reward-art-orbit { position: absolute; z-index: 1; top: 52%; left: 50%; width: 125%; height: 46%; border: 1px solid rgb(156 201 244 / .48); border-radius: 50%; transform: translate(-50%, -50%) rotate(-22deg); }
-.reward-art-orbit-two { width: 105%; height: 62%; border-color: rgb(156 201 244 / .24); transform: translate(-50%, -50%) rotate(-35deg); }
-.reward-art-spark { position: absolute; z-index: 3; color: #e5f3ff; font-size: 2rem; text-shadow: 0 0 .8rem rgb(160 208 255 / .9); }
-.reward-art-spark-one { top: 13%; left: 16%; }
-.reward-art-spark-two { right: 13%; bottom: 18%; font-size: 1.55rem; }
+.referral-metal { --sub: #a9b9cc; position: relative; isolation: isolate; overflow: hidden; min-width: 0; height: min(24.25cqw, 329px); min-height: 235px; display: grid; grid-template-columns: 14.5cqw 40.5cqw minmax(0, 1fr); gap: 3.25cqw; align-items: center; padding: 0 4.4cqw; border-radius: 24px; color: #f4f7ff; background: radial-gradient(ellipse 42% 160% at 90% 135%, #2c4662, transparent 78%), radial-gradient(ellipse 61% 202% at 96% 42%, #24354e 0%, #1d2a42 42%, #19263b 68%, transparent 89%), linear-gradient(115deg, #151e30, #161f31 58%, #1b283c); }
+.referral-metal::after { content: ''; position: absolute; z-index: 6; inset: 0; pointer-events: none; border: 1px solid #2c3950; border-radius: inherit; }
+.referral-shape { position: absolute; z-index: -1; inset: 0; isolation: isolate; pointer-events: none; }
+.referral-shape::before { content: ''; position: absolute; inset: 0; clip-path: polygon(61% 100%, 77% 0, 100% 0, 100% 100%); background: linear-gradient(99deg, transparent 56%, #90b8e313 88%); }
+.referral-shape::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 39%; background: radial-gradient(#b8d9ff51 .65px, transparent .95px) 0 0 / 10px 10px; mask-image: linear-gradient(140deg, transparent 57%, #111 110%); }
+.referral-sculpt { position: absolute; z-index: -1; inset: 0 0 0 auto; width: 43%; isolation: isolate; pointer-events: none; }
+.referral-stars { position: absolute; z-index: -1; top: -7%; left: -21%; width: 140%; height: 115%; pointer-events: none; }
+.referral-metal-art { position: absolute; z-index: 0; top: 50.5%; left: calc(45.9% - min(44.5%, 260px)); width: min(89%, 520px); max-width: none; transform: translateY(-50%) rotate(-6deg); filter: drop-shadow(4px 14px 12px #09111f80); }
+.referral-spark { position: absolute; z-index: 2; fill: currentColor; filter: drop-shadow(0 1px 5px #91c2f766); pointer-events: none; }
+.referral-spark-one { top: 9%; left: 13%; width: 3.3cqw; height: 3.3cqw; color: #e7f3ff; }
+.referral-spark-two { top: 19%; left: 10%; width: 1.1cqw; height: 1.1cqw; color: #a5c9ef; }
+.referral-spark-three { right: 3%; bottom: 24%; width: 2.5cqw; height: 2.5cqw; color: #fff; }
+.referral-spark-four { right: 14%; bottom: 9%; width: 1cqw; height: 1cqw; color: #fff; }
+.referral-spark-five { bottom: 9%; left: 8%; width: 1.45cqw; height: 1.45cqw; color: #bbdafa; }
+.referral-stamp { grid-column: 1; grid-row: 1; position: relative; z-index: 1; display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: .36cqw; padding-top: .35cqw; isolation: isolate; }
+.referral-stamp::before, .referral-stamp::after { content: ''; position: absolute; z-index: -1; inset: -.55cqw 0; border-radius: 7px; }
+.referral-stamp::before { background: #658cb5; transform: rotate(-8deg); opacity: .86; box-shadow: 0 14px 26px #080f1c66; }
+.referral-stamp::after { background: #f1f6fb; -webkit-mask: radial-gradient(3.5px at 50% 0, #0000 90%, #000) 0 0 / 12px 55% repeat-x, radial-gradient(3.5px at 50% 100%, #0000 90%, #000) 0 100% / 12px 55% repeat-x; mask: radial-gradient(3.5px at 50% 0, #0000 90%, #000) 0 0 / 12px 55% repeat-x, radial-gradient(3.5px at 50% 100%, #0000 90%, #000) 0 100% / 12px 55% repeat-x; }
+.referral-qr { width: 90%; max-width: 100%; overflow: hidden; border-radius: 0; }
+.referral-qr img, .referral-qr-placeholder { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; }
+.referral-qr-placeholder { background: linear-gradient(135deg, #dce9f7, #fff); }
+.referral-save { min-height: 29px; height: 2.6cqw; margin-bottom: .3cqw; color: #142943; font-size: clamp(13px, 1.12cqw, 17px); font-weight: 700; gap: .5em; }
+.referral-save:hover:enabled { color: #315e91; }
+.referral-save:disabled { cursor: wait; opacity: .55; }
+.referral-details { grid-column: 2; grid-row: 1; position: relative; z-index: 1; display: flex; min-width: 0; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1.5cqw; }
+.referral-title { margin: 0 0 0 -.06em; color: #f4f7ff; font-size: 3.65cqw; font-weight: 800; letter-spacing: -.043em; line-height: 1.2; white-space: nowrap; transform: skew(-5deg); }
+.referral-title > span:last-child { color: var(--reward-accent); }
+.referral-title-separator { color: inherit; font-weight: inherit; }
+.referral-waiting-copy { max-width: 42rem; margin-top: 1.25rem; color: #a9b9cc; font-size: 1rem; line-height: 1.75; }
+.referral-codebar, .referral-cta { display: flex; align-items: center; }
+.referral-codebar { gap: 1.45cqw; white-space: nowrap; color: var(--sub); }
+.referral-code-copy { display: inline-flex; align-items: center; gap: .78cqw; min-height: 40px; color: #f4f7ff; font-size: 1.4cqw; font-weight: 700; }
+.referral-code-copy strong { color: #f4f7ff; letter-spacing: .045em; }
+.referral-code-copy:hover strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.referral-code-copy :deep(svg) { color: var(--reward-accent); width: 1.05em; height: 1.05em; }
+.referral-rules-link { display: inline-flex; align-items: center; min-height: 40px; gap: .28em; color: #b4c5dc; font-size: 1.16cqw; font-weight: 700; }
+.referral-rules-link::before { content: ''; width: 1px; height: 1.12em; margin-right: 1.1cqw; background: #40536b; }
+.referral-rules-link:hover { color: #fff; }
+.referral-rules-link :deep(svg) { width: 1em; height: 1em; }
+.referral-cta { gap: 1.15cqw; margin-top: .45cqw; }
+.referral-link-group { display: flex; align-items: center; }
+.referral-action { display: inline-flex; align-items: center; justify-content: center; height: 3.85cqw; min-height: 41px; padding: 0 1.6cqw; border-radius: 12px; gap: 10px; font-size: 1.22cqw; font-weight: 700; }
+.referral-primary { background: var(--reward-accent); color: #0e2137; }
+.referral-primary:hover { background: #c5dff9; box-shadow: 0 0 18px #c5d9ff30; }
+.referral-show-link { position: relative; display: inline-flex; align-items: center; justify-content: center; height: max(41px, 3.85cqw); min-width: 0; margin-left: -1.15cqw; padding: 0 1.15cqw; border-radius: 0 12px 12px 0; background: var(--reward-accent); color: #0e2137; font-size: 1.15cqw; font-weight: 700; }
+.referral-show-link::before { content: ''; position: absolute; left: 0; width: 1px; height: 48%; background: #668cb4; }
+.referral-show-link:hover { background: #c5dff9; }
+.referral-copy-text { border: 1px solid #40526b; background: #b5d0ef0a; color: #eef5ff; gap: .55em; }
+.referral-copy-text:hover { background: #a5c9ef1c; }
+.referral-metal-waiting { grid-template-columns: minmax(0, 1fr); }
+.referral-metal-waiting .referral-details { grid-column: 1; padding-inline: 4.4cqw; }
 .metrics { display: grid; grid-template-columns: repeat(6, 1fr); padding: 1.35rem 0; row-gap: 1.25rem; }
 .metrics div { padding: 0 1.25rem; border-left: 1px solid var(--line); }
 .metrics div:first-child { border: none; }
@@ -532,18 +534,78 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
 @media(max-width: 1150px) {
   .metrics { grid-template-columns: repeat(3, 1fr); }
   .metrics div:nth-child(4) { border: none; }
-  .referral-hero { grid-template-columns: 10rem minmax(0, 1fr) 15rem; }
-  .qr-ticket { padding: 1rem; }
+}
+@container referral (width > 765px) {
+  .referral-primary { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+}
+@container referral (width > 765px) and (max-width: 1150px) {
+  .referral-show-link { height: max(41px, 4.1cqw); font-size: 1.35cqw; }
+}
+@container referral (width > 765px) and (max-width: 926px) {
+  .referral-show-link { height: 43px; font-size: 13px; }
+  .referral-action, .referral-copy-text { padding-inline: 1.25cqw; }
+}
+@container referral (max-width: 1150px) {
+  .referral-metal { grid-template-columns: 15cqw 43cqw minmax(0, 1fr); gap: 3cqw; padding-inline: 3.35cqw; height: 26cqw; }
+  .referral-sculpt { width: 40.5%; }
+  .referral-details { gap: 1.2cqw; }
+  .referral-rules-link { font-size: 1.4cqw; }
+  .referral-action, .referral-copy-text { height: 4.1cqw; padding-inline: 1.4cqw; font-size: 1.4cqw; gap: .45em; }
+  .referral-show-link { font-size: 1.8cqw; }
+  .referral-code-copy { font-size: 1.55cqw; }
+}
+@container referral (max-width: 926px) {
+  .referral-metal { grid-template-columns: 17.8cqw minmax(0, 1fr); gap: 3.4cqw; padding-inline: 3.6cqw; height: 29.4cqw; }
+  .referral-sculpt { width: 35.6%; }
+  .referral-stamp { padding-top: .6cqw; }
+  .referral-stamp::after { -webkit-mask-size: 10px 55%; mask-size: 10px 55%; }
+  .referral-action, .referral-copy-text { height: 43px; padding-inline: 1.35cqw; font-size: clamp(13px, 1.56cqw, 15px); }
+  .referral-details { gap: 1cqw; }
+  .referral-codebar { gap: 1.3cqw; }
+  .referral-rules-link { font-size: 1.5cqw; }
+  .referral-code-copy { font-size: 1.76cqw; }
+  .referral-show-link { min-width: 28px; font-size: 2cqw; }
+}
+@container referral (max-width: 765px) {
+  .referral-metal { min-height: 0; height: auto; padding: 22px 5.3cqw clamp(23px, 5.6cqw, 36px); grid-template-columns: minmax(0, 1fr) 29cqw; gap: 0; grid-template-areas: "head head" "code code" "cta stamp"; border-radius: 20px; background: radial-gradient(ellipse 70% 55% at 103% 0, #293f59 0%, #1d2c45 54%, transparent 93%), linear-gradient(148deg, #151e30, #151e30 72%); }
+  .referral-shape { inset: 0 0 43% 0; mask-image: linear-gradient(black 50%, transparent 98%); }
+  .referral-shape::before { clip-path: polygon(48% 100%, 73% 0, 100% 0, 100% 100%); opacity: .7; }
+  .referral-sculpt { top: 6cqw; right: 1cqw; width: 51cqw; height: 33cqw; }
+  .referral-metal-art { top: 50.5%; left: 4%; width: 90%; }
+  .referral-spark-one { top: 5%; left: 19%; width: 5cqw; height: 5cqw; }
+  .referral-spark-two { top: 17%; left: 16%; width: 2cqw; height: 2cqw; }
+  .referral-spark-three { width: 4cqw; height: 4cqw; }
+  .referral-spark-four { right: 18%; bottom: 1%; width: 2cqw; height: 2cqw; }
+  .referral-spark-five { bottom: 2%; left: 7%; width: 2cqw; height: 2cqw; }
+  .referral-stamp { grid-area: stamp; width: 27cqw; max-width: 152px; justify-self: center; align-self: center; gap: 0; }
+  .referral-stamp::before, .referral-stamp::after { inset: -1.1cqw -1cqw; }
+  .referral-stamp::before { box-shadow: none; }
+  .referral-save { min-height: 27px; margin: 0; font-size: clamp(11px, 3.1cqw, 14px); }
+  .referral-details { display: contents; }
+  .referral-title { grid-area: head; display: flex; width: 100%; height: 34cqw; flex-direction: column; align-items: flex-start; justify-content: center; gap: .12em; font-size: 6.8cqw; white-space: normal; }
+  .referral-title > span:last-child { font-size: 1.1em; }
+  .referral-title-separator { display: none; }
+  .referral-codebar { grid-area: code; justify-content: space-between; gap: 3px; padding: 13px 0 19px; }
+  .referral-code-copy { gap: 1.6cqw; font-size: clamp(14px, 4.2cqw, 21px); }
+  .referral-codebar > span { font-size: clamp(13px, 3.4cqw, 18px); }
+  .referral-rules-link { font-size: clamp(13px, 3.4cqw, 17px); }
+  .referral-rules-link::before { display: none; }
+  .referral-cta { grid-area: cta; display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 0 6cqw 0 0; }
+  .referral-action, .referral-copy-text { height: clamp(43px, 10.5cqw, 54px); min-height: 43px; padding: 0 10px; border-radius: 11px; font-size: clamp(14px, 3.65cqw, 17px); gap: .62em; }
+  .referral-link-group { display: contents; }
+  .referral-primary { order: 0; border-radius: 11px; }
+  .referral-copy-text { order: 1; }
+  .referral-show-link { order: 2; height: auto; min-height: 33px; border-radius: 0; background: transparent; color: #c6d7e9; font-size: clamp(12px, 3.25cqw, 15px); }
+  .referral-show-link::before { display: none; }
+  .referral-show-link:hover { background: #ffffff0e; color: #fff; }
+}
+@container referral (max-width: 354px) {
+  .referral-metal { padding-inline: 4.5cqw; }
+  .referral-code-copy { font-size: 13px; }
+  .referral-codebar > span, .referral-rules-link { font-size: 12px; }
+  .referral-save { font-size: 11px; gap: .2em; }
 }
 @media(max-width: 780px) {
-  .referral-hero { grid-template-columns: minmax(0, 1fr); }
-  .qr-ticket { justify-content: flex-start; padding: 1.25rem 1.25rem 0; }
-  .qr-ticket-paper { width: 11rem; }
-  .referral-hero-main { padding: 1.5rem 1.25rem 2.25rem; }
-  .referral-hero h2 { font-size: clamp(2rem, 9vw, 3rem); }
-  .referral-code-row { margin-top: 1.25rem; }
-  .referral-actions { margin-top: 1.25rem; }
-  .reward-art { display: none; }
   .metrics div { padding: 0 .75rem; }
   .metrics dd { font-size: 1.03rem; }
   table:not(.audit) thead { display: none; }
@@ -557,10 +619,11 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
   :global(.modal-content:has(.reward-rules)) { width: calc(100% - .5rem); max-height: 95vh; border-radius: 14px; }
   :global(.modal-content:has(.reward-rules) .modal-header) { padding: 14px 17px; }
   :global(.modal-content:has(.reward-rules) .modal-title) { font-size: 19px; }
-  .reward-rules section { display: block; padding: 18px 17px; }
+  .reward-rules { padding: 0 17px; }
+  .reward-rules section { display: block; padding: 18px 0; }
   .reward-rules h4 { margin-bottom: 12px; }
   .reward-rules section:first-child h4 { padding-top: 0; }
-  .reward-rules .rule-row { grid-template-columns: 5em minmax(0, 1fr); column-gap: 10px; }
+  .reward-rules dl { grid-template-columns: 5em minmax(0, 1fr); gap: 12px 10px; }
   .reward-rules .rule-callout { font-size: 14px; }
   .reward-rules small, .reward-rules .rule-example { font-size: 13px; }
 }
