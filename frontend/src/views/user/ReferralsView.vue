@@ -404,12 +404,12 @@ onMounted(() => load(1))
 </script>
 
 <style scoped>
-:global(.modal-content:has(.reward-rules)) { width: min(100%, 1000px); max-width: 1000px; max-height: 94vh; padding: 0; overflow: hidden; background: #1d293b; color: #ced8e6; border: 1px solid #37475d; border-radius: 18px; box-shadow: 0 22px 70px rgb(6 13 25 / 44%); font-family: var(--experience-font, "Microsoft YaHei UI", sans-serif); }
+:global(.modal-content:has(.reward-rules)) { width: min(100%, 1000px); max-width: 1000px; max-height: 94dvh; padding: 0; overflow: hidden; background: #1d293b; color: #ced8e6; border: 1px solid #37475d; border-radius: 18px; box-shadow: 0 22px 70px rgb(6 13 25 / 44%); font-family: "Microsoft YaHei UI", sans-serif; }
 :global(.modal-content:has(.reward-rules) .modal-header) { padding: 17px 30px; border-color: #36465c; background: transparent; }
 :global(.modal-content:has(.reward-rules) .modal-title) { color: #f6f9ff; font-size: 21px; }
 :global(.modal-content:has(.reward-rules) .modal-header button) { color: #adbed3; background: transparent; }
 :global(.modal-content:has(.reward-rules) .modal-header button:hover) { color: #fff; background: rgb(255 255 255 / 8%); }
-:global(.modal-content:has(.reward-rules) .modal-body) { min-height: 0; max-height: calc(94vh - 76px); padding: 0; overflow-y: auto; scrollbar-color: #485970 transparent; scrollbar-width: thin; }
+:global(.modal-content:has(.reward-rules) .modal-body) { min-height: 0; max-height: calc(94dvh - 76px); padding: 0; overflow-y: auto; scrollbar-color: #485970 transparent; scrollbar-width: thin; }
 .reward-rules { min-width: 0; padding: 0 30px; color: #ced8e6; font-size: 15px; line-height: 1.75; }
 .reward-rules section { display: grid; grid-template-columns: 15% minmax(0, 1fr); padding: 23px 0; }
 .reward-rules section + section { border-top: 1px solid #344359; }
@@ -427,8 +427,11 @@ onMounted(() => load(1))
 .reward-rules .rule-callout strong { font-family: Arial, sans-serif; font-size: 24px; vertical-align: -2px; }
 .reward-rules small { display: block; color: #adbed2; font-size: 14px; }
 .reward-rules .rule-example { margin-top: 9px; padding: 10px 14px; border-radius: 8px; color: #b9c9de; background: #162235; font-size: 14px; font-variant-numeric: tabular-nums; }
-.referral-refresh-button { width: 5rem; height: 4rem; padding: 0; justify-content: center; border-radius: 1rem; }
-.referral-refresh-button :deep(svg) { width: 2rem; height: 2rem; }
+.referral-refresh-button { width: 3.5rem; height: 2.75rem; padding: 0; justify-content: center; border: 1px solid #b8c9dc; border-radius: .75rem; background: #eef4fb; color: #47617e; box-shadow: none; }
+.referral-refresh-button:hover { border-color: #8fa9c6; background: #e4eef9; color: #294866; }
+.referral-refresh-button :deep(svg) { width: 1.5rem; height: 1.5rem; }
+.dark .referral-refresh-button { border-color: #4b5d76; background: #1b2a40; color: #e7eef8; }
+.dark .referral-refresh-button:hover { border-color: #6b82a0; background: #243650; color: #fff; }
 .referrals, .choice, .referral-confirm { --reward-accent: #5b8fc5; --rule-accent: #4d82b9; }
 .dark .referrals, .dark .choice, .dark .referral-confirm { --reward-accent: #a5c9ef; --rule-accent: #a5c9ef; }
 .referrals {
@@ -539,10 +542,10 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
   .referral-primary { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 }
 @container referral (width > 765px) and (max-width: 1150px) {
-  .referral-show-link { height: max(41px, 4.1cqw); font-size: 1.35cqw; }
+  .referral-cta .referral-show-link { height: max(41px, 4.1cqw); font-size: 1.35cqw; }
 }
 @container referral (width > 765px) and (max-width: 926px) {
-  .referral-show-link { height: 43px; font-size: 13px; }
+  .referral-cta .referral-show-link { height: 43px; font-size: 13px; }
   .referral-action, .referral-copy-text { padding-inline: 1.25cqw; }
 }
 @container referral (max-width: 1150px) {
@@ -598,12 +601,21 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
   .referral-show-link { order: 2; height: auto; min-height: 33px; border-radius: 0; background: transparent; color: #c6d7e9; font-size: clamp(12px, 3.25cqw, 15px); }
   .referral-show-link::before { display: none; }
   .referral-show-link:hover { background: #ffffff0e; color: #fff; }
+  .referral-metal.referral-metal-waiting { display: block; }
+  .referral-metal-waiting .referral-details { display: flex; grid-column: auto; padding: 0; }
+  .referral-metal-waiting .referral-title { height: auto; min-height: 34cqw; }
+  .referral-metal-waiting .referral-waiting-copy { margin-top: 0; }
+  .referral-metal-waiting .referral-rules-link { margin-top: 0 !important; }
 }
 @container referral (max-width: 354px) {
   .referral-metal { padding-inline: 4.5cqw; }
   .referral-code-copy { font-size: 13px; }
   .referral-codebar > span, .referral-rules-link { font-size: 12px; }
   .referral-save { font-size: 11px; gap: .2em; }
+}
+@container referral (width > 765px) {
+  .referral-metal.referral-metal-waiting { grid-template-columns: minmax(0, 1fr); }
+  .referral-metal.referral-metal-waiting .referral-details { grid-column: 1; padding-inline: 4.4cqw; }
 }
 @media(max-width: 780px) {
   .metrics div { padding: 0 .75rem; }
@@ -615,11 +627,12 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
   table:not(.audit) td:nth-child(3),table:not(.audit) td:nth-child(4) { text-align: right; }
   table:not(.audit) td:last-child { grid-column: 1/-1; }
 }
-@media(max-width: 640px) {
-  :global(.modal-content:has(.reward-rules)) { width: calc(100% - .5rem); max-height: 95vh; border-radius: 14px; }
+@media(max-width: 760px) {
+  :global(.modal-overlay:has(.reward-rules)) { padding: 3vh 2vw; }
+  :global(.modal-content:has(.reward-rules)) { max-height: 94dvh; border-radius: 18px; }
   :global(.modal-content:has(.reward-rules) .modal-header) { padding: 14px 17px; }
-  :global(.modal-content:has(.reward-rules) .modal-title) { font-size: 19px; }
-  .reward-rules { padding: 0 17px; }
+  :global(.modal-content:has(.reward-rules) .modal-title) { font-size: 21px; }
+  .reward-rules { padding: 0 17px; font-size: 14px; }
   .reward-rules section { display: block; padding: 18px 0; }
   .reward-rules h4 { margin-bottom: 12px; }
   .reward-rules section:first-child h4 { padding-top: 0; }
