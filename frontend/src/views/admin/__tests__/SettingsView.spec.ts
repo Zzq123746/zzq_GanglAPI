@@ -34,6 +34,7 @@ const {
   createProvider,
   deleteProvider,
   fetchPublicSettings,
+  setSubscriptionReferralsEnabled,
   adminSettingsFetch,
   showError,
   showSuccess,
@@ -75,6 +76,7 @@ const {
   createProvider: vi.fn(),
   deleteProvider: vi.fn(),
   fetchPublicSettings: vi.fn(),
+  setSubscriptionReferralsEnabled: vi.fn(),
   adminSettingsFetch: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
@@ -121,6 +123,10 @@ vi.mock("@/api", () => ({
   },
 }));
 
+vi.mock("@/api/referrals", () => ({
+  referrals: { setEnabled: setSubscriptionReferralsEnabled },
+}));
+
 vi.mock("@/stores", () => ({
   useAppStore: () => ({
     showError,
@@ -128,6 +134,7 @@ vi.mock("@/stores", () => ({
     showWarning: vi.fn(),
     showInfo: vi.fn(),
     fetchPublicSettings,
+    cachedPublicSettings: { subscription_referrals_enabled: true },
   }),
 }));
 
@@ -556,6 +563,7 @@ function mountView() {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: true,
         Select: SelectStub,
         Toggle: ToggleStub,
         Icon: true,
@@ -659,6 +667,7 @@ describe("admin SettingsView payment visible method controls", () => {
     createProvider.mockReset();
     deleteProvider.mockReset();
     fetchPublicSettings.mockReset();
+    setSubscriptionReferralsEnabled.mockReset();
     adminSettingsFetch.mockReset();
     showError.mockReset();
     showSuccess.mockReset();
@@ -727,6 +736,34 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     fetchPublicSettings.mockResolvedValue(undefined);
     adminSettingsFetch.mockResolvedValue(undefined);
+  });
+
+  it("manages subscription invitations separately from recharge rebates", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="subscription-referrals-toggle"]');
+    const card = toggle.element.closest(".card");
+    expect(card?.querySelector("h2")?.textContent).toContain("admin.settings.features.affiliate.title");
+    expect(card?.querySelector('[to="/admin/referrals"]')).toBeTruthy();
+    expect(toggle.element.checked).toBe(true);
+
+    await toggle.setValue(false);
+    await flushPromises();
+    expect(setSubscriptionReferralsEnabled).toHaveBeenCalledWith(false);
+    expect(fetchPublicSettings).toHaveBeenCalledWith(true);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps public settings unchanged if pausing invitations fails", async () => {
+    setSubscriptionReferralsEnabled.mockRejectedValueOnce(new Error("Failed to pause"));
+    const wrapper = mountView();
+    await flushPromises();
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="subscription-referrals-toggle"]');
+    await toggle.setValue(false);
+    await flushPromises();
+    expect(showError).toHaveBeenCalled();
+    expect(fetchPublicSettings).not.toHaveBeenCalled();
+    expect(toggle.element.disabled).toBe(false);
   });
 
   it("loads and saves the open button visibility for each custom menu", async () => {

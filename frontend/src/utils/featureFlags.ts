@@ -109,6 +109,11 @@ export const FeatureFlags = {
     mode: 'opt-out',
     label: 'Subscription',
   }),
+  subscriptionReferrals: defineFlag({
+    key: 'subscription_referrals_enabled',
+    mode: 'opt-in',
+    label: 'Subscription Referrals',
+  }),
   modelPlaza: defineFlag({
     key: 'model_plaza_enabled',
     mode: 'opt-in',

@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ReferralsView from '../ReferralsView.vue'
 
-const { list, claim, bind, refresh } = vi.hoisted(() => ({
-  list: vi.fn(), claim: vi.fn(), bind: vi.fn(), refresh: vi.fn()
+const { list, claim, bind, refresh, setEnabled, fetchPublicSettings } = vi.hoisted(() => ({
+  list: vi.fn(), claim: vi.fn(), bind: vi.fn(), refresh: vi.fn(), setEnabled: vi.fn(), fetchPublicSettings: vi.fn()
 }))
-vi.mock('@/api/referrals', () => ({ referrals: { list, claim, bind } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn() }) }))
+vi.mock('@/api/referrals', () => ({ referrals: { list, claim, bind, setEnabled } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn(), fetchPublicSettings }) }))
 vi.mock('@/stores/subscriptions', () => ({ useSubscriptionStore: () => ({ fetchActiveSubscriptions: refresh }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('qr') } }))
@@ -36,7 +36,7 @@ describe('Subscription referrals', () => {
     await wrapper.get('button[aria-haspopup="dialog"]').trigger('click')
     const dialog = wrapper.get('[role="dialog"]')
     expect(dialog.find('details').exists()).toBe(false)
-    for (const key of ['qualify', 'binding', 'firstUse', 'afterWeek', 'automatic', 'choose', 'renew', 'deadline', 'example', 'friendRefund', 'ownRefund']) {
+    for (const key of ['qualify', 'refundEligibility', 'binding', 'bindingLimit', 'firstUse', 'afterWeek', 'automatic', 'choose', 'renew', 'deadline', 'example', 'friendRefund', 'repurchase', 'ownRefund', 'reclaim']) {
       expect(dialog.text()).toContain(`referrals.rewardRules.${key}`)
     }
     expect(claim).not.toHaveBeenCalled()
@@ -64,6 +64,8 @@ describe('Subscription referrals', () => {
     expect(wrapper.find('form, .link-bar, .stub').exists()).toBe(false)
     expect(wrapper.get('button[aria-haspopup="dialog"]').text()).toBe('referrals.rules')
     expect(wrapper.find('tbody button').exists()).toBe(true)
+    expect(wrapper.get('.referral-refresh-button').text()).toBe('')
+    expect(wrapper.get('.referral-refresh-button').attributes('aria-label')).toBe('common.refresh')
     await wrapper.get('button.btn-secondary').trigger('click')
     await flushPromises()
     expect(wrapper.get('.link-bar input').element).toHaveProperty('value', expect.stringContaining('/register?aff=DEMO2026'))
@@ -92,6 +94,17 @@ describe('Subscription referrals', () => {
     expect(wrapper.find('tbody button').exists()).toBe(false)
     expect(wrapper.get('router-link-stub').attributes('to')).toBe('/purchase')
   })
+  it('refreshes sidebar settings after pausing invitations from the admin records', async () => {
+    list.mockResolvedValueOnce(dashboard).mockResolvedValueOnce({ ...dashboard, enabled: false })
+    const wrapper = mount(ReferralsView, { props: { admin: true }, global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await wrapper.get('input[type=checkbox]').setValue(false)
+    await flushPromises()
+    expect(setEnabled).toHaveBeenCalledWith(false)
+    expect(fetchPublicSettings).toHaveBeenCalledWith(true)
+    expect(wrapper.get('input[type=checkbox]').element).toHaveProperty('checked', false)
+  })
+
   it('does not expose claim actions to the admin', async () => {
     const wrapper = mount(ReferralsView, { props: { admin: true }, global: { stubs: { RouterLink: true } } })
     await flushPromises()

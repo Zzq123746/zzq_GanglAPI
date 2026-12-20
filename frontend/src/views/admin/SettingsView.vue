@@ -7491,6 +7491,42 @@
             </p>
           </div>
           <div class="space-y-5 p-6">
+            <div class="space-y-3 border-b border-gray-100 pb-5 dark:border-dark-700">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                  {{ t('referrals.admin') }}
+                </h3>
+                <RouterLink
+                  to="/admin/referrals"
+                  class="text-sm font-medium text-[#426994] hover:underline dark:text-[#a5c9ef]"
+                >
+                  {{ t('admin.settings.features.affiliate.subscriptionReferrals.records') }}
+                  <span aria-hidden="true">→</span>
+                </RouterLink>
+              </div>
+              <p class="text-sm text-gray-600 dark:text-gray-300">
+                {{ t('admin.settings.features.affiliate.subscriptionReferrals.description') }}
+              </p>
+              <div class="flex items-center justify-between gap-4">
+                <div>
+                  <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {{ t('referrals.enabled') }}
+                  </span>
+                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.settings.features.affiliate.subscriptionReferrals.enabledHint') }}
+                  </p>
+                </div>
+                <Toggle
+                  data-testid="subscription-referrals-toggle"
+                  class="disabled:cursor-not-allowed disabled:opacity-60"
+                  :model-value="subscriptionReferralsEnabled === true"
+                  :disabled="subscriptionReferralsSaving || subscriptionReferralsEnabled == null"
+                  :aria-label="t('referrals.enabled')"
+                  @update:model-value="toggleSubscriptionReferrals"
+                />
+              </div>
+            </div>
+
             <div class="flex items-center justify-between">
               <div>
                 <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -9035,6 +9071,7 @@ import {
 import AdminAccessKeysSettings from "@/components/admin/settings/AdminAccessKeysSettings.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
+import { referrals } from "@/api/referrals";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
 import { useAppStore } from "@/stores";
@@ -9055,6 +9092,25 @@ import {
 
 const { t, locale } = useI18n();
 const appStore = useAppStore();
+const subscriptionReferralsEnabled = computed(
+  () => appStore.cachedPublicSettings?.subscription_referrals_enabled,
+);
+const subscriptionReferralsSaving = ref(false);
+
+async function toggleSubscriptionReferrals(enabled: boolean) {
+  if (subscriptionReferralsSaving.value || enabled === subscriptionReferralsEnabled.value) return;
+  subscriptionReferralsSaving.value = true;
+  try {
+    await referrals.setEnabled(enabled);
+    await appStore.fetchPublicSettings(true);
+    appStore.showSuccess(t("common.saved"));
+  } catch (error: unknown) {
+    appStore.showError(extractApiErrorMessage(error, t("common.error")));
+  } finally {
+    subscriptionReferralsSaving.value = false;
+  }
+}
+
 // 关闭 step-up 开关是敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 码重试
 const settingsStepUp = useStepUp();
 const adminSettingsStore = useAdminSettingsStore();

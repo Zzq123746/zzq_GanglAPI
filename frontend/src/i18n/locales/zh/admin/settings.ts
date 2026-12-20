@@ -92,9 +92,14 @@ export default {
         },
         affiliate: {
           title: '邀请返利',
-          description: '老用户邀请新用户注册，新用户充值后老用户按比例获得返利额度。默认关闭。',
-          enabled: '启用邀请返利',
-          enabledHint: '关闭后用户菜单中的邀请页面入口隐藏、注册时忽略邀请码、新充值不再产生返利。已有返利额度仍可转入余额。',
+          description: '订阅推荐奖励与充值返利可分别开启或关闭。',
+          enabled: '启用充值返利',
+          enabledHint: '关闭后，用户无法通过充值获得新的返利，已有返利仍可转入余额。',
+          subscriptionReferrals: {
+            description: '好友首次消耗付费套餐额度，或付款满 7 天未退款，直接推荐人可获得 $10 订阅额度。',
+            enabledHint: '关闭后，侧边栏隐藏「邀请好友」，停止新增绑定和新订单奖励。已参与的订单继续结算。',
+            records: '查看订阅推荐记录',
+          },
           adminRechargeRebate: '管理员充值参与返利',
           adminRechargeRebateHint: '开启后，通过“用户管理 > 充值”增加的余额会产生邀请返利；设置余额和扣款不参与返利。',
           rebateRate: '全局返利比例',

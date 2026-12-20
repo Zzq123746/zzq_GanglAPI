@@ -92,9 +92,14 @@ export default {
         },
         affiliate: {
           title: 'Affiliate (Invite Rebate)',
-          description: 'Existing users invite new ones; the inviter earns a percentage rebate on the invitee’s recharges. Disabled by default.',
-          enabled: 'Enable Affiliate',
-          enabledHint: 'When off, the affiliate menu is hidden, the aff parameter is ignored at signup, and new recharges generate no rebate. Existing rebate balances can still be transferred.',
+          description: 'Manage subscription rewards and recharge rebates independently.',
+          enabled: 'Enable recharge rebates',
+          enabledHint: 'When off, new recharges earn no rebates. Existing rebates can still be transferred to the balance.',
+          subscriptionReferrals: {
+            description: 'The direct referrer earns $10 in subscription quota when a friend first uses their paid plan or 7 days after payment if the order has not been refunded.',
+            enabledHint: 'Turning this off hides Invite friends from the sidebar and stops new referrals and rewards for new orders. Existing orders continue to settle.',
+            records: 'View subscription referrals',
+          },
           adminRechargeRebate: 'Rebate Admin Deposits',
           adminRechargeRebateHint: 'When enabled, balance added through User Management > Deposit generates affiliate rebates. Setting a balance or withdrawing funds does not.',
           rebateRate: 'Global Rebate Rate',

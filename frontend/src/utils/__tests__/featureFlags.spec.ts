@@ -25,6 +25,16 @@ describe('FeatureFlags.subscription', () => {
     expect(isFeatureFlagEnabled(FeatureFlags.subscription)).toBe(true)
   })
 
+  it('shows the invitation entry only when new invitations are enabled', () => {
+    const store = useAppStore()
+    const invites = makeSidebarFlag(FeatureFlags.subscriptionReferrals)
+    expect(invites()).toBe(false)
+    store.cachedPublicSettings = { subscription_referrals_enabled: true } as PublicSettings
+    expect(invites()).toBe(true)
+    store.cachedPublicSettings.subscription_referrals_enabled = false
+    expect(invites()).toBe(false)
+  })
+
   it('hides only when the backend explicitly sends false', () => {
     const store = useAppStore()
     const sidebarFlag = makeSidebarFlag(FeatureFlags.subscription)

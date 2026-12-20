@@ -67,8 +67,15 @@
         <section class="card overflow-hidden">
           <div class="flex items-center justify-between gap-3 px-5 py-4">
             <h2 class="font-semibold">{{ t('referrals.records') }}</h2>
-            <button class="btn btn-secondary btn-sm" :disabled="busy" @click="load(page)">
-              <Icon name="refresh" size="sm" :class="{ 'animate-spin': busy }" /> {{ t('common.refresh') }}
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm referral-refresh-button"
+              :disabled="busy"
+              :aria-label="t('common.refresh')"
+              :title="t('common.refresh')"
+              @click="load(page)"
+            >
+              <Icon name="refresh" size="sm" :class="{ 'animate-spin': busy }" />
             </button>
           </div>
           <div v-if="!data.items.length" class="px-4 pb-10 pt-5 text-center">
@@ -128,7 +135,16 @@
         </section>
       </template>
       <div v-else class="card p-12 text-center">
-        <button v-if="!busy" class="btn btn-secondary" @click="load(1)">{{ t('common.refresh') }}</button>
+        <button
+          v-if="!busy"
+          type="button"
+          class="btn btn-secondary referral-refresh-button"
+          :aria-label="t('common.refresh')"
+          :title="t('common.refresh')"
+          @click="load(1)"
+        >
+          <Icon name="refresh" size="sm" />
+        </button>
         <Icon v-else name="refresh" class="mx-auto animate-spin" />
       </div>
     </div>
@@ -146,9 +162,15 @@
           <div>
             <dl>
               <dt>{{ t('referrals.rewardRules.inviter') }}</dt>
-              <dd>{{ t('referrals.rewardRules.qualify') }}</dd>
+              <dd>
+                <p>{{ t('referrals.rewardRules.qualify') }}</p>
+                <p>{{ t('referrals.rewardRules.refundEligibility') }}</p>
+              </dd>
               <dt>{{ t('referrals.rewardRules.friend') }}</dt>
-              <dd>{{ t('referrals.rewardRules.binding') }}</dd>
+              <dd>
+                <p>{{ t('referrals.rewardRules.binding') }}</p>
+                <p>{{ t('referrals.rewardRules.bindingLimit') }}</p>
+              </dd>
             </dl>
             <p>{{ t('referrals.rewardRules.restrictions') }}</p>
           </div>
@@ -178,7 +200,7 @@
               <dd>{{ t('referrals.rewardRules.renew') }}</dd>
             </dl>
             <p>{{ t('referrals.rewardRules.expiry') }}</p>
-            <p class="rounded-lg bg-gray-50 px-3 py-2 tabular-nums dark:bg-dark-900/60">{{ t('referrals.rewardRules.example') }}</p>
+            <p class="tabular-nums text-gray-600 dark:text-gray-400">{{ t('referrals.rewardRules.example') }}</p>
           </div>
         </section>
         <section>
@@ -187,9 +209,15 @@
             <p>{{ t('referrals.rewardRules.eligibility') }}</p>
             <dl>
               <dt>{{ t('referrals.rewardRules.friendRefundTitle') }}</dt>
-              <dd>{{ t('referrals.rewardRules.friendRefund') }}</dd>
+              <dd>
+                <p>{{ t('referrals.rewardRules.friendRefund') }}</p>
+                <p>{{ t('referrals.rewardRules.repurchase') }}</p>
+              </dd>
               <dt>{{ t('referrals.rewardRules.ownRefundTitle') }}</dt>
-              <dd>{{ t('referrals.rewardRules.ownRefund') }}</dd>
+              <dd>
+                <p>{{ t('referrals.rewardRules.ownRefund') }}</p>
+                <p>{{ t('referrals.rewardRules.reclaim') }}</p>
+              </dd>
             </dl>
           </div>
         </section>
@@ -209,7 +237,7 @@
       </div>
       <template #footer>
         <button class="btn btn-secondary" @click="claiming = null">{{ t('common.cancel') }}</button>
-        <button :disabled="!selected || busy" class="btn btn-primary" @click="claim">{{ t('referrals.confirm') }}</button>
+        <button :disabled="!selected || busy" class="btn btn-primary referral-confirm" @click="claim">{{ t('referrals.confirm') }}</button>
       </template>
     </BaseDialog>
   </AppLayout>
@@ -295,7 +323,10 @@ async function claim() {
   claiming.value = null
 }
 function toggle() {
-  return update(() => referrals.setEnabled(!data.value?.enabled), t('common.success'))
+  return update(async () => {
+    await referrals.setEnabled(!data.value?.enabled)
+    await app.fetchPublicSettings(true)
+  }, t('common.success'))
 }
 function bind() {
   return update(() => referrals.bind(code.value), t('referrals.bound'))
@@ -310,15 +341,18 @@ onMounted(() => load(1))
 </script>
 
 <style scoped>
-.reward-rules section { @apply grid gap-1.5 py-4 first:pt-0 last:pb-0 md:grid-cols-[8rem_1fr] md:gap-5; }
+.reward-rules section { @apply grid gap-2 py-5 first:pt-0 last:pb-0 md:grid-cols-[8rem_minmax(0,1fr)] md:gap-5; }
 .reward-rules h4 { @apply text-base font-semibold text-gray-900 dark:text-white; }
-.reward-rules section > div { @apply space-y-1.5; }
-.reward-rules dl { display: grid; grid-template-columns: auto 1fr; gap: .375rem 1rem; }
+.reward-rules section > div { @apply space-y-2.5; }
+.reward-rules dl { @apply grid gap-x-4 gap-y-2.5 sm:grid-cols-[auto_minmax(0,1fr)]; }
 .reward-rules dt { @apply font-medium text-gray-900 dark:text-gray-100; }
+.reward-rules dd { @apply -mt-2 space-y-1 sm:mt-0; }
+.referral-refresh-button { @apply h-9 w-9 justify-center p-0; }
+.referrals, .choice, .referral-confirm { --reward-accent: #426994; }
+.dark .referrals, .dark .choice, .dark .referral-confirm { --reward-accent: #a5c9ef; }
 .referrals {
   --line: var(--experience-border, #e3e9ee);
   --soft: var(--experience-muted, #64748b);
-  --green: #047857;
   --pass-surface: #f2f6ff;
   --pass-panel: #e6edff;
   --pass-border: #c5d3ef;
@@ -332,7 +366,6 @@ onMounted(() => load(1))
 .dark .referrals {
   --line: var(--experience-border, #314157);
   --soft: var(--experience-muted, #a1b1c7);
-  --green: #62e5b4;
   --pass-surface: #151e30;
   --pass-panel: #1d2a42;
   --pass-border: #2c3950;
@@ -365,17 +398,20 @@ onMounted(() => load(1))
 .metrics div:first-child { border: none; }
 .metrics dd { margin-top: .35rem; font-size: clamp(1.15rem,1.6vw,1.48rem); font-weight: 650; font-variant-numeric: tabular-nums; }
 .muted { color: var(--soft, #64748b); font-size: .83rem; }
-.highlight { color: var(--green, #058560); }
+.highlight { color: var(--reward-accent); }
 th, td { padding: .92rem 1.25rem; white-space: nowrap; border-top: 1px solid var(--line); }
 th { color: var(--soft); font-weight: 500; font-size: .81rem; }
 .status { font-size: .8rem; font-weight: 550; color: var(--soft); display: inline-flex; align-items: center; gap: .45rem; }
 .status::before { content: ''; background: currentColor; width: .45rem; height: .45rem; border-radius: 50%; }
-.ready,.claimed { color: var(--green); }
+.ready,.claimed { color: var(--reward-accent); }
 .pending,.frozen { color: #b57918; }
 .choice { display: flex; align-items: center; gap: 1rem; padding: 1rem; cursor: pointer; border: 1px solid #8495a55e; border-radius: .85rem; }
-.choice.selected { background: #34d39914; border-color: #12ae80; }
-.choice input { accent-color: #059669; }
-.dark .choice { color: #eef6ff; --soft: #a2b3ca; --green: #76dfb6; }
+.choice.selected { background: color-mix(in srgb, var(--reward-accent) 10%, transparent); border-color: var(--reward-accent); }
+.choice input, .referrals input[type="checkbox"] { accent-color: var(--reward-accent); }
+.referrals .btn-primary, .btn.referral-confirm { background: var(--reward-accent); color: white; box-shadow: none; }
+.dark .referrals .btn-primary, .dark .btn.referral-confirm { color: #101e32; }
+.referrals .btn-primary:hover:enabled, .btn.referral-confirm:hover:enabled { filter: brightness(1.08); }
+.dark .choice { color: #eef6ff; --soft: #a2b3ca; }
 @media(max-width: 1150px) {
   .metrics { grid-template-columns: repeat(3, 1fr); }
   .metrics div:nth-child(4) { border: none; }
