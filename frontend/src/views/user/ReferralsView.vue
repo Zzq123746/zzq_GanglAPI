@@ -621,7 +621,7 @@ th { color: var(--soft); font-weight: 500; font-size: .81rem; }
   .referral-link-group { display: flex; min-width: 0; align-items: stretch; }
   .referral-primary { order: 0; min-width: 0; flex: 1 1 auto; border-radius: 11px 0 0 11px; }
   .referral-copy-text { order: 1; }
-  .referral-show-link { order: 0; flex: 0 0 clamp(54px, 15cqw, 64px); width: clamp(54px, 15cqw, 64px); height: clamp(43px, 10.5cqw, 54px); min-width: 0; min-height: 43px; margin-left: 0; padding: 0; border-radius: 0 11px 11px 0; background: var(--reward-accent); color: #0e2137; font-size: clamp(13px, 3.25cqw, 15px); }
+  .referral-show-link { order: 0; flex: 0 0 clamp(50px, 13.5cqw, 56px); width: clamp(50px, 13.5cqw, 56px); height: clamp(43px, 10.5cqw, 54px); min-width: 0; min-height: 43px; margin-left: 0; padding: 0; border-radius: 0 11px 11px 0; background: var(--reward-accent); color: #0e2137; font-size: clamp(13px, 3.25cqw, 15px); }
   .referral-show-link::before { display: block; height: 48%; background: #668cb4; }
   .referral-show-link:hover { background: #c5dff9; color: #0e2137; }
   .referral-metal.referral-metal-waiting { display: block; }
