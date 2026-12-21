@@ -29,7 +29,7 @@
     <div v-else class="content-editor-preview">
       <p v-if="!modelValue?.trim()" class="text-sm text-gray-500">{{ t('siteContent.emptyPreview') }}</p>
       <template v-else-if="kind === 'faq'">
-        <details v-for="(item, index) in faqs" :key="index" open><summary>{{ item.question }}</summary><SiteMarkdown :content="item.answer" /></details>
+        <details v-for="(item, index) in faqs" :key="index" open><summary><span class="site-faq-question" v-html="item.questionHtml || item.question"></span></summary><SiteMarkdown :content="item.answer" /></details>
         <SiteMarkdown v-if="faqFooter" :content="faqFooter" />
       </template>
       <SiteMarkdown v-else :content="modelValue" />

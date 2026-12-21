@@ -89,7 +89,7 @@
         </div>
         <div ref="faqList" class="landing-faq-list" :class="{ 'faq-in-view': faqInView }">
           <details v-for="(item, index) in faqs" :key="index" :style="{ '--faq-delay': `${index * 150}ms` }">
-            <summary><span>{{ item.question }}</span><Icon name="plus" size="sm" /></summary>
+            <summary><span class="site-faq-question" v-html="item.questionHtml || item.question"></span><Icon name="plus" size="sm" /></summary>
             <SiteMarkdown class="landing-faq-answer" :content="item.answer" />
           </details>
         </div>

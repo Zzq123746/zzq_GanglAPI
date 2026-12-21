@@ -18,6 +18,18 @@ describe('imported site content', () => {
     expect(items[1].answer).toContain('- More')
   })
 
+  it('preserves inline code formatting in Markdown and Notion HTML questions', () => {
+    const markdown = '## 使用 GanglAPI 时出现 `Reconnecting.. waiting for network` 是什么情况？\n\n请检查网络。'
+    const [markdownFAQ] = parseSiteFAQs(markdown)
+    expect(markdownFAQ.question).toBe('使用 GanglAPI 时出现 Reconnecting.. waiting for network 是什么情况？')
+    expect(markdownFAQ.questionHtml).toContain('<code>Reconnecting.. waiting for network</code>')
+
+    const html = '<article><details><summary>使用 GanglAPI 时出现 <code>Reconnecting.. waiting for network</code> 是什么情况？</summary><p>请检查网络。</p></details></article>'
+    const [htmlFAQ] = parseSiteFAQs(html)
+    expect(htmlFAQ.question).toBe(markdownFAQ.question)
+    expect(htmlFAQ.questionHtml).toContain('<code>Reconnecting.. waiting for network</code>')
+  })
+
   it('rejects missing answers, malformed FAQs, oversized UTF-8 and too many entries', () => {
     expect(siteContentError('Plain FAQ text', 'faq')).toBe('invalidFaq')
     expect(siteContentError('## Missing answer', 'faq')).toBe('invalidFaq')
@@ -48,7 +60,7 @@ describe('imported site content', () => {
     expect(decodeURIComponent(answer.querySelector('img')!.getAttribute('src')!)).toBe('常见问题/image.png')
     expect(siteContentError(content, 'faq')).toBeNull()
     const normalized = normalizeSiteFAQImport(content)
-    expect(normalized).toContain('## 如何查看 Token 的使用情况？')
+    expect(normalized).toContain('## <strong>如何查看 Token 的使用情况？</strong>')
     expect(parseSiteFAQs(normalized)).toEqual(faqs)
   })
 
@@ -71,7 +83,7 @@ describe('imported site content', () => {
     expect(faqs[0].answer).not.toMatch(/onerror|<script/)
     expect(renderSiteMarkdown(faqs[1].answer)).toContain('<strong>渠道状态</strong>')
     expect(siteContentError(content, 'faq')).toBeNull()
-    expect(normalizeSiteFAQImport(content)).toContain('## 如何接入？')
+    expect(normalizeSiteFAQImport(content)).toContain('## <strong>如何接入？</strong>')
   })
 
   it('does not confuse answer lists, nested details or code samples with additional questions', () => {

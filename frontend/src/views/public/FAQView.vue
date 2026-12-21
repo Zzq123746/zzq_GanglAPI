@@ -25,7 +25,7 @@
         <p class="faq-count" role="status">{{ t('experience.faqCount', { count: filteredFAQs.length }) }}</p>
         <div v-if="filteredFAQs.length" class="faq-list">
           <details v-for="item in filteredFAQs" :id="`question-${item.index + 1}`" :key="item.index" :open="item.index === 0 || !!query.trim()">
-            <summary><span>{{ item.question }}</span><Icon name="plus" size="sm" /></summary>
+            <summary><span class="site-faq-question" v-html="item.questionHtml || item.question"></span><Icon name="plus" size="sm" /></summary>
             <SiteMarkdown class="faq-answer" :content="item.answer" />
           </details>
         </div>

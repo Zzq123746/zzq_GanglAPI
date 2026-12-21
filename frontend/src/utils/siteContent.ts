@@ -6,7 +6,7 @@ export type SiteContentKind = 'docs' | 'faq'
 export const SITE_CONTENT_LIMITS = { docs: 256 * 1024, faq: 64 * 1024 } as const
 export const MAX_SITE_FAQS = 40
 
-export interface SiteFAQ { question: string; answer: string }
+export interface SiteFAQ { question: string; answer: string; questionHtml?: string }
 
 export const HOME_FAQ_LIMIT = 3
 
@@ -30,6 +30,31 @@ export function renderSiteMarkdown(content: string): string {
   return container.innerHTML
 }
 
+/** Keep inline formatting in FAQ questions while retaining plain text for search and validation. */
+function cleanQuestionHTML(html: string): string {
+  const container = cleanSiteHTML(`<span>${html}</span>`)
+  return container.querySelector('span')?.innerHTML || ''
+}
+
+function questionMarkup(source: string): string {
+  return cleanQuestionHTML(marked.parseInline(source, { async: false }))
+}
+
+function questionTextFromHTML(html: string): string {
+  const container = document.createElement('div')
+  container.innerHTML = html
+  return container.textContent?.trim() || ''
+}
+
+function hasQuestionFormatting(html: string): boolean {
+  return /<(?:code|strong|b|em|i|u|del|mark|a|br)\b/i.test(html)
+}
+
+function createQuestion(questionHtml: string): Pick<SiteFAQ, 'question' | 'questionHtml'> {
+  const question = questionTextFromHTML(questionHtml)
+  return hasQuestionFormatting(questionHtml) ? { question, questionHtml } : { question }
+}
+
 /** Notion toggle FAQs can end with a separate contact note after the last question. */
 export function siteFAQFooter(content: string): string {
   if (!isSiteHTML(content)) return ''
@@ -42,12 +67,6 @@ export function siteFAQFooter(content: string): string {
   const footer = document.createElement('div')
   footer.append(range.cloneContents())
   return footer.textContent?.trim() || footer.querySelector('img') ? wrapSiteHTML(footer.innerHTML) : ''
-}
-
-function questionText(text: string): string {
-  const heading = document.createElement('div')
-  heading.innerHTML = DOMPurify.sanitize(marked.parseInline(text, { async: false }), { ALLOWED_TAGS: [], ALLOWED_ATTR: [] })
-  return heading.textContent?.trim() || ''
 }
 
 function withReferences(answer: string, tokens: TokensList): string {
@@ -69,10 +88,10 @@ export function parseSiteFAQs(content: string): SiteFAQ[] {
     const toggles = [...container.querySelectorAll('details')].filter(node => !node.parentElement?.closest('details'))
     if (toggles.length) return toggles.map(toggle => {
       const summary = toggle.querySelector(':scope > summary')
-      const question = summary?.textContent?.trim() || ''
+      const question = createQuestion(cleanQuestionHTML(summary?.innerHTML || ''))
       summary?.remove()
       const answer = toggle.innerHTML.trim()
-      return { question, answer: answer ? wrapSiteHTML(answer) : '' }
+      return { ...question, answer: answer ? wrapSiteHTML(answer) : '' }
     })
     const headings = [...container.querySelectorAll('h2')]
     return headings.map((heading, index) => {
@@ -82,7 +101,8 @@ export function parseSiteFAQs(content: string): SiteFAQ[] {
       if (headings[index + 1]) range.setEndBefore(headings[index + 1])
       const answer = document.createElement('div')
       answer.append(range.cloneContents())
-      return { question: heading.textContent?.trim() || '', answer: answer.textContent?.trim() || answer.querySelector('img') ? wrapSiteHTML(answer.innerHTML) : '' }
+      const question = createQuestion(cleanQuestionHTML(heading.innerHTML))
+      return { ...question, answer: answer.textContent?.trim() || answer.querySelector('img') ? wrapSiteHTML(answer.innerHTML) : '' }
     })
   }
   const tokens = marked.lexer(content)
@@ -94,9 +114,9 @@ export function parseSiteFAQs(content: string): SiteFAQ[] {
     if (toggles.length) {
       return toggles.map(toggle => {
         const summary = [...toggle.children].find(child => child.tagName === 'SUMMARY')
-        const question = questionText(summary?.innerHTML || '')
+        const question = createQuestion(questionMarkup(summary?.innerHTML || ''))
         summary?.remove()
-        return { question, answer: withReferences(toggle.innerHTML, tokens) }
+        return { ...question, answer: withReferences(toggle.innerHTML, tokens) }
       })
     }
     const items = tokens.filter(token => token.type === 'list').flatMap(token => (token as Tokens.List).items)
@@ -107,8 +127,9 @@ export function parseSiteFAQs(content: string): SiteFAQ[] {
         // Marked already removes the bullet indent. Remove only the common
         // remaining indent so nested lists and fenced code retain their structure.
         const indent = nonempty.length ? Math.min(...nonempty.map(line => line.match(/^ */)![0].length)) : 0
+        const question = item.task ? { question: '' } : createQuestion(questionMarkup(firstLine.replace(/^#{1,6}\s+/, '')))
         return {
-          question: item.task ? '' : questionText(firstLine.replace(/^#{1,6}\s+/, '')),
+          ...question,
           answer: withReferences(answerLines.map(line => line.slice(Math.min(indent, line.match(/^ */)![0].length))).join('\n'), tokens),
         }
       })
@@ -119,7 +140,7 @@ export function parseSiteFAQs(content: string): SiteFAQ[] {
   for (const token of tokens) {
     if (token.type === 'heading' && token.depth === 2) {
       if (current) result.push(current)
-      current = { question: questionText(token.text), answer: '' }
+      current = { ...createQuestion(questionMarkup(token.text)), answer: '' }
     } else if (current) {
       current.answer += token.raw
     }
@@ -136,7 +157,7 @@ export function normalizeSiteFAQImport(content: string): string {
   const faqs = parseSiteFAQs(content)
   if (!faqs.length || faqs.some(item => !item.question || !item.answer)) return content
   return faqs.map(item => {
-    const question = item.question.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([\\`*_\[\]])/g, '\\$1').replace(/\s*\n\s*/g, ' ')
+    const question = item.questionHtml || item.question.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([\\`*_\[\]])/g, '\\$1').replace(/\s*\n\s*/g, ' ')
     return `## ${question}\n\n${item.answer}`
   }).join('\n\n') + '\n'
 }
