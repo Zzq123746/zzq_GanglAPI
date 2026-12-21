@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -112,6 +114,31 @@ func (r *quotaScanRepo) ListWithFilters(_ context.Context, _ pagination.Paginati
 		return nil, nil, errors.New("scan must include exhausted accounts")
 	}
 	return []Account{*r.account}, nil, nil
+}
+
+func TestOpenAIQuotaCheckSkipsCreditDetails(t *testing.T) {
+	a := quotaAccount(time.Now())
+	a.Credentials = map[string]any{"chatgpt_account_id": "test-workspace"}
+	repo := &stubQuotaAccountRepo{accounts: map[int64]*Account{a.ID: a}}
+	tokens := &stubQuotaTokenCache{tokens: map[string]string{OpenAITokenCacheKey(a): "test-token"}}
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.Path != "/backend-api/wham/usage" {
+			t.Errorf("unexpected quota request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"rate_limit":{"secondary_window":{"used_percent":1,"limit_window_seconds":604800,"reset_after_seconds":3600}}}`))
+	}))
+	defer srv.Close()
+	quota := NewOpenAIQuotaService(repo, nil, NewOpenAITokenProvider(repo, tokens, nil), newQuotaRedirectingFactory(srv), nil)
+	s := NewOpenAIQuotaAutoResetService(repo, quota, nil, nil, nil, nil, nil)
+	defer s.Stop()
+	require.NoError(t, s.checkExhaustedQuota(withOpenAIAutoResetContext(t.Context()), a.ID))
+	require.EqualValues(t, 1, calls.Load())
+	require.Equal(t, 1.0, repo.extraUpdates[a.ID]["codex_7d_used_percent"])
 }
 
 func TestOpenAIQuotaCheckBackground(t *testing.T) {
