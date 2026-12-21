@@ -2,15 +2,23 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 )
 
 const scheduledTestDefaultMaxWorkers = 10
+
+const (
+	scheduledTestRunnerLeaderLockKey = "scheduled_test:runner"
+	// Bounded above runDuePlans' 5-minute context so a crashed holder expires cleanly.
+	scheduledTestRunnerLeaderLockTTL = 6 * time.Minute
+)
 
 // ScheduledTestRunnerService periodically scans due test plans and executes them.
 type ScheduledTestRunnerService struct {
@@ -21,10 +29,13 @@ type ScheduledTestRunnerService struct {
 	rateLimitSvc   *RateLimitService
 	cfg            *config.Config
 
-	workers   chan struct{}
-	cron      *cron.Cron
-	startOnce sync.Once
-	stopOnce  sync.Once
+	lockCache  LeaderLockCache
+	db         *sql.DB
+	instanceID string
+	workers    chan struct{}
+	cron       *cron.Cron
+	startOnce  sync.Once
+	stopOnce   sync.Once
 }
 
 // NewScheduledTestRunnerService creates a new runner.
@@ -36,16 +47,27 @@ func NewScheduledTestRunnerService(
 	cfg *config.Config,
 ) *ScheduledTestRunnerService {
 	return &ScheduledTestRunnerService{
-		workers:        make(chan struct{}, scheduledTestDefaultMaxWorkers),
 		planRepo:       planRepo,
 		scheduledSvc:   scheduledSvc,
 		accountTestSvc: accountTestSvc,
 		rateLimitSvc:   rateLimitSvc,
 		cfg:            cfg,
+		instanceID:     uuid.NewString(),
+		workers:        make(chan struct{}, scheduledTestDefaultMaxWorkers),
 	}
 }
 
-// Start begins the cron ticker (every second).
+// SetLeaderLock injects cross-instance mutual exclusion so blue/green workers
+// or multi-replica deployments never execute the same due test plan twice.
+func (s *ScheduledTestRunnerService) SetLeaderLock(lockCache LeaderLockCache, db *sql.DB) {
+	if s == nil {
+		return
+	}
+	s.lockCache = lockCache
+	s.db = db
+}
+
+// Start checks due times every second, including recovery relative to a pause.
 func (s *ScheduledTestRunnerService) Start() {
 	if s == nil {
 		return
@@ -59,7 +81,7 @@ func (s *ScheduledTestRunnerService) Start() {
 		}
 
 		c := cron.New(cron.WithParser(scheduledTestCronParser), cron.WithLocation(loc))
-		c.Schedule(cron.Every(time.Second), cron.FuncJob(s.runScheduled))
+		c.Schedule(cron.Every(time.Second), cron.FuncJob(s.runDuePlans))
 		if s.probes != nil && s.accountTestSvc != nil {
 			c.Schedule(cron.Every(5*time.Second), cron.FuncJob(s.recheckProtected))
 		}
@@ -86,10 +108,17 @@ func (s *ScheduledTestRunnerService) Stop() {
 	})
 }
 
-func (s *ScheduledTestRunnerService) runScheduled() {
+func (s *ScheduledTestRunnerService) runDuePlans() {
 	if len(s.workers) == cap(s.workers) {
 		return
 	}
+	lockCtx, lockCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	release, ok := tryAcquireSingletonLeaderLock(lockCtx, s.lockCache, s.db, scheduledTestRunnerLeaderLockKey, s.instanceID, scheduledTestRunnerLeaderLockTTL)
+	lockCancel()
+	if !ok {
+		return
+	}
+	defer release()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

@@ -106,7 +106,7 @@ func (s *OpenAIQuotaAutoResetService) checkExhaustedQuota(ctx context.Context, i
 	}
 	var usage *OpenAIQuotaUsage
 	if q, ok := s.quota.(*OpenAIQuotaService); ok {
-		usage, err = q.queryUsage(ctx, id, false)
+		usage, err = q.queryUsage(ctx, id, quotaQueryOptions{})
 	} else {
 		usage, err = s.quota.QueryUsage(ctx, id)
 	}
