@@ -95,7 +95,7 @@ func TestOverloadProtectedRecheck(t *testing.T) {
 	run()
 	require.Equal(t, 2, calls)
 	state("protected")
-	status, body = 200, "data: {\"type\":\"response.completed\"}\n\n"
+	status, body = 200, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output_text\":\"ok\"}}\n\n"
 	due()
 	run()
 	require.Equal(t, 3, calls)
