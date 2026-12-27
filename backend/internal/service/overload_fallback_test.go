@@ -77,6 +77,28 @@ func TestOverloadProtectedSelection(t *testing.T) {
 	}
 }
 
+func TestOverloadProtectedFallbackPreservesUnsupportedModelBinding(t *testing.T) {
+	ctx := context.Background()
+	groupID := int64(77)
+	owner := stickyTestAccount(1, 1, groupID, stickyModelCreds("big-model"))
+	fallback := stickyTestAccount(2, 9, groupID, stickyModelCreds("small-model"))
+	fallback.Type = AccountTypeOAuth
+	fallback.OverloadProbeState = "protected"
+	cache := &stubGatewayCache{sessionBindings: map[string]int64{"openai:s": owner.ID}}
+	svc := &OpenAIGatewayService{
+		accountRepo: stubOpenAIAccountRepo{accounts: []Account{owner, fallback}},
+		cache:       cache,
+		cfg:         newSchedulerTestSubscriptionPriorityConfig(),
+	}
+
+	// Only the second pass has a candidate for this model. It must leave
+	// the session bound to the healthy owner for subsequent requests.
+	got, err := svc.SelectAccountForModelWithExclusions(ctx, &groupID, "s", "small-model", nil)
+	require.NoError(t, err)
+	require.Equal(t, fallback.ID, got.ID)
+	require.Equal(t, owner.ID, cache.sessionBindings["openai:s"])
+}
+
 func TestOverloadProtectedOwnerAndDirectSelection(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(77)
