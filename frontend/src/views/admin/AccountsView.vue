@@ -969,9 +969,12 @@ const fetchUsageBatch = async (ids: number[], force: boolean) => {
 const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
   if (usageDisposed || !isDesktopViewport.value || !accountSupportsBatchUsage(account)) return
   const id = account.id
-  const force = options?.force === true
+  const pending = pendingUsage.get(id)
+  // A new snapshot may replace the queued key, but must keep a manual refresh for this row.
+  const force = options?.force === true ||
+    (pending?.force === true && pending.token === usageBatchRequestTokenByAccountId.value[id])
   const refreshKey = buildAccountUsageRefreshKey(account)
-  const job = pendingUsage.get(id) ?? runningUsage.get(id)
+  const job = pending ?? runningUsage.get(id)
   if (job && job.token === usageBatchRequestTokenByAccountId.value[id] &&
       job.refreshKey === refreshKey && (!force || job.force)) return
 
