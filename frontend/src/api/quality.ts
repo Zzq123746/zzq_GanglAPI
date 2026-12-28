@@ -1,0 +1,119 @@
+import apiClient from './client'
+
+export interface QualityModel {
+  Model: string
+  Label: string
+  Prompt: string
+  Effort: string
+  Public: boolean
+}
+export interface Rule {
+  Account: number
+  Group: number
+  Disabled: boolean
+  Models: string[]
+  Fingerprint: number
+  Pelican: number
+}
+export interface QualityConfig {
+  Mode: string
+  Scope: string
+  Prompt: string
+  Rubric: string
+  JudgeModel: string
+  Models: QualityModel[]
+  Rules: Rule[]
+  Judges: number[]
+  Fingerprint: number
+  Pelican: number
+  Retry: number
+  Recheck: number
+  Recover: number
+  Healthy: number
+  Confidence: number
+  Parallel: number
+  Generation: number
+  Rendering: number
+  Grading: number
+  Timeout: number
+  Limit: number
+  Reserve: number
+  Slow: number
+  Busy: number
+  Critical: number
+  Breaker: number
+}
+export interface QualityResult {
+  Account: number
+  Model: string
+  Kind: string
+  Batch: string
+  Verdict: string
+  Reason: string
+  Expected: string
+  Prediction: string
+  Evidence: string
+  Version: string
+  Confidence: number
+  Valid: number
+  Score: number
+  Parts: number[] | null
+  Judge: number
+  Created: string
+}
+export interface State extends QualityResult {
+  Baseline: number | null
+  Next: string
+  Bad: number
+  Good: number
+  Blocked: boolean
+  Wide: boolean
+  Reduced: boolean
+}
+export interface Entry extends QualityResult {
+  ID: number
+  HasWork: boolean
+  Video: boolean
+  Published: boolean
+}
+export interface QualityData {
+  Config: QualityConfig
+  Revision: number
+  Activity: string
+  Requests: number
+  Breaker: boolean
+  Queue: number
+  Bytes: number
+  Accounts: { ID: number; Name: string; Groups: number[] | null; Available: boolean; Remaining: number }[]
+  Groups: Record<string, string>
+  States: State[]
+  History: Entry[]
+  Templates: { ID: number; Grade: string; Title: string }[]
+  Trend: {
+    Day: string
+    Total: number
+    Matched: number
+    Mismatch: number
+    Graded: number
+    Broken: number
+    Average: number
+  }[]
+}
+export interface QualityRow {
+  Name: string
+  Works: { ID: number; Created: string }[]
+}
+export function qualityTime(value?: string) {
+  if (!value || value.startsWith('0001')) return '—'
+  const date = new Date(value)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+export async function qualityMedia(id: number, type: string, admin: boolean, signal?: AbortSignal) {
+  const { data } = await apiClient.get<Blob>(`${admin ? '/admin' : ''}/quality/${id}/${type}`, {
+    responseType: 'blob',
+    signal,
+    timeout: 60000
+  })
+  return URL.createObjectURL(data)
+}

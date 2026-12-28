@@ -1,0 +1,242 @@
+<template>
+  <form class="space-y-5" @submit.prevent="emit('save', config, revision)">
+    <section class="panel">
+      <div class="bar">
+        <h2>检测与调度</h2>
+        <button type="button" @click="reset">撤销未保存修改</button>
+      </div>
+      <div class="fields">
+        <label
+          >运行模式<select v-model="config.Mode">
+            <option value="off">关闭</option>
+            <option value="observe">仅检测</option>
+            <option value="auto">自动管理</option>
+          </select></label
+        >
+        <label
+          >异常停调范围<select v-model="config.Scope">
+            <option value="model">仅异常模型</option>
+            <option value="account">整个账号</option>
+          </select></label
+        >
+        <label
+          >指纹检测间隔（分钟）<input
+            v-model.number="config.Fingerprint"
+            type="number"
+            min="0"
+            list="frequencies"
+            required
+        /></label>
+        <label
+          >鹈鹕测试间隔（分钟）<input
+            v-model.number="config.Pelican"
+            type="number"
+            min="0"
+            list="frequencies"
+            required
+        /></label>
+      </div>
+      <p v-if="config.Mode === 'auto'" class="warn">
+        指纹明确不匹配或作品低于 40 分立即停调。40–59
+        分先复核，连续两次降权，第三次停调。达到连续合格次数后自动恢复。
+      </p>
+      <p v-else>
+        {{
+          config.Mode === 'off'
+            ? '关闭后不发起检测。'
+            : '仅检测会消耗账号额度、记录结果并更新展示，不自动改变调度。'
+        }}
+        切出自动管理会解除自动质量限制，保留人工停调。
+      </p>
+      <datalist id="frequencies">
+        <option value="60">1 小时</option>
+        <option value="180">3 小时</option>
+        <option value="0">关闭定时</option>
+      </datalist>
+    </section>
+    <section class="panel">
+      <div class="bar">
+        <h2>模型与用户端展示</h2>
+        <button
+          type="button"
+          @click="config.Models.push({ Model: '', Label: '', Prompt: '', Effort: '', Public: false })"
+        >
+          ＋ 添加模型
+        </button>
+      </div>
+      <p>按照下方顺序展示。每个模型每批取一份最高合格作品，最多保留最近 10 条，作品 48 小时后清除。</p>
+      <div v-for="(m, i) in config.Models" :key="i" class="line">
+        <label>请求模型<input v-model.trim="m.Model" placeholder="gpt-5.4" required /></label>
+        <label>展示名称<input v-model.trim="m.Label" :placeholder="m.Model || '沿用模型名'" /></label>
+        <label
+          >推理强度<select v-model="m.Effort">
+            <option value="">上游默认</option>
+            <option v-for="v in efforts" :key="v">{{ v }}</option>
+          </select></label
+        >
+        <label class="check"><input v-model="m.Public" type="checkbox" /> 用户可见</label>
+        <button
+          type="button"
+          :disabled="!i"
+          @click="config.Models.splice(i - 1, 0, ...config.Models.splice(i, 1))"
+        >
+          上移
+        </button>
+        <button type="button" :disabled="config.Models.length === 1" @click="config.Models.splice(i, 1)">
+          移除
+        </button>
+        <details class="w-full">
+          <summary>专用提示词{{ m.Prompt ? ' · 已自定义' : '' }}</summary>
+          <textarea v-model="m.Prompt" placeholder="留空时沿用通用测试提示词" rows="3" />
+        </details>
+      </div>
+      <label class="mt-4">通用鹈鹕测试提示词<textarea v-model="config.Prompt" rows="3" required /></label>
+      <p>按原文发送。更改提示词、推理强度、评分模型或补充标准后，评分历史将用新版本号区分。</p>
+    </section>
+    <section class="panel">
+      <div class="bar">
+        <h2>账号与分组规则</h2>
+        <button type="button" @click="addRule">＋ 添加规则</button>
+      </div>
+      <p>
+        账号优先，其次为第一个匹配的分组，其他账号沿用全局设置。间隔可选 60、180 或自定义分钟，0
+        关闭定时。已停调的模型继续复检。
+      </p>
+      <div v-for="(r, i) in config.Rules" :key="i" class="line">
+        <label
+          >应用范围<select
+            :value="r.Account ? 'a' + r.Account : r.Group ? 'g' + r.Group : ''"
+            required
+            @change="scope(r, $event)"
+          >
+            <option value="">选择账号或分组</option>
+            <optgroup label="账号">
+              <option v-for="a in data.Accounts" :key="a.ID" :value="'a' + a.ID">
+                #{{ a.ID }} {{ a.Name }}
+              </option>
+            </optgroup>
+            <optgroup label="分组">
+              <option v-for="(name, id) in groups" :key="id" :value="'g' + id">{{ name }}</option>
+            </optgroup>
+          </select></label
+        >
+        <label
+          >指纹间隔<input v-model.number="r.Fingerprint" required type="number" min="0" list="frequencies"
+        /></label>
+        <label
+          >鹈鹕间隔<input v-model.number="r.Pelican" required type="number" min="0" list="frequencies"
+        /></label>
+        <label class="check"><input v-model="r.Disabled" type="checkbox" /> 不检测</label>
+        <button type="button" @click="config.Rules.splice(i, 1)">移除</button>
+        <div class="flex w-full flex-wrap gap-4">
+          适用模型（不选即全部）
+          <label v-for="m in config.Models" :key="m.Model" class="check"
+            ><input v-model="r.Models" type="checkbox" :value="m.Model" /> {{ m.Model }}</label
+          >
+        </div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>视觉评分</h2>
+      <p>
+        仅在每批鹈鹕测试前，从指纹匹配的候选账号中选取评分账号。随机打乱三档模板，一次考核全部命中才可评分，禁止自评。未通过时换下一个账号。
+      </p>
+      <div class="fields">
+        <label>评分模型<input v-model.trim="config.JudgeModel" required /></label>
+        <label
+          >候选账号（留空自动选取）<select v-model="config.Judges" multiple size="4">
+            <option v-for="a in data.Accounts" :key="a.ID" :value="a.ID">#{{ a.ID }} {{ a.Name }}</option>
+          </select></label
+        >
+        <div><button type="button" @click="config.Judges = []">清空选择</button></div>
+      </div>
+      <label
+        >补充评分标准<textarea
+          v-model="config.Rubric"
+          rows="3"
+          placeholder="可补充姿态、脚踏板联动或画面要求"
+        />
+      </label>
+    </section>
+    <section v-for="section in sections" :key="section.title" class="panel">
+      <h2>{{ section.title }}</h2>
+      <div class="fields">
+        <label v-for="[key, title] in section.fields" :key="key"
+          >{{ title }}<input v-model.number="config[key]" required type="number" min="0"
+        /></label>
+      </div>
+      <p>{{ section.note }}</p>
+    </section>
+    <div class="panel sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 shadow-md">
+      <span>保存后按新配置执行，旧批次中尚未完成的结果将失效。</span>
+      <button class="primary" :disabled="busy" type="submit">保存设置</button>
+    </div>
+  </form>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import type { QualityConfig, QualityData, Rule } from '@/api/quality'
+
+const props = defineProps<{ data: QualityData; busy: boolean }>()
+const emit = defineEmits<{ save: [config: QualityConfig, revision: number] }>()
+const copy = () => JSON.parse(JSON.stringify(props.data.Config)) as QualityConfig
+const config = ref(copy())
+const revision = ref(props.data.Revision)
+const efforts = ['none', 'low', 'medium', 'high', 'xhigh']
+const groups = computed(() => {
+  const options = { ...props.data.Groups }
+  for (const a of props.data.Accounts) for (const id of a.Groups || []) options[id] ||= '分组 #' + id
+  return options
+})
+function reset() {
+  config.value = copy()
+  revision.value = props.data.Revision
+}
+watch(() => props.data.Revision, reset)
+function scope(rule: Rule, e: Event) {
+  const val = (e.target as HTMLSelectElement).value
+  rule.Group = val.startsWith('g') ? Number(val.slice(1)) : 0
+  rule.Account = val.startsWith('a') ? Number(val.slice(1)) : 0
+}
+function addRule() {
+  config.value.Rules.push({
+    Account: 0,
+    Group: 0,
+    Models: [],
+    Fingerprint: config.value.Fingerprint,
+    Pelican: config.value.Pelican,
+    Disabled: false
+  })
+}
+const sections = [
+  {
+    title: '判定与恢复',
+    fields: [
+      ['Confidence', '指纹置信度阈值（%）'],
+      ['Retry', '首次复检（分钟）'],
+      ['Recheck', '后续复检（分钟）'],
+      ['Healthy', '恢复合格分数'],
+      ['Recover', '连续合格次数'],
+      ['Breaker', '批量误停保护（%）']
+    ],
+    note: '仅对三份有效样本且库内模型不匹配的结果执行指纹停调。账号池至少 5 个时，5 分钟内新增停调比例超过阈值会暂停新增自动停调。填 0 关闭批量保护。'
+  },
+  {
+    title: '并发、预算与负载',
+    fields: [
+      ['Parallel', '指纹并发'],
+      ['Generation', '作品并发'],
+      ['Rendering', '渲染并发（最多 4）'],
+      ['Grading', '评分并发'],
+      ['Timeout', '单次请求超时（秒）'],
+      ['Limit', '每日请求上限'],
+      ['Reserve', '预留额度（%）'],
+      ['Slow', '降低并发（%）'],
+      ['Busy', '仅测指纹（%）'],
+      ['Critical', '暂停检测（%）']
+    ],
+    note: '负载阈值需逐级升高。每轮指纹通常消耗 3 次请求，另计作品生成、评分和考核。额度或业务负载恢复后再检测。'
+  }
+] as const
+</script>

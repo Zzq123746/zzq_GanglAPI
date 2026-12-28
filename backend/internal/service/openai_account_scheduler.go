@@ -942,6 +942,9 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	for i := range candidates {
 		candidate := &candidates[i]
 		candidate.priority = openAIAccountSchedulingPriority(candidate.account)
+		if qualityRestriction(candidate.account, req.RequestedModel) == 1 {
+			candidate.priority += 1000
+		}
 		if candidate.priority < minPriority {
 			minPriority = candidate.priority
 		}

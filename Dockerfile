@@ -41,6 +41,7 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
 # Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
+RUN npm install --prefix /opt/quality --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.59.1
 RUN pnpm run build
 
 # -----------------------------------------------------------------------------
@@ -119,6 +120,7 @@ LABEL org.opencontainers.image.source="https://github.com/Wei-Shaw/sub2api"
 RUN apk add --no-cache \
     ca-certificates \
     tzdata \
+    chromium ffmpeg nodejs font-noto-cjk \
     su-exec \
     libpq \
     zstd-libs \
@@ -144,6 +146,7 @@ WORKDIR /app
 # Copy binary/resources with ownership to avoid extra full-layer chown copy
 COPY --from=backend-builder --chown=sub2api:sub2api /app/sub2api /app/sub2api
 COPY --from=backend-builder --chown=sub2api:sub2api /app/backend/resources /app/resources
+COPY --from=frontend-builder /opt/quality/node_modules /app/resources/pelican/node_modules
 
 # Create data directory
 RUN mkdir -p /app/data && chown sub2api:sub2api /app/data

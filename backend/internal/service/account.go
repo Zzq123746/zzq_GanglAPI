@@ -211,6 +211,10 @@ func (a *Account) EffectiveLoadFactor() int {
 }
 
 func (a *Account) IsSchedulable() bool {
+	return a.nativeSchedulable() && qualityRestriction(a, "") < 2
+}
+
+func (a *Account) nativeSchedulable() bool {
 	if !a.IsActive() || !a.Schedulable || a.OverloadProbeState == "paused" {
 		return false
 	}

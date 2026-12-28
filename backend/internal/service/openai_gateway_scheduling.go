@@ -1246,7 +1246,7 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 			}
 		}
 
-		eligible = append(eligible, fresh)
+		eligible = append(eligible, qualityPriority(fresh, requestedModel))
 		compactTiers[fresh.ID] = compactTier
 	}
 
@@ -1513,7 +1513,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			continue
 		}
 		baseCandidateCount++
-		candidates = append(candidates, acc)
+		candidates = append(candidates, qualityPriority(acc, requestedModel))
 	}
 
 	if len(candidates) == 0 {

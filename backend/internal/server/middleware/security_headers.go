@@ -166,6 +166,11 @@ func isAPIRoutePath(c *gin.Context) bool {
 // enhanceCSPPolicy 确保 CSP 策略包含 nonce 支持和运行时组件必需域名。
 // 这样旧配置文件没有及时补域名时，验证码和支付组件仍能正常加载。
 func enhanceCSPPolicy(policy string) string {
+	// Existing installations may have persisted the earlier default without media-src.
+	if _, explicit := cspDirectiveEnd(strings.ToLower(policy), "media-src"); !explicit && directiveHasValue(policy, "default-src", "'self'") && directiveHasValue(policy, "img-src", "blob:") {
+		policy = addToDirective(policy, "media-src", "blob:")
+	}
+
 	// Add nonce placeholder to script-src if not present
 	if !strings.Contains(policy, NonceTemplate) && !strings.Contains(policy, "'nonce-") {
 		policy = addToDirective(policy, "script-src", NonceTemplate)

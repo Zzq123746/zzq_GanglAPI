@@ -633,6 +633,16 @@ const ChevronDoubleRightIcon = {
     )
 }
 
+const PelicanIcon = {
+  render: () => h('svg', {
+    viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.65',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true
+  }, [
+    h('path', { d: 'M8 18C3 16 1 10 5 4l1-2 1.7 2C11 3.7 13 6 13.5 9L22 21C15 19 11 17 9 11L13.5 9M9 11l13 10' }),
+    h('circle', { cx: '9', cy: '7.6', r: '.6', fill: 'currentColor' })
+  ])
+}
+
 const SignalIcon = {
   render: () =>
     h(
@@ -732,6 +742,7 @@ function channelNavItems(): NavItem[] {
   return [
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+    { path: '/quality', label: t('nav.quality'), icon: PelicanIcon },
   ]
 }
 
@@ -819,6 +830,7 @@ const adminNavItems = computed((): NavItem[] => {
     // 「仅充值」站点连管理端的「订阅管理」入口也一并收起（路由本身不拦截）。
     { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
+    { path: '/admin/quality', label: t('nav.qualityAdmin'), icon: PelicanIcon },
     { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },

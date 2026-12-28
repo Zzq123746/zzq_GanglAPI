@@ -546,6 +546,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/quality',
+    name: 'ModelQuality',
+    component: () => import('@/views/user/QualityView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Model Quality', titleKey: 'nav.quality' }
+  },
+  {
+    path: '/admin/quality',
+    name: 'AdminQuality',
+    component: () => import('@/views/admin/QualityView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Account Quality', titleKey: 'nav.qualityAdmin' }
+  },
+  {
     path: '/monitor',
     name: 'ChannelStatus',
     component: () => import('@/views/user/ChannelStatusView.vue'),

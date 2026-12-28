@@ -28,6 +28,7 @@ type overloadProbeFlag struct {
 }
 
 type OverloadProbeService struct {
+	Quality  *QualityService
 	flag     atomic.Pointer[overloadProbeFlag]
 	db       *sql.DB
 	accounts AccountRepository

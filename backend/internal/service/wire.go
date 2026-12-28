@@ -685,7 +685,9 @@ func ProvideScheduledTestRunnerService(
 	db *sql.DB,
 	cfg *config.Config,
 	probes *OverloadProbeService,
+	slots *ConcurrencyService,
 ) *ScheduledTestRunnerService {
+	probes.Quality = startQuality(db, accountTestSvc, slots)
 	svc := NewScheduledTestRunnerService(planRepo, scheduledSvc, accountTestSvc, rateLimitSvc, cfg)
 	svc.probes = probes
 	svc.SetLeaderLock(lockCache, db)

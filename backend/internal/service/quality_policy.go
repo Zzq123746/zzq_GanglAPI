@@ -1,0 +1,215 @@
+package service
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	qualityFP     = "fingerprint"
+	qualityArt    = "pelican"
+	qualityExam   = "exam"
+	qualityManual = "manual"
+	qualityPrompt = "创建一个HTML，内容是SVG绘制一个鹈鹕骑自行车的2D动画，你不需要任何测试。"
+)
+
+type QualityModel struct {
+	Model, Label, Prompt, Effort string
+	Public                       bool
+}
+type QualityRule struct {
+	Account, Group       int64
+	Models               []string
+	Fingerprint, Pelican int // minutes, zero disables the corresponding task
+	Disabled             bool
+}
+type QualityConfig struct {
+	Mode, Scope, Prompt, Rubric, JudgeModel                            string
+	Models                                                             []QualityModel
+	Rules                                                              []QualityRule
+	Judges                                                             []int64
+	Fingerprint, Pelican, Retry, Recheck, Recover, Healthy, Confidence int
+	Parallel, Generation, Rendering, Grading, Timeout, Limit           int
+	Reserve, Slow, Busy, Critical, Breaker                             int
+}
+
+func defaultQualityConfig() QualityConfig {
+	return QualityConfig{Mode: "off", Scope: "model", Prompt: qualityPrompt, JudgeModel: "gpt-5.4", Models: []QualityModel{{Model: "gpt-5.4", Public: true}}, Rules: []QualityRule{}, Judges: []int64{},
+		Fingerprint: 180, Pelican: 180, Retry: 10, Recheck: 30, Recover: 2, Healthy: 80, Confidence: 90,
+		Parallel: 5, Generation: 3, Rendering: 1, Grading: 1, Timeout: 360, Limit: 1000,
+		Reserve: 10, Slow: 50, Busy: 75, Critical: 90, Breaker: 20}
+}
+func (c QualityConfig) model(name string) (QualityModel, bool) {
+	for _, m := range c.Models {
+		if m.Model == name {
+			return m, true
+		}
+	}
+	return QualityModel{}, false
+}
+func (c QualityConfig) validate() error {
+	if !slices.Contains([]string{"off", "observe", "auto"}, c.Mode) || (c.Scope != "account" && c.Scope != "model") || len(c.Models) < 1 || len(c.Models) > 64 || len(c.Rules) > 10000 {
+		return errors.New("请检查模式和模型列表")
+	}
+	if c.Confidence < 50 || c.Confidence > 100 || c.Healthy < 60 || c.Healthy > 100 || c.Recover < 1 || c.Recover > 10 || c.Timeout < 30 || c.Timeout > 1800 || c.Limit < 1 || c.Limit > 1000000 || c.Reserve < 0 || c.Reserve > 99 || c.Slow < 1 || c.Slow >= c.Busy || c.Busy >= c.Critical || c.Critical > 100 || c.Breaker < 0 || c.Breaker > 100 {
+		return errors.New("请检查阈值、超时与每日请求上限")
+	}
+	if c.Retry < 1 || c.Recheck < 1 || c.Retry > 1440 || c.Recheck > 1440 || c.Rendering > 4 {
+		return errors.New("复检时间应为 1–1440 分钟，渲染最多并发 4 个")
+	}
+	for _, v := range []int{c.Parallel, c.Generation, c.Rendering, c.Grading} {
+		if v < 1 || v > 50 {
+			return errors.New("并发范围为 1–50")
+		}
+	}
+	if strings.TrimSpace(c.Prompt) == "" || len(c.Prompt) > 32000 || len(c.Rubric) > 16000 || strings.TrimSpace(c.JudgeModel) == "" || len(c.JudgeModel) > 180 {
+		return errors.New("请填写测试提示词和评分模型，检查文本长度")
+	}
+	seen := map[string]bool{}
+	for _, m := range c.Models {
+		if m.Model == "" || m.Model == "*" || strings.TrimSpace(m.Model) != m.Model || len(m.Model) > 180 || len(m.Label) > 180 || seen[m.Model] || len(m.Prompt) > 32000 || !slices.Contains([]string{"", "none", "low", "medium", "high", "xhigh"}, m.Effort) {
+			return errors.New("模型名称、推理强度或专用提示词无效，请检查是否重复")
+		}
+		seen[m.Model] = true
+	}
+	keys := map[[2]int64]bool{}
+	for i, r := range append([]QualityRule{{Fingerprint: c.Fingerprint, Pelican: c.Pelican}}, c.Rules...) {
+		k := [2]int64{r.Account, r.Group}
+		if i > 0 && (r.Group < 0 || r.Account < 0 || (r.Group == 0) == (r.Account == 0) || keys[k]) {
+			return errors.New("每项规则选择一个不同的账号或分组")
+		}
+		keys[k] = true
+		for _, m := range r.Models {
+			if !seen[m] {
+				return errors.New("规则包含未配置模型")
+			}
+		}
+		for _, v := range []int{r.Fingerprint, r.Pelican} {
+			if v < 0 || v > 10080 || v > 0 && v < 10 {
+				return errors.New("定时间隔为 10–10080 分钟或 0 关闭")
+			}
+		}
+	}
+	return nil
+}
+func (c QualityConfig) rule(a *Account) QualityRule {
+	r := QualityRule{Fingerprint: c.Fingerprint, Pelican: c.Pelican}
+	matched := false
+	for _, v := range c.Rules {
+		if v.Account == a.ID {
+			return v
+		}
+		if !matched && v.Group > 0 && slices.Contains(a.GroupIDs, v.Group) {
+			r = v
+			matched = true
+		}
+	}
+	return r
+}
+
+type QualityKey struct {
+	Account     int64
+	Model, Kind string
+}
+type QualityResult struct {
+	QualityKey
+	Batch, Verdict, Reason, Expected, Prediction, Evidence, Version string
+	Confidence                                                      float64
+	Valid, Score                                                    int
+	Parts                                                           []int
+	Judge                                                           int64
+	Created                                                         time.Time
+}
+type QualityState struct {
+	QualityResult
+	Next                   time.Time
+	Baseline               *float64
+	Bad, Good              int
+	Blocked, Wide, Reduced bool
+}
+
+func (c QualityConfig) transition(old QualityState, r QualityResult, interval int) QualityState {
+	now := r.Created
+	d := time.Duration(max(interval, 1)) * time.Minute
+	next := time.Unix(0, ((now.UnixNano()/int64(d))+1)*int64(d)).UTC()
+	s := QualityState{QualityResult: r, Next: next, Blocked: old.Blocked, Wide: old.Wide, Reduced: old.Reduced, Bad: old.Bad, Good: old.Good}
+	if r.Version != old.Version {
+		s.Bad = 0
+		s.Good = 0
+		s.Reduced = false
+	}
+	healthy := r.Verdict == "match" || r.Verdict == "graded" && r.Score >= c.Healthy
+	weak := r.Verdict == "graded" && r.Score < 60
+	immediate := r.Verdict == "mismatch" || weak && r.Score < 40
+	switch {
+	case healthy:
+		s.Bad = 0
+		s.Reduced = false
+		if old.Blocked {
+			s.Good++
+			if s.Good >= c.Recover {
+				s.Blocked = false
+				s.Wide = false
+			}
+		} else {
+			s.Good = 0
+		}
+	case immediate || weak:
+		s.Bad++
+		s.Good = 0
+		if c.Mode == "auto" {
+			if immediate || s.Bad >= 3 {
+				s.Blocked = true
+				s.Wide = c.Scope == "account" || old.Wide
+				s.Reduced = false
+			} else if s.Bad >= 2 {
+				s.Reduced = true
+			}
+		}
+	case r.Verdict == "graded":
+		s.Bad = 0
+		s.Good = 0
+		s.Reduced = false
+	default:
+		s.Good = 0
+	}
+	if s.Blocked && old.Blocked {
+		s.Next = now.Add(time.Duration(c.Recheck) * time.Minute)
+	} else if s.Blocked || weak || immediate || (!healthy && r.Verdict != "graded" && r.Verdict != "unsupported") {
+		s.Next = now.Add(time.Duration(c.Retry) * time.Minute)
+	}
+	return s
+}
+
+// Immutable request-path snapshot. Never modify accounts.schedulable, quota or overload flags.
+type qualityGate struct {
+	account int64
+	model   string
+}
+type qualityGates map[qualityGate]int
+
+var activeQualityGates atomic.Pointer[qualityGates]
+
+func qualityRestriction(a *Account, model string) int {
+	g := activeQualityGates.Load()
+	if g == nil || len(*g) == 0 || a == nil {
+		return 0
+	}
+	level := (*g)[qualityGate{a.ID, "*"}]
+	if model != "" {
+		level = max(level, max((*g)[qualityGate{a.ID, model}], (*g)[qualityGate{a.ID, qualityExpected(a, model)}]))
+	}
+	return level
+}
+
+func qualityPriority(a *Account, model string) *Account {
+	if qualityRestriction(a, model) != 1 {
+		return a
+	}
+	v := *a
+	v.Priority += 1000
+	return &v
+}

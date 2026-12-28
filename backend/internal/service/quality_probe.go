@@ -1,0 +1,203 @@
+package service
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	lmfpd "github.com/Ikaleio/dubias/sdk/go"
+	"github.com/gin-gonic/gin"
+)
+
+type qualityInput struct {
+	Text, Effort string
+	Images       [][]byte
+}
+
+const qualityInputKey = "internal_quality_input"
+
+func applyQualityPrompt(c *gin.Context, payload map[string]any, chat bool) {
+	raw, ok := c.Get(qualityInputKey)
+	if !ok {
+		return
+	}
+	p, ok := raw.(qualityInput)
+	if !ok {
+		return
+	}
+	key, text, image := "input", "input_text", "input_image"
+	if chat {
+		key, text, image = "messages", "text", "image_url"
+	}
+	parts := []map[string]any{{"type": text, "text": p.Text}}
+	for _, data := range p.Images {
+		url := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data)
+		var src any = url
+		if chat {
+			src = map[string]any{"url": url}
+		}
+		parts = append(parts, map[string]any{"type": image, "image_url": src})
+	}
+	payload[key] = []map[string]any{{"role": "user", "content": parts}}
+	if p.Effort != "" {
+		if chat {
+			payload["reasoning_effort"] = p.Effort
+		} else {
+			payload["reasoning"] = map[string]any{"effort": p.Effort}
+		}
+	}
+}
+func qualityStream(c *gin.Context, r io.Reader) io.Reader {
+	if _, ok := c.Get(qualityInputKey); ok {
+		return io.LimitReader(r, 8<<20)
+	}
+	return r
+}
+func qualityExpected(a *Account, model string) string {
+	mapped := a.GetMappedModel(model)
+	if a.IsOAuth() {
+		return normalizeOpenAIModelForUpstream(a, mapped)
+	}
+	return mapped
+}
+
+func qualityAvailable(ctx context.Context, a *Account, model string, c QualityConfig) bool {
+	if a == nil || !a.IsOpenAI() || a.IsCredentialShadow() || (!a.IsOpenAIOAuthLike() && !a.IsOpenAIApiKey()) || !a.nativeSchedulable() || !a.IsModelSupported(model) || isOpenAIImageModel(a.GetMappedModel(model)) || a.isModelRateLimitedWithContext(ctx, model) {
+		return false
+	}
+	if paused, _ := shouldAutoPauseOpenAIAccountByQuota(ctx, a); paused {
+		return false
+	}
+	for _, window := range []string{"5h", "7d"} {
+		if used, ok := resolveOpenAIQuotaUtilization(a.Extra, window, time.Now()); ok && used >= 1-float64(c.Reserve)/100 {
+			return false
+		}
+	}
+	return true
+}
+func (b *qualityBatch) request(parent context.Context, id int64, model string, p qualityInput) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, time.Duration(b.Config.Timeout)*time.Second)
+	defer cancel()
+	a, err := b.s.tester.accountRepo.GetByID(ctx, id)
+	if err != nil || !qualityAvailable(ctx, a, model, b.Config) {
+		return "", errors.New("账号受限或额度不足")
+	}
+	if b.pressure(ctx) >= b.Config.Critical || len(p.Images) > 0 && b.load.Load() >= int64(b.Config.Busy) {
+		return "", errors.New("业务繁忙，已推迟")
+	}
+	slot, err := b.s.slots.AcquireAccountSlot(ctx, id, a.Concurrency)
+	if err != nil || !slot.Acquired {
+		return "", errors.New("无空闲并发")
+	}
+	defer slot.ReleaseFunc()
+	result, err := b.s.db.ExecContext(ctx, `UPDATE quality_config SET requests=CASE WHEN budget_date=current_date THEN requests+1 ELSE 1 END,budget_date=current_date,heartbeat=now() WHERE revision=$1 AND (budget_date IS DISTINCT FROM current_date OR requests<$2)`, b.Revision, b.Config.Limit)
+	if err != nil {
+		return "", errors.New("预算检查失败")
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return "", errors.New("当日预算用完或配置已更改")
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+	c.Set(accountTestBackgroundKey, true)
+	c.Set(qualityInputKey, p)
+	if err = b.s.tester.testOpenAIAccountConnection(c, a, model, p.Text, AccountTestModeDefault); err != nil {
+		return "", errors.New("上游请求失败或超时")
+	}
+	text, msg := parseTestSSEOutput(w.Body.String())
+	if msg != "" || len(text) > 1<<20 || strings.TrimSpace(text) == "" {
+		return "", errors.New("输出为空、过长或不完整")
+	}
+	return text, nil
+}
+
+var qualitySuffix = regexp.MustCompile(`(-[0-9]{4}-[0-9]{2}-[0-9]{2}|-(xhigh|high|medium|low|none))$`)
+
+func qualityCanonical(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	m = m[strings.LastIndex(m, "/")+1:]
+	m = qualitySuffix.ReplaceAllString(qualitySuffix.ReplaceAllString(m, ""), "")
+	if m == "gpt-6.1-sol" {
+		return "gpt-6-astra"
+	}
+	return m
+}
+func (s *QualityService) loadBank(ctx context.Context) error {
+	if s.detector != nil {
+		return nil
+	}
+	const dir = "resources/dubias"
+	raw, err := os.ReadFile(dir + "/unified_bank.json")
+	if err != nil {
+		return err
+	}
+	var bank struct{ Models []struct{ ID string } }
+	if err = json.Unmarshal(raw, &bank); err != nil {
+		return err
+	}
+	s.bank = map[string]bool{}
+	for _, m := range bank.Models {
+		s.bank[m.ID] = true
+	}
+	s.detector, err = lmfpd.Load(ctx, lmfpd.LoadOptions{Sources: []string{dir}})
+	return err
+}
+func qualityIdentify(r QualityResult, a *lmfpd.Analysis, threshold int) QualityResult {
+	r.Verdict = "uncertain"
+	r.Reason = "样本或置信度不足"
+	if a == nil {
+		return r
+	}
+	r.Prediction = a.Prediction
+	r.Valid = a.UsedOutputs
+	if a.Probability != nil {
+		r.Confidence = *a.Probability * 100
+	}
+	if a.Decision != "scored" || r.Valid != 3 || r.Confidence < float64(threshold) {
+		return r
+	}
+	if qualityCanonical(r.Expected) == qualityCanonical(r.Prediction) {
+		r.Verdict = "match"
+		r.Reason = "指纹匹配"
+	} else {
+		r.Verdict = "mismatch"
+		r.Reason = "指纹不匹配"
+	}
+	return r
+}
+func (b *qualityBatch) fingerprint(ctx context.Context, t qualityJob) QualityResult {
+	r := QualityResult{QualityKey: t.key, Expected: qualityExpected(t.a, t.key.Model), Version: b.s.detector.BuiltAt(), Verdict: "error"}
+	if !b.s.bank[qualityCanonical(r.Expected)] {
+		r.Verdict = "unsupported"
+		r.Reason = "指纹库未收录"
+		return r
+	}
+	questions, err := lmfpd.GenerateChallenges(3)
+	if err != nil {
+		r.Reason = "无法生成指纹题"
+		return r
+	}
+	outputs := make([]lmfpd.Output, 0, 3)
+	for _, q := range questions {
+		text, err := b.request(ctx, t.key.Account, t.key.Model, qualityInput{Text: q.Prompt, Effort: t.model.Effort})
+		if err != nil {
+			r.Reason = err.Error()
+			return r
+		}
+		outputs = append(outputs, lmfpd.Output{Text: text, ExpectedCount: q.ExpectedCount})
+	}
+	a, err := b.s.detector.Analyze(outputs, true)
+	if err != nil {
+		r.Reason = "样本解析失败"
+		return r
+	}
+	return qualityIdentify(r, a, b.Config.Confidence)
+}

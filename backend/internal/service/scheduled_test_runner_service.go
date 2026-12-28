@@ -97,6 +97,9 @@ func (s *ScheduledTestRunnerService) Stop() {
 		return
 	}
 	s.stopOnce.Do(func() {
+		if s.probes != nil && s.probes.Quality != nil {
+			s.probes.Quality.cancel()
+		}
 		if s.cron != nil {
 			ctx := s.cron.Stop()
 			select {

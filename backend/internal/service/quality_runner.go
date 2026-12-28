@@ -1,0 +1,300 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type qualityJob struct {
+	a        *Account
+	key      QualityKey
+	model    QualityModel
+	interval int
+}
+type qualityBatch struct {
+	qualitySettings
+	s             *QualityService
+	id            string
+	pool          int
+	accounts      []Account
+	byID          map[int64]*Account
+	limits        []AccountWithConcurrency
+	mu            sync.Mutex
+	states        map[QualityKey]QualityState
+	load          atomic.Int64
+	checked       time.Time
+	render, grade chan struct{}
+}
+
+func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyService) *QualityService {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &QualityService{db: db, tester: tester, slots: slots, cancel: cancel}
+	if err := s.refresh(ctx); err != nil {
+		slog.Warn("quality gate initialization failed", "error", err)
+	}
+	go func() {
+		tick := time.NewTicker(20 * time.Second)
+		defer tick.Stop()
+		for {
+			if err := s.tick(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("quality batch", "error", err)
+				s.status(ctx, "批次中断，请检查配置和服务日志")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	go func() {
+		refresh := time.NewTicker(5 * time.Second)
+		defer refresh.Stop()
+		clean := time.NewTicker(time.Minute)
+		defer clean.Stop()
+		s.clean(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-refresh.C:
+				_ = s.refresh(ctx)
+			case <-clean.C:
+				s.clean(ctx)
+			}
+		}
+	}()
+	return s
+}
+func (s *QualityService) clean(ctx context.Context) {
+	for _, q := range []string{"DELETE FROM quality_works WHERE expires_at<=now()", "DELETE FROM quality_results WHERE created_at<now()-interval '31 days'"} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			slog.Warn("quality cleanup will retry", "error", err)
+		}
+	}
+}
+func (s *QualityService) status(ctx context.Context, msg string) {
+	_, _ = s.db.ExecContext(ctx, "UPDATE quality_config SET activity=$1,heartbeat=now()", msg)
+}
+func (b *qualityBatch) get(k QualityKey) QualityState {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.states[k]
+}
+func (b *qualityBatch) pressure(ctx context.Context) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if time.Since(b.checked) < 5*time.Second {
+		return int(b.load.Load())
+	}
+	b.checked = time.Now()
+	data, err := b.s.slots.GetAccountsLoadBatchFresh(ctx, b.limits)
+	rate := 100
+	if err == nil {
+		used, capacity := 0, 0
+		for _, item := range b.limits {
+			capacity += max(1, item.MaxConcurrency)
+			if l := data[item.ID]; l != nil {
+				used += l.CurrentConcurrency + l.WaitingCount
+			}
+		}
+		rate = 100 * used / max(1, capacity)
+	}
+	b.load.Store(int64(rate))
+	return rate
+}
+func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, error) {
+	rows, err := b.s.db.QueryContext(ctx, "SELECT account_id,model,kind FROM quality_queue")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	forced := map[QualityKey]bool{}
+	for rows.Next() {
+		var k QualityKey
+		if err = rows.Scan(&k.Account, &k.Model, &k.Kind); err != nil {
+			return nil, nil, err
+		}
+		forced[k] = true
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	now := time.Now()
+	var fp, art []qualityJob
+	for i := range b.accounts {
+		a := &b.accounts[i]
+		rule := b.Config.rule(a)
+		if rule.Disabled || a.IsCredentialShadow() {
+			continue
+		}
+		b.byID[a.ID] = a
+		if a.nativeSchedulable() {
+			b.limits = append(b.limits, AccountWithConcurrency{ID: a.ID, MaxConcurrency: a.Concurrency})
+		}
+		for _, m := range b.Config.Models {
+			if len(rule.Models) > 0 && !slices.Contains(rule.Models, m.Model) || !qualityAvailable(ctx, a, m.Model, b.Config) {
+				continue
+			}
+			for _, kind := range []string{qualityFP, qualityArt} {
+				k := QualityKey{a.ID, m.Model, kind}
+				v := b.states[k]
+				minutes := rule.Fingerprint
+				if kind == qualityArt {
+					minutes = rule.Pelican
+				}
+				force := forced[k]
+				if !force && ((minutes == 0 && !v.Blocked) || v.Next.After(now)) {
+					continue
+				}
+				t := qualityJob{a: a, key: k, model: m, interval: minutes}
+				if kind == qualityFP {
+					fp = append(fp, t)
+				} else {
+					art = append(art, t)
+				}
+			}
+		}
+	}
+	b.pool = len(b.limits)
+	return fp, art, nil
+}
+func (b *qualityBatch) run(ctx context.Context, jobs []qualityJob, n int, fn func(qualityJob) error) error {
+	var wg sync.WaitGroup
+	errs := make(chan error, 1)
+	pending := make(chan qualityJob, len(jobs))
+	for _, j := range jobs {
+		pending <- j
+	}
+	close(pending)
+	for range min(n, len(jobs)) {
+		wg.Go(func() {
+			defer func() {
+				if recover() != nil {
+					select {
+					case errs <- errors.New("quality worker failed"):
+					default:
+					}
+				}
+			}()
+			for j := range pending {
+				if ctx.Err() != nil || len(errs) > 0 {
+					return
+				}
+				if err := fn(j); err != nil {
+					select {
+					case errs <- err:
+					default:
+					}
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	return <-errs
+}
+func (s *QualityService) tick(ctx context.Context) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("quality task interrupted")
+		}
+	}()
+	cfg, err := s.settings(ctx)
+	if err != nil || cfg.Config.Mode == "off" {
+		return err
+	}
+	if cfg.Requests >= cfg.Config.Limit {
+		s.status(ctx, "已达每日请求上限")
+		return nil
+	}
+	release, ok := tryAcquireDBAdvisoryLock(ctx, s.db, hashAdvisoryLockID("gangl:quality:batch"))
+	if !ok {
+		return nil
+	}
+	defer release()
+	c := cfg.Config
+	b := &qualityBatch{qualitySettings: cfg, s: s, id: uuid.NewString(), byID: map[int64]*Account{}, render: make(chan struct{}, c.Rendering), grade: make(chan struct{}, c.Grading)}
+	if b.accounts, err = s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI); err != nil {
+		return err
+	}
+	if b.states, err = s.states(ctx); err != nil {
+		return err
+	}
+	fp, art, err := b.jobs(ctx)
+	if err != nil {
+		return err
+	}
+	if len(fp)+len(art) == 0 {
+		return nil
+	}
+	rate := b.pressure(ctx)
+	if rate >= c.Critical {
+		s.status(ctx, "负载过高，暂停检测")
+		return nil
+	}
+	if rate >= c.Busy {
+		art = nil
+		s.status(ctx, "业务繁忙，仅检测指纹")
+	}
+	if len(fp)+len(art) == 0 {
+		return nil
+	}
+	if err = s.loadBank(ctx); err != nil {
+		return err
+	}
+	if rate >= c.Slow {
+		c.Parallel = 1
+		c.Generation = 1
+	}
+	if len(fp) > 0 {
+		if rate < c.Busy {
+			s.status(ctx, "Dubias 指纹检测中")
+		}
+		if err = b.run(ctx, fp, c.Parallel, func(t qualityJob) error {
+			return b.record(ctx, b.fingerprint(ctx, t), t.interval, nil)
+		}); err != nil {
+			return err
+		}
+	}
+	// Never use an account with an unresolved fingerprint mismatch for generation.
+	art = slices.DeleteFunc(art, func(j qualityJob) bool {
+		v := b.get(QualityKey{j.a.ID, j.key.Model, qualityFP})
+		return v.Blocked || v.Verdict == "mismatch"
+	})
+	if len(art) > 0 && b.pressure(ctx) < c.Busy {
+		s.status(ctx, "评分账号考核中")
+		judge, judgeErr := b.judge(ctx, art)
+		if judgeErr != nil {
+			s.status(ctx, judgeErr.Error())
+		} else {
+			s.status(ctx, "鹈鹕动画生成与评分中")
+		}
+		if err = b.run(ctx, art, c.Generation, func(t qualityJob) error { return b.makeArt(ctx, t, judge) }); err != nil {
+			return err
+		}
+		if judgeErr != nil {
+			return nil
+		}
+		_, err = s.db.ExecContext(ctx, `UPDATE quality_works SET published=true WHERE id IN (
+ SELECT DISTINCT ON (r.model) r.id FROM quality_results r JOIN quality_works w USING(id)
+ WHERE r.batch=$1 AND EXISTS(SELECT 1 FROM quality_config WHERE revision=$2)
+ AND NOT EXISTS(SELECT 1 FROM quality_works live WHERE live.batch=r.batch AND live.model=r.model AND live.published)
+ AND r.data->>'Verdict'='graded' AND (r.data->>'Score')::int>=60 AND w.video IS NOT NULL AND w.expires_at>now()
+ ORDER BY r.model,(r.data->>'Score')::int DESC,r.id)`, b.id, b.Revision)
+		if err != nil {
+			return err
+		}
+	}
+	s.status(ctx, "本轮已完成")
+	return nil
+}

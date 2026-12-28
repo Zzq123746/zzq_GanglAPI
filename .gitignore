@@ -147,6 +147,7 @@ docs/*
 !docs/PLUGIN_DEVELOPMENT.md
 !docs/NOTION_DOCUMENT_IMPORT_CN.md
 !docs/channel-monitor-v2-safe-defaults.md
+!docs/gangl-quality.md
 !docs/codex-credits.md
 !docs/legal/
 !docs/legal/*.md

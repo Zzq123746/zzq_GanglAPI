@@ -38,7 +38,7 @@ func (a *Account) IsSchedulableForModelWithContext(ctx context.Context, requeste
 	if a == nil {
 		return false
 	}
-	if !a.IsSchedulable() {
+	if !a.IsSchedulable() || qualityRestriction(a, requestedModel) >= 2 {
 		return false
 	}
 	if a.isModelRateLimitedWithContext(ctx, requestedModel) {

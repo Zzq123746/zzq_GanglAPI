@@ -516,3 +516,9 @@ func BenchmarkSecurityHeadersMiddleware(b *testing.B) {
 		middleware(c)
 	}
 }
+
+func TestQualityMediaPolicy(t *testing.T) {
+	old := "default-src 'self'; img-src 'self' blob:;"
+	require.True(t, directiveHasValue(enhanceCSPPolicy(old), "media-src", "blob:"))
+	require.False(t, directiveHasValue(enhanceCSPPolicy(old+" media-src 'none';"), "media-src", "blob:"))
+}

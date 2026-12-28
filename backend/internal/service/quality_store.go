@@ -1,0 +1,344 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	lmfpd "github.com/Ikaleio/dubias/sdk/go"
+)
+
+type QualityService struct {
+	db        *sql.DB
+	tester    *AccountTestService
+	slots     *ConcurrencyService
+	cancel    context.CancelFunc
+	refreshMu sync.Mutex
+	detector  *lmfpd.Detector
+	bank      map[string]bool
+}
+type qualitySettings struct {
+	Config   QualityConfig
+	Revision int64
+	Breaker  bool
+	Activity string
+	Requests int
+}
+
+func (s *QualityService) settings(ctx context.Context) (qualitySettings, error) {
+	v := qualitySettings{Config: defaultQualityConfig()}
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT config,revision,breaker,CASE WHEN heartbeat<now()-interval '3 minutes' THEN '等待巡检' ELSE activity END,CASE WHEN budget_date=current_date THEN requests ELSE 0 END FROM quality_config WHERE id=1`).Scan(&raw, &v.Revision, &v.Breaker, &v.Activity, &v.Requests)
+	if err == nil {
+		err = json.Unmarshal(raw, &v.Config)
+	}
+	return v, err
+}
+func (s *QualityService) Configure(ctx context.Context, c QualityConfig, revision int64) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE quality_config SET config=$1,revision=revision+1,activity='配置已更新' WHERE revision=$2`, string(raw), revision)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return errors.New("配置已变化，请刷新后重试")
+	}
+	// On a policy change, retain existing safety holds in auto mode. A switch to
+	// observe/off relinquishes automatic control; manual holds are always explicit.
+	if c.Mode != "auto" {
+		_, err = tx.ExecContext(ctx, `UPDATE quality_states SET data=data||'{"Blocked":false,"Reduced":false,"Bad":0,"Good":0}'::jsonb WHERE kind!='manual'`)
+		if err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM quality_queue"); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return s.refresh(ctx)
+}
+func (s *QualityService) states(ctx context.Context) (map[QualityKey]QualityState, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT data FROM quality_states")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[QualityKey]QualityState{}
+	for rows.Next() {
+		var raw []byte
+		var v QualityState
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		out[v.QualityKey] = v
+	}
+	return out, rows.Err()
+}
+func (s *QualityService) refresh(ctx context.Context) error {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	rows, err := s.db.QueryContext(ctx, `SELECT account_id,model,data->>'Expected',data->>'Wide'='true',data->>'Blocked'='true' FROM quality_states WHERE data->>'Blocked'='true' OR data->>'Reduced'='true'`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	g := qualityGates{}
+	for rows.Next() {
+		var id int64
+		var model, expected string
+		var wide, blocked bool
+		if err = rows.Scan(&id, &model, &expected, &wide, &blocked); err != nil {
+			return err
+		}
+		level := 1
+		if blocked {
+			level = 2
+		}
+		if wide {
+			model = "*"
+		}
+		k := qualityGate{id, model}
+		g[k] = max(g[k], level)
+		if expected != "" {
+			k.model = expected
+			g[k] = max(g[k], level)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	activeQualityGates.Store(&g)
+	return nil
+}
+func putQualityState(ctx context.Context, tx *sql.Tx, v QualityState) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO quality_states(account_id,model,kind,data) VALUES($1,$2,$3,$4)
+ ON CONFLICT(account_id,model,kind) DO UPDATE SET data=excluded.data,changed_at=CASE WHEN quality_states.data->>'Blocked'='true' AND excluded.data->>'Blocked'='true' THEN quality_states.changed_at ELSE now() END`, v.Account, v.Model, v.Kind, string(raw))
+	return err
+}
+
+type qualityWork struct{ html, video, poster []byte }
+
+func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int, w *qualityWork) error {
+	s := b.s
+	r.Batch = b.id
+	r.Created = time.Now().UTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var breaker bool
+	if err = tx.QueryRowContext(ctx, `SELECT breaker FROM quality_config WHERE revision=$1 FOR UPDATE`, b.Revision).Scan(&breaker); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	var id int64
+	if err = tx.QueryRowContext(ctx, `INSERT INTO quality_results(batch,account_id,model,kind,data) VALUES($1,$2,$3,$4,$5) RETURNING id`, r.Batch, r.Account, r.Model, r.Kind, string(raw)).Scan(&id); err != nil {
+		return err
+	}
+	if w != nil && len(w.html) > 0 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO quality_works(id,batch,model,html,video,poster) VALUES($1,$2,$3,$4,$5,$6)`, id, b.id, r.Model, w.html, w.video, w.poster); err != nil {
+			return err
+		}
+	}
+	if r.Kind == qualityExam {
+		return tx.Commit()
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM quality_queue WHERE account_id=$1 AND model=$2 AND kind=$3", r.Account, r.Model, r.Kind); err != nil {
+		return err
+	}
+	old := b.get(r.QualityKey)
+	v := b.Config.transition(old, r, interval)
+	if r.Verdict == "graded" {
+		if err = tx.QueryRowContext(ctx, `SELECT avg((data->>'Score')::int) FROM quality_results WHERE account_id=$1 AND model=$2 AND kind='pelican' AND created_at>now()-interval '7 days' AND data->>'Verdict'='graded' AND data->>'Version'=$3 AND id<$4`, r.Account, r.Model, r.Version, id).Scan(&v.Baseline); err != nil {
+			return err
+		}
+	}
+	if v.Blocked && !old.Blocked && b.Config.Breaker > 0 && b.pool >= 5 {
+		var n int
+		if err = tx.QueryRowContext(ctx, `SELECT count(DISTINCT account_id) FROM quality_states WHERE account_id<>$1 AND kind!='manual' AND data->>'Blocked'='true' AND changed_at>greatest(now()-interval '5 minutes',(SELECT resumed_at FROM quality_config))`, r.Account).Scan(&n); err != nil {
+			return err
+		}
+		if (n+1)*100 > b.Config.Breaker*b.pool && !breaker {
+			if _, err = tx.ExecContext(ctx, "UPDATE quality_config SET breaker=true"); err != nil {
+				return err
+			}
+			breaker = true
+		}
+	}
+	if breaker && !old.Blocked && (v.Blocked || v.Reduced) {
+		v.Blocked = false
+		v.Reduced = false
+		v.Reason = "批量保护，未停调。" + v.Reason
+	}
+	if err = putQualityState(ctx, tx, v); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.states[r.QualityKey] = v
+	b.mu.Unlock()
+	if v.Blocked != old.Blocked || v.Reduced != old.Reduced || v.Wide != old.Wide {
+		return s.refresh(ctx)
+	}
+	return nil
+}
+
+type QualityAction struct {
+	Action, Model, Kind string
+	Accounts            []int64
+	ID                  int64
+	Wide                bool
+}
+
+func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var raw []byte
+	if err = tx.QueryRowContext(ctx, "SELECT config FROM quality_config FOR UPDATE").Scan(&raw); err != nil {
+		return err
+	}
+	c := defaultQualityConfig()
+	if err = json.Unmarshal(raw, &c); err != nil {
+		return err
+	}
+	var runnable map[int64]*Account
+	if a.Action == "run" {
+		pool, e := s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI)
+		if e != nil {
+			return e
+		}
+		runnable = map[int64]*Account{}
+		for i := range pool {
+			runnable[pool[i].ID] = &pool[i]
+		}
+	}
+	switch a.Action {
+	case "run", "hold", "release":
+		if len(a.Accounts) == 0 || len(a.Accounts) > 10000 {
+			return errors.New("请选择账号")
+		}
+		if _, ok := c.model(a.Model); !ok && a.Model != "" && a.Action != "release" {
+			return errors.New("请检查模型")
+		}
+		for _, id := range a.Accounts {
+			if id < 1 {
+				return errors.New("无效账号")
+			}
+			switch a.Action {
+			case "run":
+				if c.Mode == "off" || a.Kind != qualityFP && a.Kind != qualityArt && a.Kind != "" {
+					return errors.New("请先开启检测并指定检测类型")
+				}
+				account := runnable[id]
+				if account == nil || account.IsCredentialShadow() {
+					continue
+				}
+				rule := c.rule(account)
+				if rule.Disabled {
+					continue
+				}
+				for _, m := range c.Models {
+					if (len(rule.Models) > 0 && !slices.Contains(rule.Models, m.Model)) || !account.IsModelSupported(m.Model) {
+						continue
+					}
+					if a.Model != "" && a.Model != m.Model {
+						continue
+					}
+					for _, kind := range []string{qualityFP, qualityArt} {
+						if a.Kind != "" && a.Kind != kind {
+							continue
+						}
+						if _, err = tx.ExecContext(ctx, `INSERT INTO quality_queue VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, id, m.Model, kind); err != nil {
+							return err
+						}
+					}
+				}
+			case "hold":
+				if !a.Wide && a.Model == "" {
+					return errors.New("请指定模型")
+				}
+				model := a.Model
+				if a.Wide {
+					model = "*"
+				}
+				err = putQualityState(ctx, tx, QualityState{QualityResult: QualityResult{QualityKey: QualityKey{id, model, qualityManual}, Verdict: "manual", Reason: "管理员停调", Created: time.Now()}, Wide: a.Wide, Blocked: true})
+			case "release":
+				_, err = tx.ExecContext(ctx, `UPDATE quality_states SET data=data||'{"Blocked":false,"Reduced":false,"Good":0,"Bad":0}'::jsonb WHERE account_id=$1 AND ($2='' OR model=$2) AND (data->>'Blocked'='true' OR data->>'Reduced'='true')`, id, a.Model)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	case "resume":
+		_, err = tx.ExecContext(ctx, "UPDATE quality_config SET breaker=false,resumed_at=now()")
+	case "hide", "publish", "delete":
+		var batch, model string
+		var valid bool
+		if err = tx.QueryRowContext(ctx, `SELECT w.batch,w.model,w.video IS NOT NULL AND r.data->>'Verdict'='graded' AND (r.data->>'Score')::int>=60 FROM quality_works w JOIN quality_results r USING(id) WHERE id=$1 AND expires_at>now() FOR UPDATE OF w`, a.ID).Scan(&batch, &model, &valid); err != nil {
+			return err
+		}
+		switch a.Action {
+		case "delete":
+			_, err = tx.ExecContext(ctx, "DELETE FROM quality_works WHERE id=$1", a.ID)
+		case "hide":
+			_, err = tx.ExecContext(ctx, "UPDATE quality_works SET published=false WHERE id=$1", a.ID)
+		case "publish":
+			if !valid {
+				return errors.New("作品未通过评分")
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE quality_works SET published=false WHERE batch=$1 AND model=$2", batch, model); err == nil {
+				_, err = tx.ExecContext(ctx, "UPDATE quality_works SET published=true WHERE id=$1", a.ID)
+			}
+		}
+	case "remove_template":
+		_, err = tx.ExecContext(ctx, "DELETE FROM quality_templates WHERE id=$1", a.ID)
+	default:
+		return fmt.Errorf("无效操作 %q", a.Action)
+	}
+	if err != nil {
+		return err
+	}
+	if a.Action == "release" || a.Action == "hold" || a.Action == "resume" {
+		if _, err = tx.ExecContext(ctx, "UPDATE quality_config SET revision=revision+1"); err != nil {
+			return err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return s.refresh(ctx)
+}
