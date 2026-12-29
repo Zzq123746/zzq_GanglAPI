@@ -13,6 +13,22 @@ import (
 )
 
 func qualityID(v string) int64 { n, _ := strconv.ParseInt(v, 10, 64); return n }
+
+func (h *ScheduledTestHandler) QualityLimits(c *gin.Context) {
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Forbidden(c, "Administrator access required")
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	if h.probes != nil && h.probes.Quality != nil {
+		if limits := h.probes.Quality.Limits(); limits != nil {
+			c.JSON(http.StatusOK, limits)
+			return
+		}
+	}
+	response.InternalError(c, "质量调度状态暂不可用")
+}
+
 func (h *ScheduledTestHandler) Quality(c *gin.Context) {
 	ctx := c.Request.Context()
 	if adminaccess.RestrictedFromContext(ctx) != nil {

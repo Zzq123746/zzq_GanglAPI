@@ -40,6 +40,21 @@ it('keeps the gallery in server order with no internal metadata or interactive c
   wrapper.unmount()
 })
 
+it('replaces the cached video when the same published work is re-recorded', async () => {
+  const response = (NativePlayback: boolean) => ({
+    data: [{ Name: 'gpt-6.3-astra', Works: [{ ID: 293, Created: '2026-12-29T10:00:00Z', NativePlayback }] }]
+  })
+  vi.mocked(apiClient.get).mockResolvedValueOnce(response(false)).mockResolvedValueOnce(response(true))
+  const wrapper = mount(QualityView, { global: { stubs: { QualityVideo: true, PlatformIcon: true } } })
+  await flushPromises()
+  const old = wrapper.get('quality-video-stub').element
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(wrapper.get('quality-video-stub').element).not.toBe(old)
+  expect(wrapper.get('quality-video-stub').attributes('id')).toBe('293')
+  wrapper.unmount()
+})
+
 it('removes previously displayed works and leaves the gallery when access is switched off', async () => {
   const wrapper = mount(QualityView, { global: { stubs: { QualityVideo: true, PlatformIcon: true } } })
   await flushPromises()

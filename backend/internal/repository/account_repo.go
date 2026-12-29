@@ -1086,9 +1086,13 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 				}),
 			)
 		case "unschedulable":
+			paused := dbaccount.SchedulableEQ(false)
+			if ids := service.QualityPausedAccountIDs(); len(ids) > 0 {
+				paused = dbaccount.Or(paused, dbaccount.And(dbaccount.OverloadProbeStateNEQ("paused"), dbaccount.IDIn(ids...)))
+			}
 			q = q.Where(
 				dbaccount.StatusEQ(service.StatusActive),
-				dbaccount.SchedulableEQ(false),
+				paused,
 				dbaccount.Or(dbaccount.OverloadProbeStateEQ("paused"), dbaccount.And(
 					dbaccount.Or(
 						dbaccount.RateLimitResetAtIsNil(),
@@ -1191,7 +1195,7 @@ func matchesAvailabilityFilter(a *service.Account, status string) bool {
 	case "availability_rate_limited", "rate_limited":
 		return a.IsRateLimited()
 	case service.StatusActive:
-		return !a.IsRateLimited()
+		return !a.IsRateLimited() && !a.QualityPaused()
 	}
 	return true
 }

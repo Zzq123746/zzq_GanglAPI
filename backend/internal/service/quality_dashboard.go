@@ -18,6 +18,7 @@ type qualityEntry struct {
 	QualityResult
 	ID                        int64
 	HasWork, Video, Published bool
+	NativePlayback            bool
 }
 type qualityPoint struct {
 	Day                                      time.Time
@@ -103,7 +104,7 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	}
 	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	const where = ` WHERE created_at>=$1 AND ($2::bigint=0 OR account_id=$2) AND ($3='' OR r.model=$3) AND ($4='' OR kind=$4)`
-	records, err := s.db.QueryContext(ctx, `SELECT r.id,data,w.id IS NOT NULL,video IS NOT NULL,coalesce(published,false) FROM quality_results r LEFT JOIN quality_works w ON r.id=w.id AND w.expires_at>now()`+where+` AND ($5::bigint=0 OR r.id<$5) ORDER BY r.id DESC LIMIT 100`, since, account, model, kind, before)
+	records, err := s.db.QueryContext(ctx, `SELECT r.id,data,w.id IS NOT NULL,video IS NOT NULL,coalesce(published,false),coalesce(native_playback,false) FROM quality_results r LEFT JOIN quality_works w ON r.id=w.id AND w.expires_at>now()`+where+` AND ($5::bigint=0 OR r.id<$5) ORDER BY r.id DESC LIMIT 100`, since, account, model, kind, before)
 	if err != nil {
 		return out, err
 	}
@@ -111,7 +112,7 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	for records.Next() {
 		var v qualityEntry
 		var data []byte
-		if err = records.Scan(&v.ID, &data, &v.HasWork, &v.Video, &v.Published); err != nil {
+		if err = records.Scan(&v.ID, &data, &v.HasWork, &v.Video, &v.Published, &v.NativePlayback); err != nil {
 			return out, err
 		}
 		if err = json.Unmarshal(data, &v.QualityResult); err != nil {
@@ -146,8 +147,9 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 }
 
 type qualityCard struct {
-	ID      int64
-	Created time.Time
+	ID             int64
+	Created        time.Time
+	NativePlayback bool
 }
 type QualityRow struct {
 	Name  string
@@ -163,9 +165,9 @@ func (s *QualityService) Gallery(ctx context.Context) ([]QualityRow, error) {
 		return nil, err
 	}
 	out := []QualityRow{}
-	rows, err := s.db.QueryContext(ctx, `SELECT model,id,expires_at-interval '48 hours' FROM (
+	rows, err := s.db.QueryContext(ctx, `SELECT model,id,expires_at-interval '48 hours',native_playback FROM (
  SELECT *,row_number() OVER(PARTITION BY model ORDER BY expires_at DESC,id DESC) AS pos FROM
- (SELECT model,id,expires_at FROM quality_works WHERE published AND expires_at>now()) live
+ (SELECT model,id,expires_at,native_playback FROM quality_works WHERE published AND expires_at>now()) live
  ) ranked WHERE pos<=10 ORDER BY pos`)
 	if err != nil {
 		return nil, err
@@ -175,7 +177,7 @@ func (s *QualityService) Gallery(ctx context.Context) ([]QualityRow, error) {
 	for rows.Next() {
 		var model string
 		var v qualityCard
-		if err = rows.Scan(&model, &v.ID, &v.Created); err != nil {
+		if err = rows.Scan(&model, &v.ID, &v.Created, &v.NativePlayback); err != nil {
 			return nil, err
 		}
 		cards[model] = append(cards[model], v)

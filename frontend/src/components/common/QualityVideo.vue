@@ -14,9 +14,14 @@
       preload="none"
       @error="mediaError"
     />
-    <div v-if="failed" class="absolute inset-0 grid place-items-center text-sm text-gray-500">
-      {{ t('nav.qualityError') }}
-    </div>
+    <button
+      v-if="failed"
+      type="button"
+      class="absolute inset-0 grid place-items-center bg-black/55 text-sm text-white"
+      @click="retry"
+    >
+      {{ t('nav.qualityError') }} · {{ t('common.listLoad.retry') }}
+    </button>
   </div>
 </template>
 <script setup lang="ts">
@@ -38,10 +43,24 @@ const abort = new AbortController()
 function mediaError() {
   if (src.value) failed.value = true
 }
+function retry() {
+  failed.value = false
+  if (video.value?.error && src.value) {
+    URL.revokeObjectURL(src.value)
+    src.value = undefined
+  }
+  void sync()
+}
 function play() {
   if (visible && !document.hidden && src.value && video.value) {
-    video.value.muted = true
-    void video.value.play().catch(() => {})
+    const player = video.value
+    player.muted = true
+    void player.play().then(() => {
+      failed.value = false
+    }).catch((error) => {
+      if (error?.name !== 'AbortError' && visible && !document.hidden && !abort.signal.aborted)
+        failed.value = true
+    })
   }
 }
 async function sync() {
@@ -56,15 +75,27 @@ async function sync() {
   if (loading || failed.value) return
   loading = true
   try {
-    if (!props.templateVideo && !poster.value)
-      poster.value = await qualityMedia(props.id, 'poster', !!props.admin, abort.signal)
+    if (!props.templateVideo && !poster.value) {
+      // A missing thumbnail must not prevent loading a valid recording.
+      const thumbnail = await qualityMedia(props.id, 'poster', !!props.admin, abort.signal).catch(() => undefined)
+      if (abort.signal.aborted) {
+        if (thumbnail) URL.revokeObjectURL(thumbnail)
+        return
+      }
+      poster.value = thumbnail
+    }
     if (!visible || document.hidden || abort.signal.aborted) return
-    src.value = await qualityMedia(
+    const url = await qualityMedia(
       props.id,
       props.templateVideo ? 'template' : 'video',
       !!props.admin,
       abort.signal
     )
+    if (abort.signal.aborted) {
+      URL.revokeObjectURL(url)
+      return
+    }
+    src.value = url
     await nextTick()
     play()
   } catch {

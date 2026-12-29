@@ -48,11 +48,33 @@ type qualityGrader struct {
 type qualityGraders []qualityGrader
 
 func (b *qualityBatch) canGrade(a *Account, model string) bool {
+	return b.graderProblem(a, model, time.Now()) == ""
+}
+
+func (b *qualityBatch) graderProblem(a *Account, model string, now time.Time) string {
 	state := b.get(QualityKey{a.ID, model, qualityFP})
-	return state.Verdict == "match" && state.Valid == 3 && state.Confidence >= float64(b.Config.Confidence) &&
-		(!state.Upgraded || b.Config.acceptsUpgrade(state.Expected, state.Prediction)) &&
-		!state.Blocked && state.Next.After(time.Now()) && state.Expected == qualityExpected(a, model) &&
-		qualityRestriction(a, model) < 2
+	switch {
+	case state.Blocked || qualityRestriction(a, model) >= 2:
+		return "评分模型已停调"
+	case state.Verdict != "match" || state.Valid != 3 || state.Confidence < float64(b.Config.Confidence):
+		return "评分账号的指纹未达到当前通过标准"
+	case state.Upgraded && !b.Config.acceptsUpgrade(state.Expected, state.Prediction):
+		return "评分模型不再符合向上兼容规则"
+	case state.Expected != qualityExpected(a, model):
+		return "评分账号的上游模型映射已变化"
+	}
+	until := state.GradeUntil
+	if until.IsZero() {
+		// A legacy record has no separate lifetime. Never revive expired
+		// evidence on upgrade or after reclassifying a previous mismatch.
+		until = state.Next
+	} else if limit := state.Created.Add(b.Config.gradeValidity(b.Config.rule(a).Fingerprint)); limit.Before(until) {
+		until = limit
+	}
+	if !until.After(now) {
+		return "评分账号的指纹已到期"
+	}
+	return ""
 }
 
 // Called after the fingerprint workers finish. Never send a separate exam or
@@ -109,15 +131,19 @@ func qualityAcquire(ctx context.Context, ch chan struct{}, fn func() error) erro
 		return ctx.Err()
 	}
 }
+func qualityArtVersion(prompt, effort string) string {
+	// Do not mix scores from recordings made with the paused browser clock
+	// into the new seven-day baseline or consecutive grade counters.
+	version := sha256.Sum256([]byte(strings.Join([]string{prompt, effort, qualityScale, qualityMark, "native-timeline-v1"}, "\x00")))
+	return fmt.Sprintf("%x", version[:6])
+}
+
 func (b *qualityBatch) makeArt(ctx context.Context, t qualityJob, judge QualityKey) error {
 	prompt := t.model.Prompt
 	if prompt == "" {
 		prompt = b.Config.Prompt
 	}
-	// Do not mix scores from recordings made with the paused browser clock
-	// into the new seven-day baseline or consecutive grade counters.
-	version := sha256.Sum256([]byte(strings.Join([]string{prompt, t.model.Effort, qualityScale, qualityMark, "native-timeline-v1"}, "\x00")))
-	r := QualityResult{QualityKey: t.key, Expected: qualityExpected(t.a, t.key.Model), Version: fmt.Sprintf("%x", version[:6]), Verdict: "waiting"}
+	r := QualityResult{QualityKey: t.key, Expected: qualityExpected(t.a, t.key.Model), Version: qualityArtVersion(prompt, t.model.Effort), Verdict: "waiting"}
 	if judge.Account == 0 || judge.Account == t.key.Account {
 		r.Reason = "暂无其他通过 Dubias 指纹检测的可用账号"
 		return b.record(ctx, r, t.interval, nil)

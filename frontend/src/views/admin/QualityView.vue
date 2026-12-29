@@ -173,6 +173,9 @@
                     >
                     <small v-else>{{ r.fp?.Reason }}</small
                     ><small>{{ time(r.fp?.Created) }}</small>
+                    <small v-if="r.fp?.GradeUntil && !r.holds.some(h => h.Blocked)">
+                      评分指纹有效至 {{ time(r.fp.GradeUntil) }}
+                    </small>
                   </td>
                   <td>
                     <b :class="tone(label(r.art))">{{ label(r.art) }}</b>
@@ -301,6 +304,7 @@
                         {{ r.Valid }}/3</small
                       >
                       <small v-if="r.Verdict === 'graded'">{{ r.Score }} 分 · 评分账号 #{{ r.Judge }}{{ r.JudgeModel ? " · " + r.JudgeModel : "" }}</small>
+                      <small v-else-if="r.Judge">评分账号 #{{ r.Judge }} · {{ r.JudgeModel }}</small>
                       <small v-if="r.Kind === 'exam'">{{ r.Parts?.join(' / ') }}</small>
                     </td>
                     <td class="notes">
@@ -318,7 +322,7 @@
             </p>
             <div class="previews">
               <article v-for="r in works" :key="r.ID">
-                <QualityVideo v-if="r.Video" :id="r.ID" admin />
+                <QualityVideo v-if="r.Video" :key="r.NativePlayback ? 'native' : 'legacy'" :id="r.ID" admin />
                 <div class="space-y-3 p-4">
                   <div class="bar">
                     <strong>{{ r.Model }} · #{{ r.Account }}</strong
@@ -328,6 +332,7 @@
                     >{{ time(r.Created) }} · {{ r.Published ? '已发布' : '未发布' }} · {{ r.Version }}</small
                   >
                   <p>{{ r.Reason }}</p>
+                  <small v-if="r.Judge && !r.Parts">评分账号 #{{ r.Judge }} · {{ r.JudgeModel }}</small>
                   <details v-if="r.Parts">
                     <summary>评分明细 · 评分账号 #{{ r.Judge }}{{ r.JudgeModel ? " · " + r.JudgeModel : "" }}</summary>
                     <p>{{ r.Evidence }}</p>

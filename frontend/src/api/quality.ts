@@ -64,6 +64,7 @@ export interface QualityResult {
 export interface State extends QualityResult {
   Baseline: number | null
   Next: string
+  GradeUntil?: string
   Bad: number
   Good: number
   Blocked: boolean
@@ -75,7 +76,10 @@ export interface Entry extends QualityResult {
   HasWork: boolean
   Video: boolean
   Published: boolean
+  NativePlayback?: boolean
 }
+export type QualityLimit = Pick<State, 'Model' | 'Kind' | 'Wide' | 'Blocked'>
+export type QualityLimits = Record<number, QualityLimit[]>
 export interface QualityData {
   BankModels: string[] | null
   GalleryEnabled: boolean
@@ -103,7 +107,7 @@ export interface QualityData {
 }
 export interface QualityRow {
   Name: string
-  Works: { ID: number; Created: string }[]
+  Works: { ID: number; Created: string; NativePlayback?: boolean }[]
 }
 export function qualityTime(value?: string) {
   if (!value || value.startsWith('0001')) return '—'

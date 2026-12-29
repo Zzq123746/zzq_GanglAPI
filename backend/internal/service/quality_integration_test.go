@@ -70,10 +70,29 @@ func TestQualityPostgres(t *testing.T) {
 	b := &qualityBatch{s: s, qualitySettings: qualitySettings{Revision: 2, Config: cfg}, states: map[QualityKey]QualityState{}}
 	r := QualityResult{QualityKey: QualityKey{1, "gpt-5.4", qualityArt}, Verdict: "graded", Score: 92}
 	for i := 1; i <= 11; i++ {
+		if i == 11 {
+			playback, e := os.ReadFile("../../migrations/270_gangl_quality_playback.sql")
+			require.NoError(t, e)
+			_, e = db.ExecContext(ctx, string(playback))
+			require.NoError(t, e)
+		}
+		r.Version = "old"
+		if i == 9 {
+			r.Version = qualityArtVersion(cfg.Prompt, "")
+		}
 		b.id = fmt.Sprint(i)
 		require.NoError(t, b.record(ctx, r, 60, &qualityWork{html: []byte("secret"), video: []byte("video"), poster: []byte("poster")}))
 		require.NoError(t, s.Action(ctx, QualityAction{Action: "publish", ID: int64(i)}))
 	}
+	repairs := 0
+	render := func(_ context.Context, w *qualityWork) ([]byte, error) {
+		repairs++
+		require.Equal(t, "secret", string(w.html))
+		w.video, w.poster = []byte("moving"), []byte("new poster")
+		return nil, nil
+	}
+	require.ErrorIs(t, s.repairPublished(ctx, render), ErrQualityGalleryDisabled)
+	require.Zero(t, repairs)
 	// Existing published works must stay private until an administrator opts in.
 	checkPrivate := func() {
 		t.Helper()
@@ -102,6 +121,23 @@ func TestQualityPostgres(t *testing.T) {
 	require.Len(t, gallery, 1)
 	require.Len(t, gallery[0].Works, 10)
 	require.EqualValues(t, 11, gallery[0].Works[0].ID)
+	require.True(t, gallery[0].Works[0].NativePlayback)
+	require.False(t, gallery[0].Works[1].NativePlayback)
+	require.NoError(t, s.repairPublished(ctx, render))
+	require.NoError(t, s.repairPublished(ctx, render))
+	require.Equal(t, 8, repairs, "skip the 11th oldest, r106 and new clips, and never repeat a successful repair")
+	updated, err := s.Gallery(ctx)
+	require.NoError(t, err)
+	require.True(t, updated[0].Works[1].NativePlayback)
+	require.Equal(t, gallery[0].Works[1].Created, updated[0].Works[1].Created)
+	for id, want := range map[int64]string{9: "video", 10: "moving", 11: "video"} {
+		data, _, e := s.Media(ctx, id, "video", false)
+		require.NoError(t, e)
+		require.Equal(t, want, string(data))
+	}
+	settingsAfterRepair, err := s.settings(ctx)
+	require.NoError(t, err)
+	require.Zero(t, settingsAfterRepair.Requests)
 	_, _, err = s.Media(ctx, 1, "video", false)
 	require.Error(t, err)
 	_, _, err = s.Media(ctx, 11, "html", false)
@@ -109,6 +145,13 @@ func TestQualityPostgres(t *testing.T) {
 	_, _, err = s.Media(ctx, 11, "video", false)
 	require.NoError(t, err)
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "hide", ID: 11}))
+	require.NoError(t, s.repairClip(ctx, 1, func(ctx context.Context, w *qualityWork) ([]byte, error) {
+		require.NoError(t, s.Action(ctx, QualityAction{Action: "hide", ID: 1}))
+		return render(ctx, w)
+	}))
+	original, _, err := s.Media(ctx, 1, "video", true)
+	require.NoError(t, err)
+	require.Equal(t, "video", string(original))
 	_, _, err = s.Media(ctx, 11, "video", false)
 	require.Error(t, err)
 	_, err = db.ExecContext(ctx, "UPDATE quality_works SET expires_at=now()-interval '1 minute'")
@@ -119,12 +162,14 @@ func TestQualityPostgres(t *testing.T) {
 	r.Score = 39
 	require.NoError(t, b.record(ctx, r, 60, nil))
 	require.Equal(t, 2, qualityRestriction(&Account{ID: 1}, r.Model))
+	require.Equal(t, []QualityLimit{{Model: r.Model, Kind: qualityArt, Blocked: true}}, s.Limits()[1])
 	out, err := s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
 	require.Zero(t, out.Bytes)
 	require.Len(t, out.History, 12)
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "release", Accounts: []int64{1}, Model: r.Model}))
 	require.Zero(t, qualityRestriction(&Account{ID: 1}, r.Model))
+	require.Empty(t, s.Limits())
 	require.Error(t, b.record(ctx, r, 60, nil), "late result after manual release")
 
 	b.Revision = 3
@@ -247,5 +292,12 @@ func TestQualityPostgres(t *testing.T) {
 	require.ErrorIs(t, b.record(batchCtx, result, 180, nil), qualityPoolPause(2))
 	require.ErrorIs(t, context.Cause(batchCtx), qualityPoolPause(2))
 	require.Equal(t, 2, qualityRestriction(&Account{ID: 3}, weak))
+	require.Equal(t, []QualityLimit{{Model: strong, Kind: qualityFP, Blocked: true, Wide: true}}, s.Limits()[3])
+	require.Equal(t, []int64{3}, QualityPausedAccountIDs())
+	var counts AccountAvailabilityCounts
+	counts.Count(&Account{ID: 3, Status: StatusActive, Schedulable: true})
+	counts.Count(&Account{ID: 2, Status: StatusActive, Schedulable: true})
+	require.Equal(t, 1, counts.Unschedulable)
+	require.Equal(t, 1, counts.Available)
 	require.NoError(t, ctx.Err())
 }

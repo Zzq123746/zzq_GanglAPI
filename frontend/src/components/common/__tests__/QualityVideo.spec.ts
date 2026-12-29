@@ -10,8 +10,30 @@ vi.mock('@/api/quality', () => ({
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 describe('QualityVideo', () => {
+  it('plays the MP4 even if the poster is missing and allows a rejected autoplay to be retried', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private fn: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe() { this.fn([{ isIntersecting: true }]) }
+      disconnect() {}
+    })
+    vi.stubGlobal('URL', { revokeObjectURL: vi.fn() })
+    vi.mocked(qualityMedia).mockRejectedValueOnce(new Error('no thumbnail'))
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'))
+      .mockResolvedValue(undefined)
+    const wrapper = mount(QualityVideo, { props: { id: 293 } })
+    await flushPromises()
+    expect(wrapper.get('video').attributes('src')).toBe('blob:video')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('button').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('loads only visible works and pauses in the background without public controls', async () => {
     let show: (visible: boolean) => void = () => {}
     vi.stubGlobal(

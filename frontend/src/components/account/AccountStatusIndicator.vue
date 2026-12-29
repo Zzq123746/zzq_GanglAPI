@@ -30,10 +30,26 @@
           {{ tempUnschedRecoveryText }}
         </span>
       </div>
-      <span v-else :class="['badge text-xs', statusClass]">
+      <span v-else-if="!qualityLimits?.length || statusClass !== 'badge-success'" :class="['badge text-xs', statusClass]">
         {{ statusText }}
       </span>
     </template>
+
+    <div v-if="qualityLimits?.length" class="flex flex-col items-start gap-1">
+      <div
+        v-for="limit in qualityLimits"
+        :key="limit.Model + '/' + limit.Kind"
+        class="flex flex-col items-start gap-0.5 text-[11px] leading-4"
+      >
+        <span :class="['badge text-xs', limit.Blocked ? 'badge-danger' : 'badge-warning']">
+          {{ t(limit.Blocked ? (limit.Wide ? 'admin.accounts.status.qualityPaused' : 'admin.accounts.status.qualityModelPaused') : 'admin.accounts.status.qualityReduced') }}
+          · {{ t('admin.accounts.status.qualitySource.' + limit.Kind) }}
+        </span>
+        <span v-if="limit.Model !== '*'" class="max-w-52 whitespace-normal break-all font-mono text-gray-600 dark:text-gray-300">
+          {{ limit.Model }}
+        </span>
+      </div>
+    </div>
 
     <!-- Error Info Indicator -->
     <div v-if="hasError && account.error_message" class="group/error relative">
@@ -166,12 +182,14 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Account } from '@/types'
+import type { QualityLimit } from '@/api/quality'
 import { formatCountdown, formatDateTime, formatDateTimeToMinute, formatCountdownWithSuffix, formatTime } from '@/utils/format'
 
 const { t } = useI18n()
 
 const props = defineProps<{
   account: Account
+  qualityLimits?: QualityLimit[]
 }>()
 
 const emit = defineEmits<{

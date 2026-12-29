@@ -25,7 +25,7 @@
             :key="work.ID"
             class="work shrink-0 snap-start overflow-hidden rounded-[20px] border border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800"
           >
-            <QualityVideo :id="work.ID" />
+            <QualityVideo :key="work.NativePlayback ? 'native' : 'legacy'" :id="work.ID" />
             <div class="px-5 py-4">
               <div class="flex items-center justify-between gap-2">
                 <strong class="truncate font-mono text-base font-normal">{{ row.Name }}</strong>

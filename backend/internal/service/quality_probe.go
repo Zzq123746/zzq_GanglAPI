@@ -91,8 +91,10 @@ func (b *qualityBatch) request(parent context.Context, id int64, model string, p
 	}
 	// Generation and rendering can take minutes. Check the actual account
 	// mapping and fingerprint validity again before sending it a work.
-	if len(p.Images) > 0 && !b.canGrade(a, model) {
-		return "", errors.New("评分账号指纹已失效或模型已停调")
+	if len(p.Images) > 0 {
+		if problem := b.graderProblem(a, model, time.Now()); problem != "" {
+			return "", errors.New(problem)
+		}
 	}
 	if b.pressure(ctx) >= b.Config.Critical || len(p.Images) > 0 && b.load.Load() >= int64(b.Config.Busy) {
 		return "", errors.New("业务繁忙，已推迟")

@@ -121,6 +121,9 @@ func (s *QualityService) AddTemplate(ctx context.Context, v QualityTemplate, vid
 	_, err = s.db.ExecContext(ctx, "INSERT INTO quality_templates(grade,title,video,sheet) VALUES($1,$2,$3,$4)", v.Grade, v.Title, video, sheet)
 	return err
 }
+
+const publicQualityWork = `published AND id IN (SELECT x.id FROM quality_works x WHERE x.model=quality_works.model AND x.published AND x.expires_at>now() ORDER BY x.expires_at DESC, x.id DESC LIMIT 10) AND EXISTS(SELECT FROM quality_config, jsonb_array_elements(config->'Models') m WHERE m->>'Model'=model AND m->>'Public'='true')`
+
 func (s *QualityService) Media(ctx context.Context, id int64, kind string, admin bool) ([]byte, string, error) {
 	if !admin && !s.galleryEnabled(ctx) {
 		return nil, "", ErrQualityGalleryDisabled
@@ -141,7 +144,7 @@ func (s *QualityService) Media(ctx context.Context, id int64, kind string, admin
 	// Both the gallery and downloads enforce the same visibility and retention window.
 	query := "SELECT " + kind + " FROM quality_works WHERE id=$1 AND expires_at>now()"
 	if !admin {
-		query += ` AND published AND id IN (SELECT x.id FROM quality_works x WHERE x.model=quality_works.model AND x.published AND x.expires_at>now() ORDER BY x.expires_at DESC, x.id DESC LIMIT 10) AND EXISTS(SELECT FROM quality_config, jsonb_array_elements(config->'Models') m WHERE m->>'Model'=model AND m->>'Public'='true')`
+		query += " AND " + publicQualityWork
 	}
 	err := s.db.QueryRowContext(ctx, query, id).Scan(&data)
 	return data, typ, err

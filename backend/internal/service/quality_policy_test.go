@@ -213,6 +213,36 @@ func TestQualityGradersFromDubias(t *testing.T) {
 	require.Zero(t, b.graderPool(context.Background()).pick(first))
 }
 
+func TestQualityGraderAcrossScanBoundary(t *testing.T) {
+	loc := time.FixedZone("UTC+8", 8*60*60)
+	at := func(hour, minute int) time.Time { return time.Date(2026, 12, 29, hour, minute, 0, 0, loc) }
+	cfg := defaultQualityConfig()
+	a := &Account{ID: 190, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	model := "gpt-6.3-astra"
+	k := QualityKey{a.ID, model, qualityFP}
+	r := QualityResult{QualityKey: k, Expected: qualityExpected(a, model), Verdict: "match", Valid: 3, Confidence: 97, Created: at(22, 47)}
+	state := cfg.transition(QualityState{}, r, 180)
+	require.True(t, state.Next.Equal(at(23, 0)), "the scan still runs on its original schedule")
+	require.True(t, state.GradeUntil.Equal(at(25, 47)))
+	b := qualityBatch{qualitySettings: qualitySettings{Config: cfg}, states: map[QualityKey]QualityState{k: state}}
+	for _, now := range []time.Time{at(22, 59), at(23, 0), at(23, 15), at(25, 46)} {
+		require.Empty(t, b.graderProblem(a, model, now))
+	}
+	require.Contains(t, b.graderProblem(a, model, at(25, 47)), "到期")
+	b.Config.Rules = []QualityRule{{Account: a.ID, Fingerprint: 60}}
+	require.Contains(t, b.graderProblem(a, model, at(23, 47)), "到期")
+	state.Blocked = true
+	b.states[k] = state
+	require.Contains(t, b.graderProblem(a, model, at(23, 15)), "停调")
+	newResult := r
+	newResult.Created, newResult.Verdict = at(23, 2), "mismatch"
+	b.states[k] = cfg.transition(state, newResult, 180)
+	require.False(t, b.states[k].GradeUntil.After(at(23, 2)))
+	require.NotEmpty(t, b.graderProblem(a, model, at(23, 3)), "a newer result supersedes the previous pass")
+	cfg.Fingerprint = 0
+	require.True(t, cfg.transition(QualityState{}, r, 0).GradeUntil.Equal(at(25, 47)))
+}
+
 func TestQualityFingerprintOrder(t *testing.T) {
 	cfg := defaultQualityConfig()
 	cfg.Mode = "auto"

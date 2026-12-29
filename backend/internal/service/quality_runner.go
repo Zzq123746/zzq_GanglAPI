@@ -95,6 +95,7 @@ func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyServ
 	if err := s.refresh(ctx); err != nil {
 		slog.Warn("quality gate initialization failed", "error", err)
 	}
+	go s.repairGallery(ctx)
 	go func() {
 		tick := time.NewTicker(20 * time.Second)
 		defer tick.Stop()

@@ -51,6 +51,25 @@ function makeAccount(overrides: Partial<Account>): Account {
 }
 
 describe('AccountStatusIndicator', () => {
+  it('shows quality limits by model, preserving base status and reflecting recovery', async () => {
+    const account = makeAccount({ platform: 'openai' })
+    const fp = { Kind: 'fingerprint', Model: 'gpt-6.3-astra', Blocked: true, Wide: false }
+    const art = { Kind: 'pelican', Model: 'gpt-6.2-sol', Blocked: false, Wide: false }
+    const wrapper = mount(AccountStatusIndicator, { props: { account, qualityLimits: [fp, art] } })
+    expect(wrapper.text()).not.toContain('admin.accounts.status.active')
+    expect(wrapper.text()).toContain('qualityModelPaused')
+    expect(wrapper.text()).toContain('qualityReduced')
+    expect(wrapper.text()).toContain(fp.Model)
+    expect(wrapper.text()).toContain(art.Model)
+    await wrapper.setProps({ qualityLimits: [{ ...fp, Wide: true }] })
+    expect(wrapper.text()).toContain('qualityPaused')
+    expect(wrapper.text()).not.toContain(art.Model)
+    await wrapper.setProps({ qualityLimits: [] })
+    expect(wrapper.text()).toContain('admin.accounts.status.active')
+    expect(account.schedulable).toBe(true)
+    wrapper.unmount()
+  })
+
   it('distinguishes a full quota from a 429 and follows a reset on the same row', async () => {
     const account = makeAccount({ platform: 'openai', quota_limit_window: '7d', rate_limit_reset_at: '2099-07-11T13:00:00Z' })
     const wrapper = mount(AccountStatusIndicator, { props: { account } })

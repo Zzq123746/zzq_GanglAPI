@@ -41,7 +41,7 @@ func (v *AccountAvailabilityCounts) Count(a *Account) {
 		}
 		return
 	}
-	if a.Status == StatusActive && !a.Schedulable && !a.IsRateLimited() &&
+	if a.Status == StatusActive && (!a.Schedulable || a.QualityPaused() && a.OverloadProbeState != "paused") && !a.IsRateLimited() &&
 		(a.TempUnschedulableUntil == nil || !a.TempUnschedulableUntil.After(time.Now())) {
 		v.Unschedulable++
 	}

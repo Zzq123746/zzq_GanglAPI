@@ -138,9 +138,22 @@ type QualityResult struct {
 type QualityState struct {
 	QualityResult
 	Next                   time.Time
+	GradeUntil             time.Time `json:",omitzero"`
 	Baseline               *float64
 	Bad, Good              int
 	Blocked, Wide, Reduced bool
+}
+
+func (c QualityConfig) gradeValidity(interval int) time.Duration {
+	// With periodic checks disabled, a manual fingerprint still needs a
+	// finite lifetime. Never enable a scheduled probe as a side effect.
+	if interval == 0 {
+		interval = c.Fingerprint
+	}
+	if interval == 0 {
+		interval = defaultQualityConfig().Fingerprint
+	}
+	return time.Duration(interval) * time.Minute
 }
 
 func (c QualityConfig) transition(old QualityState, r QualityResult, interval int) QualityState {
@@ -148,6 +161,11 @@ func (c QualityConfig) transition(old QualityState, r QualityResult, interval in
 	d := time.Duration(max(interval, 1)) * time.Minute
 	next := time.Unix(0, ((now.UnixNano()/int64(d))+1)*int64(d)).UTC()
 	s := QualityState{QualityResult: r, Next: next, Blocked: old.Blocked, Wide: old.Wide, Reduced: old.Reduced, Bad: old.Bad, Good: old.Good}
+	// Next aligns the whole pool to a scan boundary. A manual pass just
+	// before the boundary must remain valid throughout its actual interval.
+	if r.Kind == qualityFP && r.Verdict == "match" {
+		s.GradeUntil = now.Add(c.gradeValidity(interval))
+	}
 	if r.Version != old.Version {
 		s.Bad = 0
 		s.Good = 0
@@ -204,6 +222,24 @@ type qualityGate struct {
 type qualityGates map[qualityGate]int
 
 var activeQualityGates atomic.Pointer[qualityGates]
+
+// Only an account-wide suspension can change the account-level filter.
+// Blocking every currently monitored model may still leave other routes.
+func QualityPausedAccountIDs() []int64 {
+	var ids []int64
+	if gates := activeQualityGates.Load(); gates != nil {
+		for key, level := range *gates {
+			if key.model == "*" && level == 2 {
+				ids = append(ids, key.account)
+			}
+		}
+	}
+	return ids
+}
+
+func (a *Account) QualityPaused() bool {
+	return qualityRestriction(a, "") == 2
+}
 
 func qualityRestriction(a *Account, model string) int {
 	g := activeQualityGates.Load()

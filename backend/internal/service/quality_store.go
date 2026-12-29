@@ -21,6 +21,7 @@ type QualityService struct {
 	slots     *ConcurrencyService
 	cancel    context.CancelFunc
 	refreshMu sync.Mutex
+	limits    map[int64][]QualityLimit
 	detector  *lmfpd.Detector
 	bank      map[string]bool
 }
@@ -174,22 +175,40 @@ func (s *QualityService) states(ctx context.Context) (map[QualityKey]QualityStat
 	}
 	return out, rows.Err()
 }
+
+// QualityLimit is the administrator-facing reason behind a scheduler gate.
+// Keep the requested model, not the alias and wildcard lookup keys.
+type QualityLimit struct {
+	Model, Kind   string
+	Wide, Blocked bool
+}
+
+// Limits shares the immutable snapshot built for the scheduler. Reads from
+// the account table do not need to query histories, media or credentials.
+func (s *QualityService) Limits() map[int64][]QualityLimit {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	return s.limits
+}
+
 func (s *QualityService) refresh(ctx context.Context) error {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT account_id,model,data->>'Expected',data->>'Wide'='true',data->>'Blocked'='true' FROM quality_states WHERE data->>'Blocked'='true' OR data->>'Reduced'='true'`)
+	rows, err := s.db.QueryContext(ctx, `SELECT account_id,model,kind,data->>'Expected',data->>'Wide'='true',data->>'Blocked'='true' FROM quality_states WHERE data->>'Blocked'='true' OR data->>'Reduced'='true' ORDER BY account_id,model,kind`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	g := qualityGates{}
+	limits := make(map[int64][]QualityLimit)
 	for rows.Next() {
 		var id int64
-		var model, expected string
+		var model, kind, expected string
 		var wide, blocked bool
-		if err = rows.Scan(&id, &model, &expected, &wide, &blocked); err != nil {
+		if err = rows.Scan(&id, &model, &kind, &expected, &wide, &blocked); err != nil {
 			return err
 		}
+		limits[id] = append(limits[id], QualityLimit{Model: model, Kind: kind, Wide: wide, Blocked: blocked})
 		level := 1
 		if blocked {
 			level = 2
@@ -208,6 +227,7 @@ func (s *QualityService) refresh(ctx context.Context) error {
 		return err
 	}
 	activeQualityGates.Store(&g)
+	s.limits = limits
 	return nil
 }
 func putQualityState(ctx context.Context, tx *sql.Tx, v QualityState) error {

@@ -741,6 +741,7 @@ func registerUserAttributeRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 
 func registerScheduledTestRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	admin.GET("/quality", h.Admin.ScheduledTest.Quality)
+	admin.GET("/quality/limits", h.Admin.ScheduledTest.QualityLimits)
 	admin.PUT("/quality", h.Admin.ScheduledTest.Quality)
 	admin.PUT("/quality/visibility", h.Admin.ScheduledTest.QualityVisibility)
 	admin.POST("/quality", h.Admin.ScheduledTest.Quality)
