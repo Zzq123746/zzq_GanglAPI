@@ -45,9 +45,9 @@
           </button>
         </nav>
         <QualitySettings v-if="tab === '设置'" :data="data" :busy="busy" @save="save" />
-        <section v-else-if="tab === '评分模板'" class="panel">
+        <section v-else-if="tab === '参考作品'" class="panel">
           <div class="bar">
-            <h2>三档考核样本</h2>
+            <h2>三档参考作品</h2>
             <div class="actions">
               <select v-model="grade">
                 <option v-for="(name, key) in grades" :key="key" :value="key">{{ name }}</option>
@@ -63,7 +63,7 @@
             </div>
           </div>
           <p>
-            每档随机抽一份，按时间顺序截取 12 帧，不向评分账号提供名称和等级。原始基准长期保留。自定义 MP4 限
+            这些样本仅供管理员对照，不参与自动评分。原始基准长期保留。自定义 MP4 限
             24 MB、1 至 60 秒。
           </p>
           <div class="previews">
@@ -298,7 +298,7 @@
                         >{{ r.Expected }} → {{ r.Prediction || '—' }} · {{ r.Confidence.toFixed(1) }}% ·
                         {{ r.Valid }}/3</small
                       >
-                      <small v-if="r.Verdict === 'graded'">{{ r.Score }} 分 · 评分账号 #{{ r.Judge }}</small>
+                      <small v-if="r.Verdict === 'graded'">{{ r.Score }} 分 · 评分账号 #{{ r.Judge }}{{ r.JudgeModel ? " · " + r.JudgeModel : "" }}</small>
                       <small v-if="r.Kind === 'exam'">{{ r.Parts?.join(' / ') }}</small>
                     </td>
                     <td class="notes">
@@ -327,7 +327,7 @@
                   >
                   <p>{{ r.Reason }}</p>
                   <details v-if="r.Parts">
-                    <summary>评分明细 · 评分账号 #{{ r.Judge }}</summary>
+                    <summary>评分明细 · 评分账号 #{{ r.Judge }}{{ r.JudgeModel ? " · " + r.JudgeModel : "" }}</summary>
                     <p>{{ r.Evidence }}</p>
                     <div v-for="(score, i) in r.Parts" :key="i" class="bar">
                       {{ parts[i] }} <b>{{ score }} / {{ limits[i] }}</b>
@@ -388,12 +388,12 @@ import {
 } from '@/api/quality'
 
 const appStore = useAppStore()
-const tabs = ['账号检测', '检测记录', '鹈鹕作品', '评分模板', '设置']
+const tabs = ['账号检测', '检测记录', '鹈鹕作品', '参考作品', '设置']
 const tab = ref(tabs[0])
 const kinds: Record<string, string> = {
   fingerprint: 'Dubias 指纹',
   pelican: '鹈鹕测试',
-  exam: '评分考核',
+  exam: '历史评分考核',
   manual: '人工停调'
 }
 const modes: Record<string, string> = { off: '关闭', observe: '仅检测', auto: '自动管理' }
@@ -452,6 +452,7 @@ const totals = computed(() => {
 })
 function label(r?: QualityResult) {
   if (!r) return '未检测'
+  if (r.Verdict === 'match' && r.Upgraded) return '向上兼容'
   if (r.Verdict === 'graded')
     return r.Score >= 90
       ? '优秀'
@@ -477,7 +478,7 @@ function label(r?: QualityResult) {
 function tone(text: string) {
   if (['不匹配', '明显错误', '已停调', '考核未通过'].includes(text)) return 'danger'
   if (['较差', '一般', '降权', '待复核', '检测失败', '无法确定'].includes(text)) return 'warn'
-  return ['匹配', '优秀', '良好', '正常', '考核通过'].includes(text) ? 'ok' : ''
+  return ['匹配', '向上兼容', '优秀', '良好', '正常', '考核通过'].includes(text) ? 'ok' : ''
 }
 const metrics = computed(() => {
   const d = data.value!

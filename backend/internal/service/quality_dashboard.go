@@ -26,6 +26,7 @@ type qualityPoint struct {
 }
 type QualityDashboard struct {
 	GalleryEnabled bool
+	BankModels     []string
 	qualitySettings
 	Accounts     []qualityAccount
 	Groups       map[int64]string
@@ -38,6 +39,8 @@ type QualityDashboard struct {
 
 func (s *QualityService) Dashboard(ctx context.Context, days int, account, before int64, model, kind string) (QualityDashboard, error) {
 	out := QualityDashboard{GalleryEnabled: s.galleryEnabled(ctx), Accounts: []qualityAccount{}, Groups: map[int64]string{}, States: []QualityState{}, Templates: []QualityTemplate{}, History: []qualityEntry{}, Trend: []qualityPoint{}}
+	// Keep the dashboard available if the reference bank is temporarily unavailable.
+	out.BankModels, _ = qualityBankModels()
 	var err error
 	if out.qualitySettings, err = s.settings(ctx); err != nil {
 		return out, err

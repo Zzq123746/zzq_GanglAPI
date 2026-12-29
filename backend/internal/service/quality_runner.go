@@ -25,7 +25,6 @@ type qualityBatch struct {
 	id            string
 	pool          int
 	accounts      []Account
-	byID          map[int64]*Account
 	limits        []AccountWithConcurrency
 	mu            sync.Mutex
 	states        map[QualityKey]QualityState
@@ -136,7 +135,6 @@ func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, er
 		if rule.Disabled || a.IsCredentialShadow() {
 			continue
 		}
-		b.byID[a.ID] = a
 		if a.nativeSchedulable() {
 			b.limits = append(b.limits, AccountWithConcurrency{ID: a.ID, MaxConcurrency: a.Concurrency})
 		}
@@ -223,7 +221,7 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 	}
 	defer release()
 	c := cfg.Config
-	b := &qualityBatch{qualitySettings: cfg, s: s, id: uuid.NewString(), byID: map[int64]*Account{}, render: make(chan struct{}, c.Rendering), grade: make(chan struct{}, c.Grading)}
+	b := &qualityBatch{qualitySettings: cfg, s: s, id: uuid.NewString(), render: make(chan struct{}, c.Rendering), grade: make(chan struct{}, c.Grading)}
 	if b.accounts, err = s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI); err != nil {
 		return err
 	}
@@ -272,17 +270,15 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		return v.Blocked || v.Verdict == "mismatch"
 	})
 	if len(art) > 0 && b.pressure(ctx) < c.Busy {
-		s.status(ctx, "评分账号考核中")
-		judge, judgeErr := b.judge(ctx, art)
-		if judgeErr != nil {
-			s.status(ctx, judgeErr.Error())
-		} else {
-			s.status(ctx, "鹈鹕动画生成与评分中")
-		}
-		if err = b.run(ctx, art, c.Generation, func(t qualityJob) error { return b.makeArt(ctx, t, judge) }); err != nil {
+		graders := b.graderPool(ctx)
+		s.status(ctx, "鹈鹕动画生成与评分中")
+		if err = b.run(ctx, art, c.Generation, func(t qualityJob) error {
+			return b.makeArt(ctx, t, graders.pick(t.key))
+		}); err != nil {
 			return err
 		}
-		if judgeErr != nil {
+		if len(graders) == 0 || len(graders) == 1 && !slices.ContainsFunc(art, func(t qualityJob) bool { return t.key.Account != graders[0].account }) {
+			s.status(ctx, "等待其他账号通过 Dubias 指纹检测")
 			return nil
 		}
 		_, err = s.db.ExecContext(ctx, `UPDATE quality_works SET published=true WHERE id IN (

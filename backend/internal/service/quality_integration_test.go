@@ -149,4 +149,58 @@ func TestQualityPostgres(t *testing.T) {
 	cfg.Mode = "observe"
 	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
 	require.Zero(t, qualityRestriction(&Account{ID: 1}, r.Model))
+
+	// A lone account can pass Dubias but cannot grade its own work. No
+	// template exam, extra fingerprint or animation generation is billed.
+	t.Chdir("../..")
+	s.slots = NewConcurrencyService(nil)
+	b.Revision++
+	b.Config = cfg
+	fp := QualityResult{QualityKey: QualityKey{1, "gpt-5.4", qualityFP}, Verdict: "match", Expected: "gpt-5.4", Prediction: "gpt-5.4", Valid: 3, Confidence: 97}
+	require.NoError(t, b.record(ctx, fp, 180, nil))
+	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Accounts: []int64{1}, Kind: qualityArt}))
+	require.NoError(t, s.tick(ctx))
+	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
+	require.NoError(t, err)
+	require.Zero(t, out.Requests)
+	require.Zero(t, out.Queue)
+	require.NotEmpty(t, out.History)
+	require.Equal(t, "waiting", out.History[0].Verdict)
+	require.Zero(t, out.History[0].Judge)
+	require.Contains(t, out.History[0].Reason, "Dubias")
+
+	// Adding a permitted upgrade corrects the active false positive but
+	// must not rewrite evidence or clear other reasons for suspension.
+	cfg.Mode = "auto"
+	cfg.Breaker = 0
+	weak, strong := "gpt-6.2-sol", "gpt-6.3-astra"
+	cfg.Models = []QualityModel{{Model: weak}, {Model: strong}}
+	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
+	b.Revision++
+	b.Config = cfg
+	k := QualityKey{1, weak, qualityFP}
+	require.NoError(t, b.record(ctx, QualityResult{QualityKey: k, Expected: weak, Prediction: strong, Verdict: "mismatch", Confidence: 91, Valid: 3}, 180, nil))
+	low := QualityKey{2, weak, qualityArt}
+	require.NoError(t, b.record(ctx, QualityResult{QualityKey: low, Verdict: "graded", Score: 24}, 180, nil))
+	require.Equal(t, 2, qualityRestriction(&Account{ID: 1}, weak))
+	cfg.FingerprintOrder = []string{strong, weak}
+	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
+	b.Revision++
+	require.Zero(t, qualityRestriction(&Account{ID: 1}, weak))
+	require.Equal(t, 2, qualityRestriction(&Account{ID: 2}, weak))
+	states, err := s.states(ctx)
+	require.NoError(t, err)
+	require.True(t, states[k].Upgraded)
+	require.Equal(t, "match", states[k].Verdict)
+	out, err = s.Dashboard(ctx, 1, 1, 0, weak, qualityFP)
+	require.NoError(t, err)
+	require.Len(t, out.History, 1)
+	require.Equal(t, "mismatch", out.History[0].Verdict)
+	cfg.FingerprintOrder = nil
+	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
+	states, err = s.states(ctx)
+	require.NoError(t, err)
+	require.False(t, states[k].Upgraded)
+	require.Equal(t, "uncertain", states[k].Verdict)
+	require.False(t, states[k].Next.After(time.Now()))
 }

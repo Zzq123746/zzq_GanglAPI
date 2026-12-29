@@ -1,5 +1,5 @@
 <template>
-  <form class="space-y-5" @submit.prevent="emit('save', config, revision)">
+  <form class="space-y-5" @submit.prevent="save">
     <section class="panel">
       <div class="bar">
         <h2>检测与调度</h2>
@@ -57,16 +57,16 @@
     <section class="panel">
       <div class="bar">
         <h2>模型与用户端展示</h2>
-        <button
-          type="button"
-          @click="config.Models.push({ Model: '', Label: '', Prompt: '', Effort: '', Public: false })"
-        >
+        <button type="button" @click="addModel">
           ＋ 添加模型
         </button>
       </div>
       <p>按照下方顺序展示。每个模型每批取一份最高合格作品，最多保留最近 10 条，作品 48 小时后清除。</p>
-      <div v-for="(m, i) in config.Models" :key="i" class="line">
-        <label>请求模型<input v-model.trim="m.Model" placeholder="gpt-5.4" required /></label>
+      <datalist id="quality-bank-models">
+        <option v-for="name in bank" :key="name" :value="name" />
+      </datalist>
+      <div v-for="(m, i) in config.Models" :key="m.ruleKey" class="line">
+        <label>请求模型<input v-model.trim="m.Model" list="quality-bank-models" placeholder="gpt-5.4" required /></label>
         <label>展示名称<input v-model.trim="m.Label" :placeholder="m.Model || '沿用模型名'" /></label>
         <label
           >推理强度<select v-model="m.Effort">
@@ -91,7 +91,44 @@
         </details>
       </div>
       <label class="mt-4">通用鹈鹕测试提示词<textarea v-model="config.Prompt" rows="3" required /></label>
-      <p>按原文发送。更改提示词、推理强度、评分模型或补充标准后，评分历史将用新版本号区分。</p>
+      <p>更改提示词或推理强度后，评分历史将用新版本号区分。每份作品由另一个通过 Dubias 指纹检测的可用账号评分。</p>
+    </section>
+    <section class="panel" aria-labelledby="quality-order-title">
+      <div class="bar">
+        <h2 id="quality-order-title">模型强弱顺序</h2>
+        <div class="actions">
+          <button
+            v-if="!config.FingerprintOrder.length && detectedModels.length >= 2"
+            type="button"
+            @click="config.FingerprintOrder = [...detectedModels]"
+          >按上方顺序填入</button>
+          <select aria-label="添加指纹库模型" :disabled="!available.length" @change="addRank">
+            <option value="">＋ 从指纹库添加</option>
+            <option v-for="name in available" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </div>
+      </div>
+      <p>从强到弱排列，仅影响 Dubias 判定。两个模型都在列表中时，识别到排名更靠前的模型也算通过。仍需 3 份有效样本，置信度至少 {{ config.Confidence }}%。</p>
+      <p v-if="!config.FingerprintOrder.length">当前严格匹配。添加至少两个模型可开启向上兼容，用户端展示顺序保持不变。</p>
+      <ol v-else class="mt-3 divide-y divide-gray-200 dark:divide-dark-700">
+        <li v-for="(name, i) in config.FingerprintOrder" :key="name" class="bar py-2">
+          <div class="actions min-w-0">
+            <span class="w-6 text-center tabular-nums" :class="{ ok: i === 0 }">{{ i + 1 }}</span>
+            <strong class="break-all">{{ name }}</strong>
+            <small v-if="i === 0" class="ok">最强</small>
+          </div>
+          <div class="actions">
+            <button type="button" :aria-label="'上移 ' + name" :disabled="!i" @click="moveRank(i, -1)">上移</button>
+            <button type="button" :aria-label="'下移 ' + name" :disabled="i === config.FingerprintOrder.length - 1" @click="moveRank(i, 1)">下移</button>
+            <button type="button" :aria-label="'移除 ' + name" @click="config.FingerprintOrder.splice(i, 1)">移除</button>
+          </div>
+        </li>
+      </ol>
+      <p v-if="config.FingerprintOrder.length === 1" class="warn">再添加一个模型，或移除这项以恢复严格匹配。</p>
+      <p v-else-if="config.FingerprintOrder.length > 1">
+        请求 {{ config.FingerprintOrder[1] }} 时，识别为 {{ config.FingerprintOrder[0] }} 可通过。反向不通过。
+        保存会重新判定仍有效的指纹不匹配结果，不改写检测历史。
+      </p>
     </section>
     <section class="panel">
       <div class="bar">
@@ -130,33 +167,11 @@
         <button type="button" @click="config.Rules.splice(i, 1)">移除</button>
         <div class="flex w-full flex-wrap gap-4">
           适用模型（不选即全部）
-          <label v-for="m in config.Models" :key="m.Model" class="check"
-            ><input v-model="r.Models" type="checkbox" :value="m.Model" /> {{ m.Model }}</label
+          <label v-for="m in config.Models" :key="m.ruleKey" class="check"
+            ><input v-model="r.Models" type="checkbox" :value="m.ruleKey" /> {{ m.Model }}</label
           >
         </div>
       </div>
-    </section>
-    <section class="panel">
-      <h2>视觉评分</h2>
-      <p>
-        仅在每批鹈鹕测试前，从指纹匹配的候选账号中选取评分账号。随机打乱三档模板，一次考核全部命中才可评分，禁止自评。未通过时换下一个账号。
-      </p>
-      <div class="fields">
-        <label>评分模型<input v-model.trim="config.JudgeModel" required /></label>
-        <label
-          >候选账号（留空自动选取）<select v-model="config.Judges" multiple size="4">
-            <option v-for="a in data.Accounts" :key="a.ID" :value="a.ID">#{{ a.ID }} {{ a.Name }}</option>
-          </select></label
-        >
-        <div><button type="button" @click="config.Judges = []">清空选择</button></div>
-      </div>
-      <label
-        >补充评分标准<textarea
-          v-model="config.Rubric"
-          rows="3"
-          placeholder="可补充姿态、脚踏板联动或画面要求"
-        />
-      </label>
     </section>
     <section v-for="section in sections" :key="section.title" class="panel">
       <h2>{{ section.title }}</h2>
@@ -169,7 +184,7 @@
     </section>
     <div class="panel sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 shadow-md">
       <span>保存后按新配置执行，旧批次中尚未完成的结果将失效。</span>
-      <button class="primary" :disabled="busy" type="submit">保存设置</button>
+      <button class="primary" :disabled="busy || config.FingerprintOrder.length === 1" type="submit">保存设置</button>
     </div>
   </form>
 </template>
@@ -180,8 +195,37 @@ import type { QualityConfig, QualityData, Rule } from '@/api/quality'
 
 const props = defineProps<{ data: QualityData; busy: boolean }>()
 const emit = defineEmits<{ save: [config: QualityConfig, revision: number] }>()
-const copy = () => JSON.parse(JSON.stringify(props.data.Config)) as QualityConfig
+const copy = () => {
+  const c = JSON.parse(JSON.stringify(props.data.Config)) as QualityConfig
+  return { ...c, FingerprintOrder: c.FingerprintOrder ?? [], Models: c.Models.map(m => ({ ...m, ruleKey: m.Model })) }
+}
 const config = ref(copy())
+let nextModel = 0
+function addModel() {
+  config.value.Models.push({ ruleKey: '\0new' + nextModel++, Model: '', Label: '', Prompt: '', Effort: '', Public: false })
+}
+// An editable model name must not leave invisible selections in account rules.
+function save() {
+  const { Models, Rules, ...settings } = config.value
+  const names = new Map(Models.map(m => [m.ruleKey, m.Model]))
+  emit('save', {
+    ...settings,
+    Models: Models.map(({ Model, Label, Prompt, Effort, Public }) => ({ Model, Label, Prompt, Effort, Public })),
+    Rules: Rules.map(r => ({ ...r, Models: r.Models.flatMap(key => names.get(key) ?? []) }))
+  }, revision.value)
+}
+const bank = computed(() => [...(props.data.BankModels || [])].sort())
+const detectedModels = computed(() => config.value.Models.map(m => m.Model).filter(m => bank.value.includes(m)))
+const available = computed(() => bank.value.filter(name => !config.value.FingerprintOrder.includes(name)))
+function addRank(event: Event) {
+  const select = event.target as HTMLSelectElement
+  if (select.value) config.value.FingerprintOrder.push(select.value)
+  select.value = ''
+}
+function moveRank(i: number, delta: number) {
+  const order = config.value.FingerprintOrder
+  order.splice(i + delta, 0, ...order.splice(i, 1))
+}
 const revision = ref(props.data.Revision)
 const efforts = ['none', 'low', 'medium', 'high', 'xhigh']
 const groups = computed(() => {
@@ -236,7 +280,7 @@ const sections = [
       ['Busy', '仅测指纹（%）'],
       ['Critical', '暂停检测（%）']
     ],
-    note: '负载阈值需逐级升高。每轮指纹通常消耗 3 次请求，另计作品生成、评分和考核。额度或业务负载恢复后再检测。'
+    note: '负载阈值需逐级升高。每轮指纹通常消耗 3 次请求，另计作品生成和评分。额度或业务负载恢复后再检测。'
   }
 ] as const
 </script>

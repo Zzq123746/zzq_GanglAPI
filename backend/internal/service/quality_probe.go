@@ -89,6 +89,11 @@ func (b *qualityBatch) request(parent context.Context, id int64, model string, p
 	if err != nil || !qualityAvailable(ctx, a, model, b.Config) {
 		return "", errors.New("账号受限或额度不足")
 	}
+	// Generation and rendering can take minutes. Check the actual account
+	// mapping and fingerprint validity again before sending it a work.
+	if len(p.Images) > 0 && !b.canGrade(a, model) {
+		return "", errors.New("评分账号指纹已失效或模型已停调")
+	}
 	if b.pressure(ctx) >= b.Config.Critical || len(p.Images) > 0 && b.load.Load() >= int64(b.Config.Busy) {
 		return "", errors.New("业务繁忙，已推迟")
 	}
@@ -130,27 +135,60 @@ func qualityCanonical(model string) string {
 	}
 	return m
 }
+
+const qualityUpgradeReason = "识别模型在管理员设置的强弱顺序中更靠前，向上兼容"
+const qualityBankDir = "resources/dubias"
+
+func qualityBankModels() ([]string, error) {
+	raw, err := os.ReadFile(qualityBankDir + "/unified_bank.json")
+	if err != nil {
+		return nil, err
+	}
+	var bank struct{ Models []struct{ ID string } }
+	if err = json.Unmarshal(raw, &bank); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(bank.Models))
+	for _, m := range bank.Models {
+		ids = append(ids, m.ID)
+	}
+	return ids, nil
+}
+
 func (s *QualityService) loadBank(ctx context.Context) error {
 	if s.detector != nil {
 		return nil
 	}
-	const dir = "resources/dubias"
-	raw, err := os.ReadFile(dir + "/unified_bank.json")
+	ids, err := qualityBankModels()
 	if err != nil {
 		return err
 	}
-	var bank struct{ Models []struct{ ID string } }
-	if err = json.Unmarshal(raw, &bank); err != nil {
-		return err
+	s.bank = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		s.bank[id] = true
 	}
-	s.bank = map[string]bool{}
-	for _, m := range bank.Models {
-		s.bank[m.ID] = true
-	}
-	s.detector, err = lmfpd.Load(ctx, lmfpd.LoadOptions{Sources: []string{dir}})
+	s.detector, err = lmfpd.Load(ctx, lmfpd.LoadOptions{Sources: []string{qualityBankDir}})
 	return err
 }
-func qualityIdentify(r QualityResult, a *lmfpd.Analysis, threshold int) QualityResult {
+
+// Only a pair explicitly ranked by the administrator can pass as an upgrade.
+// Compare upstream identities after mapping, never display labels or version strings.
+func (c QualityConfig) acceptsUpgrade(expected, predicted string) bool {
+	expected, predicted = qualityCanonical(expected), qualityCanonical(predicted)
+	want, got := -1, -1
+	for i, m := range c.FingerprintOrder {
+		switch qualityCanonical(m) {
+		case expected:
+			want = i
+		case predicted:
+			got = i
+		}
+	}
+	return got >= 0 && got < want
+}
+
+func (c QualityConfig) identify(r QualityResult, a *lmfpd.Analysis) QualityResult {
+	r.Upgraded = false
 	r.Verdict = "uncertain"
 	r.Reason = "样本或置信度不足"
 	if a == nil {
@@ -161,12 +199,16 @@ func qualityIdentify(r QualityResult, a *lmfpd.Analysis, threshold int) QualityR
 	if a.Probability != nil {
 		r.Confidence = *a.Probability * 100
 	}
-	if a.Decision != "scored" || r.Valid != 3 || r.Confidence < float64(threshold) {
+	if a.Decision != "scored" || r.Valid != 3 || r.Confidence < float64(c.Confidence) {
 		return r
 	}
 	if qualityCanonical(r.Expected) == qualityCanonical(r.Prediction) {
 		r.Verdict = "match"
 		r.Reason = "指纹匹配"
+	} else if c.acceptsUpgrade(r.Expected, r.Prediction) {
+		r.Verdict = "match"
+		r.Upgraded = true
+		r.Reason = qualityUpgradeReason
 	} else {
 		r.Verdict = "mismatch"
 		r.Reason = "指纹不匹配"
@@ -199,5 +241,5 @@ func (b *qualityBatch) fingerprint(ctx context.Context, t qualityJob) QualityRes
 		r.Reason = "样本解析失败"
 		return r
 	}
-	return qualityIdentify(r, a, b.Config.Confidence)
+	return b.Config.identify(r, a)
 }

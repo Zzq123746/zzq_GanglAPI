@@ -87,6 +87,9 @@ func (s *QualityService) Configure(ctx context.Context, c QualityConfig, revisio
 	if n, _ := res.RowsAffected(); n != 1 {
 		return errors.New("配置已变化，请刷新后重试")
 	}
+	if err = reconcileQualityOrder(ctx, tx, c); err != nil {
+		return err
+	}
 	// On a policy change, retain existing safety holds in auto mode. A switch to
 	// observe/off relinquishes automatic control; manual holds are always explicit.
 	if c.Mode != "auto" {
@@ -103,6 +106,54 @@ func (s *QualityService) Configure(ctx context.Context, c QualityConfig, revisio
 	}
 	return s.refresh(ctx)
 }
+
+// Reclassify only the current fingerprint snapshot. Retain the original
+// evidence in quality_results and leave manual and animation holds alone.
+func reconcileQualityOrder(ctx context.Context, tx *sql.Tx, c QualityConfig) error {
+	rows, err := tx.QueryContext(ctx, `SELECT data FROM quality_states
+ WHERE kind='fingerprint' AND (data->>'Verdict'='mismatch' OR data->>'Upgraded'='true') FOR UPDATE`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	now := time.Now().UTC()
+	var changed []QualityState
+	for rows.Next() {
+		var data []byte
+		var v QualityState
+		if err = rows.Scan(&data); err != nil {
+			return err
+		}
+		if err = json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		ok := v.Valid == 3 && v.Confidence >= float64(c.Confidence) && c.acceptsUpgrade(v.Expected, v.Prediction)
+		switch {
+		case ok && v.Verdict == "mismatch" && v.Next.After(now):
+			v.Verdict, v.Upgraded, v.Reason = "match", true, qualityUpgradeReason
+			v.Blocked, v.Wide, v.Reduced = false, false, false
+			v.Bad, v.Good = 0, 0
+		case !ok && v.Upgraded:
+			// Tightening a rule should request fresh evidence, not impose
+			// a new automatic hold based on an old prediction.
+			v.Verdict, v.Upgraded, v.Reason = "uncertain", false, "指纹规则已更改，待重新检测"
+			v.Next, v.Good = now, 0
+		default:
+			continue
+		}
+		changed = append(changed, v)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, v := range changed {
+		if err = putQualityState(ctx, tx, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *QualityService) states(ctx context.Context) (map[QualityKey]QualityState, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT data FROM quality_states")
 	if err != nil {
@@ -196,9 +247,6 @@ func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int
 		if _, err = tx.ExecContext(ctx, `INSERT INTO quality_works(id,batch,model,html,video,poster) VALUES($1,$2,$3,$4,$5,$6)`, id, b.id, r.Model, w.html, w.video, w.poster); err != nil {
 			return err
 		}
-	}
-	if r.Kind == qualityExam {
-		return tx.Commit()
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM quality_queue WHERE account_id=$1 AND model=$2 AND kind=$3", r.Account, r.Model, r.Kind); err != nil {
 		return err

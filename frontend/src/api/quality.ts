@@ -16,14 +16,12 @@ export interface Rule {
   Pelican: number
 }
 export interface QualityConfig {
+  FingerprintOrder: string[]
   Mode: string
   Scope: string
   Prompt: string
-  Rubric: string
-  JudgeModel: string
   Models: QualityModel[]
   Rules: Rule[]
-  Judges: number[]
   Fingerprint: number
   Pelican: number
   Retry: number
@@ -44,6 +42,7 @@ export interface QualityConfig {
   Breaker: number
 }
 export interface QualityResult {
+  Upgraded?: boolean
   Account: number
   Model: string
   Kind: string
@@ -59,6 +58,7 @@ export interface QualityResult {
   Score: number
   Parts: number[] | null
   Judge: number
+  JudgeModel?: string
   Created: string
 }
 export interface State extends QualityResult {
@@ -77,6 +77,7 @@ export interface Entry extends QualityResult {
   Published: boolean
 }
 export interface QualityData {
+  BankModels: string[] | null
   GalleryEnabled: boolean
   Config: QualityConfig
   Revision: number

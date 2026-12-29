@@ -74,19 +74,17 @@ func TestQualityFingerprint(t *testing.T) {
 	p := 0.95
 	a := &lmfpd.Analysis{Decision: "scored", Prediction: "gpt-4o", Probability: &p, UsedOutputs: 3}
 	r := QualityResult{Expected: "gpt-5.4"}
-	require.Equal(t, "mismatch", qualityIdentify(r, a, 90).Verdict)
+	require.Equal(t, "mismatch", defaultQualityConfig().identify(r, a).Verdict)
 	a.UsedOutputs = 2
-	require.Equal(t, "uncertain", qualityIdentify(r, a, 90).Verdict)
+	require.Equal(t, "uncertain", defaultQualityConfig().identify(r, a).Verdict)
 	a.UsedOutputs = 3
 	a.Prediction = "gpt-5.4-2026-03-05"
-	require.Equal(t, "match", qualityIdentify(r, a, 90).Verdict)
+	require.Equal(t, "match", defaultQualityConfig().identify(r, a).Verdict)
 	p = 0.84
-	require.Equal(t, "uncertain", qualityIdentify(r, a, 90).Verdict)
+	require.Equal(t, "uncertain", defaultQualityConfig().identify(r, a).Verdict)
 	require.Equal(t, qualityCanonical("openai/gpt-6.1-sol"), qualityCanonical("gpt-6-astra"))
 }
 func TestQualityJudge(t *testing.T) {
-	require.True(t, qualityExamPassed(qualityGrades, []int{96, 72, 38}))
-	require.False(t, qualityExamPassed(qualityGrades, []int{96, 72, 40}))
 	var r QualityResult
 	require.False(t, qualityParseGrade("{}", &r))
 	require.False(t, qualityParseGrade(`{"Parts":[null,0,0,0,0,0,0,0],"Reason":"a","Evidence":"b"}`, &r))
@@ -127,4 +125,101 @@ func TestQualityFixedAccountResponse(t *testing.T) {
 	text, msg := parseTestSSEOutput(w.Body.String())
 	require.Empty(t, msg)
 	require.NotEmpty(t, text)
+}
+
+func TestQualityGradersFromDubias(t *testing.T) {
+	c := defaultQualityConfig()
+	// Upgrades must ignore both an old candidate list and an obsolete judge model.
+	require.NoError(t, json.Unmarshal([]byte(`{"Mode":"auto","Judges":[999],"JudgeModel":"removed","Rubric":"old exam"}`), &c))
+	c.Models = []QualityModel{{Model: "gpt-6.2-sol"}, {Model: "gpt-6.3-astra"}}
+	c.Rules = []QualityRule{{Account: 2, Models: []string{"gpt-6.3-astra"}}, {Account: 3, Disabled: true}}
+	require.NoError(t, c.validate())
+	data, err := json.Marshal(c)
+	require.NoError(t, err)
+	for _, key := range []string{"Judges", "JudgeModel", "Rubric"} {
+		require.NotContains(t, string(data), key)
+	}
+
+	b := &qualityBatch{qualitySettings: qualitySettings{Config: c}, states: map[QualityKey]QualityState{}}
+	for id := int64(1); id <= 4; id++ {
+		a := Account{ID: id, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: id != 4}
+		b.accounts = append(b.accounts, a)
+		for _, m := range c.Models {
+			k := QualityKey{id, m.Model, qualityFP}
+			b.states[k] = QualityState{QualityResult: QualityResult{QualityKey: k, Expected: qualityExpected(&a, m.Model), Verdict: "match", Confidence: 90, Valid: 3, Created: time.Now()}, Next: time.Now().Add(time.Hour)}
+		}
+	}
+	pool := b.graderPool(context.Background())
+	require.Equal(t, qualityGraders{{1, []string{"gpt-6.2-sol", "gpt-6.3-astra"}}, {2, []string{"gpt-6.3-astra"}}}, pool)
+	first, second := QualityKey{1, "gpt-6.2-sol", qualityArt}, QualityKey{2, "gpt-6.2-sol", qualityArt}
+	require.Equal(t, QualityKey{2, "gpt-6.3-astra", qualityFP}, pool.pick(first))
+	require.Equal(t, QualityKey{1, "gpt-6.2-sol", qualityFP}, pool.pick(second))
+	require.Zero(t, pool[:1].pick(first))
+	require.Zero(t, pool[:0].pick(first))
+
+	k := QualityKey{2, "gpt-6.3-astra", qualityFP}
+	passed := b.states[k]
+	for _, change := range []func(*QualityState){
+		func(s *QualityState) { s.Verdict = "mismatch" },
+		func(s *QualityState) { s.Verdict = "uncertain" },
+		func(s *QualityState) { s.Confidence = 89.99 },
+		func(s *QualityState) { s.Valid = 2 },
+		func(s *QualityState) { s.Blocked = true },
+		func(s *QualityState) { s.Expected = "old-mapping" },
+		func(s *QualityState) { s.Next = time.Now().Add(-time.Second) },
+	} {
+		v := passed
+		change(&v)
+		b.states[k] = v
+		require.Zero(t, b.graderPool(context.Background()).pick(first))
+	}
+	delete(b.states, k)
+	require.Zero(t, b.graderPool(context.Background()).pick(first))
+}
+
+func TestQualityFingerprintOrder(t *testing.T) {
+	cfg := defaultQualityConfig()
+	cfg.Mode = "auto"
+	weak, middle, strong := "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"
+	cfg.FingerprintOrder = []string{strong, middle, weak}
+	require.NoError(t, cfg.validate())
+	for _, tc := range []struct {
+		expected, predicted string
+		confidence          float64
+		valid               int
+		verdict             string
+		upgraded            bool
+	}{
+		{weak, strong, 0.91, 3, "match", true},
+		{weak, middle, 0.557, 3, "uncertain", false},
+		{weak, strong, 0.99, 2, "uncertain", false},
+		{weak, middle, 0.90, 3, "match", true},
+		{strong, weak, 0.93, 3, "mismatch", false},
+		{weak, "gpt-4o", 0.95, 3, "mismatch", false},
+		{"gpt-5.4", strong, 0.99, 3, "mismatch", false},
+		{weak, weak, 0.91, 3, "match", false},
+		{"openai/gpt-6.2-sol-high", strong, 0.99, 3, "match", true},
+	} {
+		k := QualityKey{6, tc.expected, qualityFP}
+		r := cfg.identify(QualityResult{QualityKey: k, Expected: tc.expected, Created: time.Now()}, &lmfpd.Analysis{Decision: "scored", Prediction: tc.predicted, UsedOutputs: tc.valid, Probability: &tc.confidence})
+		require.Equal(t, tc.verdict, r.Verdict)
+		require.Equal(t, tc.upgraded, r.Upgraded)
+		require.Equal(t, tc.predicted, r.Prediction)
+		state := cfg.transition(QualityState{}, r, 180)
+		require.Equal(t, tc.verdict == "mismatch", state.Blocked)
+		if tc.expected == weak {
+			a := Account{ID: 6, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Schedulable: true, Status: StatusActive}
+			b := qualityBatch{qualitySettings: qualitySettings{Config: cfg}, states: map[QualityKey]QualityState{k: state}}
+			require.Equal(t, tc.verdict == "match", b.canGrade(&a, weak))
+		}
+	}
+	cfg.FingerprintOrder = []string{weak, strong}
+	require.True(t, cfg.acceptsUpgrade(strong, weak))
+	require.False(t, cfg.acceptsUpgrade(weak, strong))
+	cfg.FingerprintOrder = nil
+	require.False(t, cfg.acceptsUpgrade(weak, strong))
+	cfg.FingerprintOrder = []string{weak, weak + "-high"}
+	require.Error(t, cfg.validate())
+	cfg.FingerprintOrder = []string{weak}
+	require.Error(t, cfg.validate())
 }

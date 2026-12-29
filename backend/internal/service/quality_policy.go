@@ -11,7 +11,6 @@ import (
 const (
 	qualityFP     = "fingerprint"
 	qualityArt    = "pelican"
-	qualityExam   = "exam"
 	qualityManual = "manual"
 	qualityPrompt = "创建一个HTML，内容是SVG绘制一个鹈鹕骑自行车的2D动画，你不需要任何测试。"
 )
@@ -27,17 +26,17 @@ type QualityRule struct {
 	Disabled             bool
 }
 type QualityConfig struct {
-	Mode, Scope, Prompt, Rubric, JudgeModel                            string
+	FingerprintOrder                                                   []string
+	Mode, Scope, Prompt                                                string
 	Models                                                             []QualityModel
 	Rules                                                              []QualityRule
-	Judges                                                             []int64
 	Fingerprint, Pelican, Retry, Recheck, Recover, Healthy, Confidence int
 	Parallel, Generation, Rendering, Grading, Timeout, Limit           int
 	Reserve, Slow, Busy, Critical, Breaker                             int
 }
 
 func defaultQualityConfig() QualityConfig {
-	return QualityConfig{Mode: "off", Scope: "model", Prompt: qualityPrompt, JudgeModel: "gpt-5.4", Models: []QualityModel{{Model: "gpt-5.4", Public: true}}, Rules: []QualityRule{}, Judges: []int64{},
+	return QualityConfig{FingerprintOrder: []string{}, Mode: "off", Scope: "model", Prompt: qualityPrompt, Models: []QualityModel{{Model: "gpt-5.4", Public: true}}, Rules: []QualityRule{},
 		Fingerprint: 180, Pelican: 180, Retry: 10, Recheck: 30, Recover: 2, Healthy: 80, Confidence: 90,
 		Parallel: 5, Generation: 3, Rendering: 1, Grading: 1, Timeout: 360, Limit: 1000,
 		Reserve: 10, Slow: 50, Busy: 75, Critical: 90, Breaker: 20}
@@ -65,8 +64,19 @@ func (c QualityConfig) validate() error {
 			return errors.New("并发范围为 1–50")
 		}
 	}
-	if strings.TrimSpace(c.Prompt) == "" || len(c.Prompt) > 32000 || len(c.Rubric) > 16000 || strings.TrimSpace(c.JudgeModel) == "" || len(c.JudgeModel) > 180 {
-		return errors.New("请填写测试提示词和评分模型，检查文本长度")
+	if strings.TrimSpace(c.Prompt) == "" || len(c.Prompt) > 32000 {
+		return errors.New("请填写测试提示词并检查文本长度")
+	}
+	if len(c.FingerprintOrder) == 1 || len(c.FingerprintOrder) > 256 {
+		return errors.New("模型强弱顺序请留空或至少选择两个模型")
+	}
+	ranked := make(map[string]bool, len(c.FingerprintOrder))
+	for _, model := range c.FingerprintOrder {
+		name := qualityCanonical(model)
+		if name == "" || len(model) > 180 || ranked[name] {
+			return errors.New("模型强弱顺序中有空白、重复或等价的模型")
+		}
+		ranked[name] = true
 	}
 	seen := map[string]bool{}
 	for _, m := range c.Models {
@@ -116,11 +126,13 @@ type QualityKey struct {
 }
 type QualityResult struct {
 	QualityKey
+	Upgraded                                                        bool `json:",omitempty"`
 	Batch, Verdict, Reason, Expected, Prediction, Evidence, Version string
 	Confidence                                                      float64
 	Valid, Score                                                    int
 	Parts                                                           []int
 	Judge                                                           int64
+	JudgeModel                                                      string `json:",omitempty"`
 	Created                                                         time.Time
 }
 type QualityState struct {
