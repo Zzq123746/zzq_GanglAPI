@@ -69,6 +69,10 @@ func TestQualityPostgres(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
+	rounds, err := os.ReadFile("../../migrations/271_gangl_quality_rounds.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(rounds))
+	require.NoError(t, err)
 	site := NewSettingService(&qualitySwitchRepo{values: map[string]string{}}, nil)
 	invalidations := 0
 	site.SetOnUpdateCallback(func() { invalidations++ })
@@ -380,4 +384,153 @@ func TestQualityPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, graded.GradeRetry, states[graded.QualityKey].GradeRetry)
 	require.NoError(t, ctx.Err())
+}
+
+func TestQualityPostgresGalleryRounds(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pg, err := postgres.Run(ctx, "postgres:16", postgres.WithUsername("postgres"), postgres.WithPassword("postgres"), postgres.BasicWaitStrategies())
+	require.NoError(t, err)
+	defer func() { _ = pg.Terminate(context.Background()) }()
+	dsn, err := pg.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	_, err = db.ExecContext(ctx, "CREATE TABLE accounts(id bigint primary key);INSERT INTO accounts SELECT generate_series(1,6)")
+	require.NoError(t, err)
+	for _, file := range []string{"269_gangl_quality.sql", "270_gangl_quality_playback.sql", "271_gangl_quality_rounds.sql", "271_gangl_quality_rounds.sql"} {
+		migration, e := os.ReadFile("../../migrations/" + file)
+		require.NoError(t, e)
+		_, e = db.ExecContext(ctx, string(migration))
+		require.NoError(t, e)
+	}
+	old := activeQualityGates.Load()
+	defer activeQualityGates.Store(old)
+	site := NewSettingService(&qualitySwitchRepo{values: map[string]string{}}, nil)
+	repo := qualityMockPool{size: 6}
+	s := &QualityService{db: db, site: site, tester: &AccountTestService{accountRepo: repo}}
+	require.NoError(t, s.SetGalleryEnabled(ctx, true))
+	cfg := defaultQualityConfig()
+	const a, b = "gpt-6.3-astra", "gpt-6.2-sol"
+	cfg.Mode = "observe"
+	cfg.Models = []QualityModel{{Model: a, Public: true}, {Model: b, Public: true}}
+	cfg.Fingerprint, cfg.Pelican = 0, 0
+	require.NoError(t, s.Configure(ctx, cfg, 1))
+	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", All: true, Kind: qualityArt, Accounts: []int64{1, 2, 3, 4, 6}}))
+	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Kind: qualityArt, Accounts: []int64{5}}))
+	accounts, err := repo.ListByPlatform(ctx, PlatformOpenAI)
+	require.NoError(t, err)
+	accounts[5].Schedulable = false
+	batch := &qualityBatch{s: s, id: "all", accounts: accounts, qualitySettings: qualitySettings{Config: cfg, Revision: 2}, states: map[QualityKey]QualityState{}}
+	_, jobs, err := batch.jobs(ctx)
+	require.NoError(t, err)
+	require.Len(t, jobs, 10)
+	batch.planGallery(jobs)
+	require.Len(t, batch.candidates, 8)
+	var first, winnerA, winnerB int64
+	save := func(job qualityJob, score int) int64 {
+		t.Helper()
+		result := QualityResult{QualityKey: job.key, Verdict: "graded", Score: score}
+		w := &qualityWork{html: []byte("html"), video: []byte("video"), poster: []byte("poster")}
+		if score < 0 {
+			result.Verdict = "error"
+		}
+		if score == 99 {
+			w.video = nil
+		}
+		require.NoError(t, batch.record(ctx, result, 180, w))
+		var id int64
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT id FROM quality_results WHERE batch=$1 AND account_id=$2 AND model=$3", batch.id, job.key.Account, job.key.Model).Scan(&id))
+		return id
+	}
+	for i, job := range jobs {
+		score := map[string][]int{a: {74, 87, 64, 98, 100}, b: {90, 90, -1, 99, 100}}[job.key.Model][job.key.Account-1]
+		id := save(job, score)
+		if i == 0 {
+			first = id
+			require.Error(t, batch.finishGallery(ctx, jobs))
+			require.Error(t, s.Action(ctx, QualityAction{Action: "publish", ID: first}))
+		}
+		if score == 98 {
+			winnerA = id
+		}
+		if score == 90 && winnerB == 0 {
+			winnerB = id
+		}
+		gallery, e := s.Gallery(ctx)
+		require.NoError(t, e)
+		require.Empty(t, gallery, "no publication while individual results arrive")
+	}
+	require.NoError(t, batch.finishGallery(ctx, jobs))
+	assertWinners := func() {
+		t.Helper()
+		gallery, e := s.Gallery(ctx)
+		require.NoError(t, e)
+		require.Len(t, gallery, 2)
+		require.Len(t, gallery[0].Works, 1)
+		require.Len(t, gallery[1].Works, 1)
+		require.Equal(t, winnerA, gallery[0].Works[0].ID)
+		require.Equal(t, winnerB, gallery[1].Works[0].ID)
+	}
+	assertWinners()
+	require.Error(t, s.Action(ctx, QualityAction{Action: "publish", ID: first}))
+	_, _, err = s.Media(ctx, first, "video", false)
+	require.Error(t, err)
+	_, _, err = s.Media(ctx, winnerA, "video", false)
+	require.NoError(t, err)
+	// Late accounts from a full click cannot open a second round.
+	batch.id = "late"
+	accounts[5].Schedulable = true
+	_, late, err := batch.jobs(ctx)
+	require.NoError(t, err)
+	require.Len(t, late, 2)
+	batch.planGallery(late)
+	require.Empty(t, batch.candidates)
+	for _, j := range late {
+		require.Empty(t, batch.queued[j.key])
+		save(j, 100)
+	}
+	require.NoError(t, batch.finishGallery(ctx, late))
+	assertWinners()
+
+	// A manual pelican check for a known mismatch is consumed without a
+	// generation request, a new result or a stale item left in the queue.
+	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Kind: qualityArt, Model: a, Accounts: []int64{1}}))
+	batch.states[QualityKey{1, a, qualityFP}] = QualityState{QualityResult: QualityResult{Verdict: "mismatch"}}
+	_, manual, err := batch.jobs(ctx)
+	require.NoError(t, err)
+	require.Len(t, manual, 1)
+	ready, err := batch.eligibleArt(ctx, manual)
+	require.NoError(t, err)
+	require.Empty(t, ready)
+	dash, err := s.Dashboard(ctx, 1, 0, 0, "", "")
+	require.NoError(t, err)
+	require.Zero(t, dash.Queue)
+	require.Zero(t, dash.Requests)
+	require.Len(t, dash.History, 12)
+
+	// A scheduled round with no passing works keeps the previous gallery.
+	batch.id = "scheduled"
+	batch.queued = nil
+	batch.states = map[QualityKey]QualityState{}
+	scheduled := jobs[:4]
+	for i := range scheduled {
+		scheduled[i].interval = 180
+	}
+	batch.planGallery(scheduled)
+	require.Len(t, batch.candidates, 4)
+	for _, j := range scheduled {
+		save(j, 59)
+	}
+	require.NoError(t, batch.finishGallery(ctx, scheduled))
+	assertWinners()
+	batch.id = "superseded"
+	batch.planGallery(scheduled)
+	for _, j := range scheduled {
+		save(j, 100)
+	}
+	require.NoError(t, s.Configure(ctx, cfg, 2))
+	require.Error(t, batch.finishGallery(ctx, scheduled))
+	assertWinners()
 }

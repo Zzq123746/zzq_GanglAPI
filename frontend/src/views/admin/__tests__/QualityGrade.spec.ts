@@ -2,10 +2,75 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import QualityView from '../QualityView.vue'
 
-const get = vi.hoisted(() => vi.fn())
-vi.mock('@/api/client', () => ({ default: { get } }))
+const { get, request } = vi.hoisted(() => ({ get: vi.fn(), request: vi.fn() }))
+vi.mock('@/api/client', () => ({ default: { get, request } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({}) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+
+it('skips a mismatched model, preserves the earlier score in history and marks only full runs for publication', async () => {
+  const model = 'gpt-6.2-sol'
+  const old = {
+    ID: 42, Batch: '123456789012', Account: 69, Model: model, Kind: 'pelican',
+    Verdict: 'graded', Score: 67, HasWork: true, Video: true, Created: '2026-12-29T19:40:00Z'
+  }
+  const fp = {
+    Account: 69, Model: model, Kind: 'fingerprint', Verdict: 'mismatch', Blocked: true,
+    Good: 0, Created: '2026-12-29T19:42:00Z'
+  }
+  get.mockResolvedValue({
+    data: {
+      GalleryEnabled: true,
+      Config: { Mode: 'auto', Confidence: 60, Models: [{ Model: model }], Rules: [], Recover: 2, Pelican: 180, Fingerprint: 180 },
+      Accounts: [69, 188].map((ID) => ({ ID, Name: String(ID), Available: true })),
+      States: [old, fp],
+      History: [
+        { ...old, Selection: 'pending' },
+        { ...old, ID: 41, Selection: 'other' },
+        { ...old, ID: 40, Published: true, Selection: 'winner' }
+      ],
+      Trend: [], Groups: {}, Bytes: 0
+    }
+  })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const wrapper = mount(QualityView, { global: { stubs: { QualityVideo: true } } })
+  try {
+    await flushPromises()
+    const [blocked, healthy] = wrapper.findAll('tbody tr')
+    expect(blocked.text()).toContain('已跳过')
+    expect(blocked.text()).toContain('等待指纹恢复')
+    expect(blocked.text()).not.toContain('67 分')
+    expect(healthy.text()).not.toContain('已跳过')
+    const kind = wrapper.findAll('select').find((el) => el.text().includes('仅鹈鹕'))!
+    await kind.setValue('pelican')
+    expect(blocked.get('.actions button').attributes('disabled')).toBeDefined()
+    expect(healthy.get('.actions button').attributes('disabled')).toBeUndefined()
+    await kind.setValue('')
+    const run = async (label: string, accounts: number[], all: boolean) => {
+      await wrapper.findAll('button').find((button) => button.text().startsWith(label))!.trigger('click')
+      await flushPromises()
+      expect(request.mock.lastCall?.[0].data).toMatchObject({ Action: 'run', Accounts: accounts, All: all })
+    }
+    await run('检测全部', [69, 188], true)
+    await run('立即检测', [69], false)
+    await healthy.get('input[type=checkbox]').setValue(true)
+    await run('检测所选', [188], false)
+    await wrapper.findAll('nav button').find((el) => el.text() === '鹈鹕作品')!.trigger('click')
+    await flushPromises()
+    const [pending, other, winner] = wrapper.findAll('article')
+    expect(pending.text()).toContain('67')
+    expect(pending.text()).toContain('整轮未结束')
+    expect(pending.text()).toContain('批次 12345678')
+    expect(other.text()).toContain('未入选')
+    for (const card of [pending, other]) {
+      expect(card.findAll('button').some((el) => el.text() === '展示')).toBe(false)
+    }
+    expect(winner.text()).toContain('本轮最高分 · 已发布')
+    expect(winner.text()).toContain('隐藏')
+  } finally {
+    wrapper.unmount()
+    confirm.mockRestore()
+  }
+})
 
 it.each([true, false])('shows the grading attempts without inventing a score (graded=%s)', async (graded) => {
   const model = 'gpt-6.2-sol'

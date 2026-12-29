@@ -111,15 +111,16 @@
               <button
                 class="primary"
                 :disabled="busy || !targets.length || data.Config.Mode === 'off'"
-                @click="run(targets, model)"
+                @click="run(targets, model, !selected.length && !search.trim() && !status)"
               >
-                {{ selected.length ? '检测所选' : '检测全部' }}（{{ targets.length }}）
+                {{ selected.length ? '检测所选' : search.trim() || status ? '检测筛选结果' : '检测全部' }}（{{ targets.length }}）
               </button>
             </div>
           </div>
           <p v-if="data.Config.Mode === 'off'">监测已关闭。在设置中选择「仅检测」可先观察结果。</p>
           <p v-else>
             全池正常可用账号不足 3 个时，暂停指纹和鹈鹕测试，手动任务保留排队。额度不足、冷却中或没有空闲并发的账号会推迟检测。
+            仅定时检测和「检测全部」参与自动展示，整轮结束后每个模型只发布最高分合格作品。
           </p>
           <div class="scroll">
             <table>
@@ -179,7 +180,11 @@
                       评分指纹有效至 {{ time(r.fp.GradeUntil) }}
                     </small>
                   </td>
-                  <td>
+                  <td v-if="r.skipArt">
+                    <b class="warn">已跳过</b>
+                    <small>{{ r.fp?.Verdict === 'mismatch' ? '指纹不匹配' : '指纹停调尚未解除' }}</small>
+                  </td>
+                  <td v-else>
                     <b :class="tone(label(r.art))">{{ label(r.art) }}</b>
                     <small v-if="r.art?.Verdict === 'graded'"
                       >{{ r.art.Score }} 分 · 连续低分 {{ r.art.Bad }} 次</small
@@ -195,12 +200,12 @@
                   </td>
                   <td>
                     <small>指纹 {{ time(r.fp?.Next) }}</small
-                    ><small>鹈鹕 {{ time(r.art?.Next) }}</small>
+                    ><small>鹈鹕 {{ r.skipArt ? '等待指纹恢复' : time(r.art?.Next) }}</small>
                   </td>
                   <td>
                     <div class="actions">
                       <button
-                        :disabled="busy || data.Config.Mode === 'off' || r.disabled"
+                        :disabled="busy || data.Config.Mode === 'off' || r.disabled || (r.skipArt && runKind === 'pelican')"
                         @click="run([r.a.ID], r.model)"
                       >
                         立即检测
@@ -335,7 +340,7 @@
                     ><b :class="tone(label(r))">{{ label(r) }} {{ r.Verdict === 'graded' ? r.Score : '' }}</b>
                   </div>
                   <small
-                    >{{ time(r.Created) }} · {{ r.Published ? '已发布' : '未发布' }} · {{ r.Version }}</small
+                    >{{ time(r.Created) }} · {{ publicationLabel(r) }} · 批次 {{ r.Batch.slice(0, 8) }} · {{ r.Version }}</small
                   >
                   <p>{{ r.Reason }}</p>
                   <small v-if="r.GradeRetry">{{ r.GradeRetry }}</small>
@@ -349,7 +354,7 @@
                   </details>
                   <div class="actions">
                     <button
-                      v-if="r.Published || r.Score >= 60"
+                      v-if="r.Published || (r.Score >= 60 && r.Video && r.Selection !== 'pending' && r.Selection !== 'other')"
                       @click="action({ Action: r.Published ? 'hide' : 'publish', ID: r.ID })"
                     >
                       {{ r.Published ? '隐藏' : '展示' }}
@@ -396,6 +401,7 @@ import apiClient from '@/api/client'
 import {
   qualityTime as time,
   qualityMedia,
+  type Entry,
   type QualityConfig,
   type QualityData,
   type QualityResult
@@ -464,6 +470,13 @@ const totals = computed(() => {
   }
   return { count, mismatch, broken, avg: n ? (sum / n).toFixed(1) : '—' }
 })
+function publicationLabel(r: Entry) {
+  if (r.Published) return r.Selection === 'winner' ? '本轮最高分 · 已发布' : '已发布'
+  if (r.Selection === 'pending') return '整轮未结束 · 未发布'
+  if (r.Selection === 'winner') return '本轮最高分 · 已隐藏'
+  if (r.Selection === 'other') return '未入选'
+  return '未发布'
+}
 function judgeLabel(r: QualityResult) {
   return (r.GradeRetry ? '重评账号' : '评分账号') + ' #' + r.Judge + (r.JudgeModel ? ' · ' + r.JudgeModel : '')
 }
@@ -558,6 +571,7 @@ const rows = computed(() => {
           const fp = states.find((s) => s.Model === m && s.Kind === 'fingerprint')
           const art = states.find((s) => s.Model === m && s.Kind === 'pelican')
           const holds = held.filter((s) => s.Model === m || s.Wide)
+          const skipArt = fp?.Verdict === 'mismatch' || holds.some(h => h.Kind === 'fingerprint' && h.Blocked)
           const disabled = !!rule?.Disabled || !list.includes(m)
           const pending =
             [fp, art].some((s) => s && ['error', 'waiting', 'uncertain', 'mismatch'].includes(s.Verdict)) ||
@@ -599,7 +613,7 @@ const rows = computed(() => {
                   .filter((n): n is number => n != null)
               : []
           const peer = peers.length ? (peers.reduce((sum, v) => sum + v, 0) / peers.length).toFixed(1) : '—'
-          return { a, model: m, fp, art, holds, status: current, disabled, frequency, peer }
+          return { a, model: m, fp, art, skipArt, holds, status: current, disabled, frequency, peer }
         })
     })
     .filter((r) => !status.value || r.status === status.value)
@@ -697,9 +711,9 @@ function save(config: QualityConfig, revision: number) {
         : ''
   void action({ Config: config, Revision: revision }, confirmation, true)
 }
-function run(accounts: number[], m: string) {
+function run(accounts: number[], m: string, all = false) {
   void action(
-    { Action: 'run', Accounts: accounts, Model: m, Kind: runKind.value },
+    { Action: 'run', Accounts: accounts, Model: m, Kind: runKind.value, All: all },
     accounts.length > 1 ? '确认消耗额度检测 ' + accounts.length + ' 个账号？' : ''
   )
 }

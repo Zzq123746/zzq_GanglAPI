@@ -16,6 +16,7 @@ type qualityAccount struct {
 }
 type qualityEntry struct {
 	QualityResult
+	Selection                 string
 	ID                        int64
 	HasWork, Video, Published bool
 	NativePlayback            bool
@@ -104,7 +105,7 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	}
 	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	const where = ` WHERE created_at>=$1 AND ($2::bigint=0 OR account_id=$2) AND ($3='' OR r.model=$3) AND ($4='' OR kind=$4)`
-	records, err := s.db.QueryContext(ctx, `SELECT r.id,data,w.id IS NOT NULL,video IS NOT NULL,coalesce(published,false),coalesce(native_playback,false) FROM quality_results r LEFT JOIN quality_works w ON r.id=w.id AND w.expires_at>now()`+where+` AND ($5::bigint=0 OR r.id<$5) ORDER BY r.id DESC LIMIT 100`, since, account, model, kind, before)
+	records, err := s.db.QueryContext(ctx, `SELECT r.id,data,w.id IS NOT NULL,video IS NOT NULL,coalesce(published,false),coalesce(native_playback,false),coalesce(w.selection,'') FROM quality_results r LEFT JOIN quality_works w ON r.id=w.id AND w.expires_at>now()`+where+` AND ($5::bigint=0 OR r.id<$5) ORDER BY r.id DESC LIMIT 100`, since, account, model, kind, before)
 	if err != nil {
 		return out, err
 	}
@@ -112,7 +113,7 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	for records.Next() {
 		var v qualityEntry
 		var data []byte
-		if err = records.Scan(&v.ID, &data, &v.HasWork, &v.Video, &v.Published, &v.NativePlayback); err != nil {
+		if err = records.Scan(&v.ID, &data, &v.HasWork, &v.Video, &v.Published, &v.NativePlayback, &v.Selection); err != nil {
 			return out, err
 		}
 		if err = json.Unmarshal(data, &v.QualityResult); err != nil {

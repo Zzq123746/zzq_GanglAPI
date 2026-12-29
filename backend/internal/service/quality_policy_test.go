@@ -358,3 +358,60 @@ func TestQualityAllMonitoredHolds(t *testing.T) {
 	cfg.Mode = "observe"
 	require.False(t, cfg.allMonitoredBlocked(a, g))
 }
+
+func TestQualityGalleryParticipation(t *testing.T) {
+	b := qualityBatch{queued: map[QualityKey]string{}, states: map[QualityKey]QualityState{}}
+	var art []qualityJob
+	add := func(id int64, model, verdict string, score int) QualityKey {
+		k := QualityKey{id, model, qualityArt}
+		b.states[k] = QualityState{QualityResult: QualityResult{QualityKey: k, Verdict: verdict, Score: score}}
+		art = append(art, qualityJob{key: k, interval: 180})
+		return k
+	}
+	scheduled := add(1, "a", "graded", 86)
+	initial := add(2, "a", "", 0)
+	single := add(3, "a", "graded", 99)
+	b.queued[single] = ""
+	add(4, "a", "error", 0)
+	add(5, "a", "waiting", 0)
+	add(6, "a", "graded", 54)
+	hold := add(7, "a", "graded", 91)
+	b.states[hold] = QualityState{Blocked: true}
+	all1, all2 := add(8, "b", "error", 0), add(9, "b", "graded", 92)
+	b.queued[all1], b.queued[all2] = "full", "full"
+	add(10, "c", "graded", 80) // The only account due for this model.
+	add(11, "a", "graded", 89)
+	b.states[QualityKey{11, "a", qualityFP}] = QualityState{Blocked: true}
+	b.planGallery(art)
+	require.Equal(t, map[QualityKey]bool{scheduled: true, initial: true, all1: true, all2: true}, b.candidates)
+	b.states[QualityKey{2, "a", qualityFP}] = QualityState{QualityResult: QualityResult{Verdict: "mismatch"}}
+	_, err := b.eligibleArt(context.Background(), art)
+	require.NoError(t, err)
+	require.NotContains(t, b.candidates, initial)
+	require.Contains(t, b.candidates, scheduled, "the other participant can still win this round")
+}
+
+func TestQualitySkipPelicanForFingerprintHolds(t *testing.T) {
+	const sol, astra = "gpt-6.2-sol", "gpt-6.3-astra"
+	one, two := QualityKey{69, sol, qualityFP}, QualityKey{69, astra, qualityFP}
+	b := qualityBatch{states: map[QualityKey]QualityState{}}
+	test := func() []qualityJob {
+		art, err := b.eligibleArt(context.Background(), []qualityJob{
+			{key: QualityKey{69, sol, qualityArt}}, {key: QualityKey{69, astra, qualityArt}},
+		})
+		require.NoError(t, err)
+		return art
+	}
+	b.states[one] = QualityState{QualityResult: QualityResult{Verdict: "mismatch"}}
+	jobs := test()
+	require.Len(t, jobs, 1, "a confirmed mismatch also skips generation in observe mode")
+	require.Equal(t, astra, jobs[0].key.Model)
+	b.states[one] = QualityState{QualityResult: QualityResult{Verdict: "match"}, Blocked: true, Good: 1}
+	require.Len(t, test(), 1, "a first passing recheck has not released the model yet")
+	b.states[two] = QualityState{Blocked: true, Wide: true}
+	require.Empty(t, test())
+	b.states[one] = QualityState{QualityResult: QualityResult{Verdict: "match"}}
+	b.states[two] = QualityState{QualityResult: QualityResult{Verdict: "uncertain"}}
+	b.states[QualityKey{69, sol, qualityArt}] = QualityState{Blocked: true, Wide: true}
+	require.Len(t, test(), 2, "allow independent pelican recovery and do not mistake low confidence for mismatch")
+}

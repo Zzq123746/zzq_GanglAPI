@@ -23,6 +23,8 @@ type qualityJob struct {
 }
 type qualityBatch struct {
 	qualitySettings
+	queued        map[QualityKey]string
+	candidates    map[QualityKey]bool
 	s             *QualityService
 	id            string
 	pool          int
@@ -168,18 +170,19 @@ func (b *qualityBatch) pressure(ctx context.Context) int {
 	return rate
 }
 func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, error) {
-	rows, err := b.s.db.QueryContext(ctx, "SELECT account_id,model,kind FROM quality_queue")
+	rows, err := b.s.db.QueryContext(ctx, "SELECT account_id,model,kind,full_run FROM quality_queue")
 	if err != nil {
 		return nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	forced := map[QualityKey]bool{}
+	b.queued = map[QualityKey]string{}
 	for rows.Next() {
 		var k QualityKey
-		if err = rows.Scan(&k.Account, &k.Model, &k.Kind); err != nil {
+		var fullRun string
+		if err = rows.Scan(&k.Account, &k.Model, &k.Kind, &fullRun); err != nil {
 			return nil, nil, err
 		}
-		forced[k] = true
+		b.queued[k] = fullRun
 	}
 	if err = rows.Err(); err != nil {
 		return nil, nil, err
@@ -206,7 +209,7 @@ func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, er
 				if kind == qualityArt {
 					minutes = rule.Pelican
 				}
-				force := forced[k]
+				_, force := b.queued[k]
 				if !force && ((minutes == 0 && !v.Blocked) || v.Next.After(now)) {
 					continue
 				}
@@ -222,6 +225,39 @@ func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, er
 	b.pool = len(b.limits)
 	return fp, art, nil
 }
+
+// Run once after all fingerprint workers have finished. Keep fingerprint
+// recovery probes independent from any pelican hold, and discard rather than
+// defer a manual pelican request for a known mismatched model.
+func (b *qualityBatch) eligibleArt(ctx context.Context, jobs []qualityJob) ([]qualityJob, error) {
+	if len(jobs) == 0 {
+		return nil, nil
+	}
+	wide := make(map[int64]bool)
+	for k, state := range b.states {
+		if k.Kind == qualityFP && state.Blocked && state.Wide {
+			wide[k.Account] = true
+		}
+	}
+	ready := jobs[:0]
+	for _, job := range jobs {
+		k := job.key
+		fp := b.states[QualityKey{k.Account, k.Model, qualityFP}]
+		if !wide[k.Account] && !fp.Blocked && fp.Verdict != "mismatch" {
+			ready = append(ready, job)
+			continue
+		}
+		delete(b.candidates, k)
+		if run, queued := b.queued[k]; queued {
+			if _, err := b.s.db.ExecContext(ctx, `DELETE FROM quality_queue WHERE account_id=$1 AND model=$2 AND kind='pelican' AND full_run=$3
+ AND EXISTS (SELECT FROM quality_config WHERE id=1 AND revision=$4)`, k.Account, k.Model, run, b.Revision); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return ready, nil
+}
+
 func (b *qualityBatch) run(ctx context.Context, jobs []qualityJob, n int, fn func(qualityJob) error) error {
 	var wg sync.WaitGroup
 	errs := make(chan error, 1)
@@ -337,6 +373,9 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		c.Parallel = 1
 		c.Generation = 1
 	}
+	// Determine round membership before fingerprint rechecks can clear a
+	// previous hold. A new mismatch then only disqualifies that entry.
+	b.planGallery(art)
 	if len(fp) > 0 {
 		if rate < c.Busy {
 			s.status(ctx, "Dubias 指纹检测中")
@@ -347,11 +386,9 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 			return err
 		}
 	}
-	// Never use an account with an unresolved fingerprint mismatch for generation.
-	art = slices.DeleteFunc(art, func(j qualityJob) bool {
-		v := b.get(QualityKey{j.a.ID, j.key.Model, qualityFP})
-		return v.Blocked || v.Verdict == "mismatch"
-	})
+	if art, err = b.eligibleArt(ctx, art); err != nil {
+		return err
+	}
 	if len(art) > 0 && b.pressure(ctx) < c.Busy {
 		graders := b.graderPool(ctx)
 		s.status(ctx, "鹈鹕动画生成与评分中")
@@ -360,18 +397,12 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		}); err != nil {
 			return err
 		}
+		if err = b.finishGallery(ctx, art); err != nil {
+			return err
+		}
 		if len(graders) == 0 || len(graders) == 1 && !slices.ContainsFunc(art, func(t qualityJob) bool { return t.key.Account != graders[0].account }) {
 			s.status(ctx, "等待其他账号通过 Dubias 指纹检测")
 			return nil
-		}
-		_, err = s.db.ExecContext(ctx, `UPDATE quality_works SET published=true WHERE id IN (
- SELECT DISTINCT ON (r.model) r.id FROM quality_results r JOIN quality_works w USING(id)
- WHERE r.batch=$1 AND EXISTS(SELECT 1 FROM quality_config WHERE revision=$2)
- AND NOT EXISTS(SELECT 1 FROM quality_works live WHERE live.batch=r.batch AND live.model=r.model AND live.published)
- AND r.data->>'Verdict'='graded' AND (r.data->>'Score')::int>=60 AND w.video IS NOT NULL AND w.expires_at>now()
- ORDER BY r.model,(r.data->>'Score')::int DESC,r.id)`, b.id, b.Revision)
-		if err != nil {
-			return err
 		}
 	}
 	s.status(ctx, "本轮已完成")

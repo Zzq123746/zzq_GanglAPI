@@ -61,7 +61,7 @@
           ＋ 添加模型
         </button>
       </div>
-      <p>按照下方顺序展示。每个模型每批取一份最高合格作品，最多保留最近 10 条，作品 48 小时后清除。</p>
+      <p>按照下方顺序展示。定时检测或「检测全部」整轮结束后，每个模型仅发布一份最高分合格作品。单号、所选账号和异常复检不自动展示。每个模型最多显示最近 10 条，作品 48 小时后清除。</p>
       <datalist id="quality-bank-models">
         <option v-for="name in bank" :key="name" :value="name" />
       </datalist>

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	lmfpd "github.com/Ikaleio/dubias/sdk/go"
+	"github.com/google/uuid"
 )
 
 type QualityService struct {
@@ -317,12 +318,22 @@ func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int
 		return err
 	}
 	if w != nil && len(w.html) > 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO quality_works(id,batch,model,html,video,poster) VALUES($1,$2,$3,$4,$5,$6)`, id, b.id, r.Model, w.html, w.video, w.poster); err != nil {
+		selection := "manual"
+		if b.candidates[r.QualityKey] {
+			selection = "pending"
+		} else if len(b.candidates) > 0 {
+			// A spot check sharing the batch cannot preempt a winner.
+			selection = "other"
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO quality_works(id,batch,model,html,video,poster,selection) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, b.id, r.Model, w.html, w.video, w.poster, selection); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM quality_queue WHERE account_id=$1 AND model=$2 AND kind=$3", r.Account, r.Model, r.Kind); err != nil {
-		return err
+	// A newly queued full run must survive a concurrent scheduled probe.
+	if run, ok := b.queued[r.QualityKey]; ok {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM quality_queue WHERE account_id=$1 AND model=$2 AND kind=$3 AND full_run=$4", r.Account, r.Model, r.Kind, run); err != nil {
+			return err
+		}
 	}
 	old := b.get(r.QualityKey)
 	v := b.Config.transition(old, r, interval)
@@ -378,6 +389,7 @@ type QualityAction struct {
 	Accounts            []int64
 	ID                  int64
 	Wide                bool
+	All                 bool
 }
 
 func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
@@ -395,7 +407,11 @@ func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
 		return err
 	}
 	var runnable map[int64]*Account
+	var fullRun string
 	if a.Action == "run" {
+		if a.All && len(a.Accounts) > 1 {
+			fullRun = uuid.NewString()
+		}
 		pool, e := s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI)
 		if e != nil {
 			return e
@@ -441,7 +457,8 @@ func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
 						if a.Kind != "" && a.Kind != kind {
 							continue
 						}
-						if _, err = tx.ExecContext(ctx, `INSERT INTO quality_queue VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, id, m.Model, kind); err != nil {
+						if _, err = tx.ExecContext(ctx, `INSERT INTO quality_queue(account_id,model,kind,full_run) VALUES($1,$2,$3,$4)
+ ON CONFLICT(account_id,model,kind) DO UPDATE SET full_run=excluded.full_run WHERE excluded.full_run<>''`, id, m.Model, kind, fullRun); err != nil {
 							return err
 						}
 					}
@@ -465,9 +482,9 @@ func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
 	case "resume":
 		_, err = tx.ExecContext(ctx, "UPDATE quality_config SET breaker=false,resumed_at=now()")
 	case "hide", "publish", "delete":
-		var batch, model string
+		var batch, model, selection string
 		var valid bool
-		if err = tx.QueryRowContext(ctx, `SELECT w.batch,w.model,w.video IS NOT NULL AND r.data->>'Verdict'='graded' AND (r.data->>'Score')::int>=60 FROM quality_works w JOIN quality_results r USING(id) WHERE id=$1 AND expires_at>now() FOR UPDATE OF w`, a.ID).Scan(&batch, &model, &valid); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT w.batch,w.model,w.selection,w.video IS NOT NULL AND r.data->>'Verdict'='graded' AND (r.data->>'Score')::int>=60 FROM quality_works w JOIN quality_results r USING(id) WHERE id=$1 AND expires_at>now() FOR UPDATE OF w`, a.ID).Scan(&batch, &model, &selection, &valid); err != nil {
 			return err
 		}
 		switch a.Action {
@@ -476,6 +493,9 @@ func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
 		case "hide":
 			_, err = tx.ExecContext(ctx, "UPDATE quality_works SET published=false WHERE id=$1", a.ID)
 		case "publish":
+			if selection == "pending" || selection == "other" {
+				return errors.New("整轮结束后仅可展示该模型的最高分合格作品")
+			}
 			if !valid {
 				return errors.New("作品未通过评分")
 			}

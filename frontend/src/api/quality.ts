@@ -76,6 +76,7 @@ export interface State extends QualityResult {
 }
 export interface Entry extends QualityResult {
   ID: number
+  Selection?: 'manual' | 'pending' | 'winner' | 'other' | ''
   HasWork: boolean
   Video: boolean
   Published: boolean
