@@ -9,6 +9,19 @@
           </p>
         </div>
         <div class="actions">
+          <div v-if="data" class="flex items-center gap-2 pr-2">
+            <span id="quality-visibility-label">用户端降智监测</span>
+            <Toggle
+              :model-value="data.GalleryEnabled"
+              :disabled="busy"
+              aria-labelledby="quality-visibility-label"
+              aria-describedby="quality-visibility-state"
+              @update:model-value="setVisibility"
+            />
+            <span id="quality-visibility-state" class="text-xs" :class="{ ok: data.GalleryEnabled }">
+              {{ data.GalleryEnabled ? '已开启' : '已关闭' }}
+            </span>
+          </div>
           <button :disabled="busy" @click="load()">刷新</button>
           <button class="primary" @click="tab = '设置'">监测设置</button>
         </div>
@@ -362,6 +375,8 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import QualityVideo from '@/components/common/QualityVideo.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import { useAppStore } from '@/stores/app'
 import QualitySettings from './QualitySettings.vue'
 import apiClient from '@/api/client'
 import {
@@ -372,6 +387,7 @@ import {
   type QualityResult
 } from '@/api/quality'
 
+const appStore = useAppStore()
 const tabs = ['账号检测', '检测记录', '鹈鹕作品', '评分模板', '设置']
 const tab = ref(tabs[0])
 const kinds: Record<string, string> = {
@@ -585,6 +601,25 @@ async function load() {
     if (version === seq) report(e)
   }
 }
+async function setVisibility(enabled: boolean) {
+  if (busy.value || !data.value) return
+  busy.value = true
+  ++seq // Ignore any dashboard read that started before this change.
+  try {
+    const result = await apiClient.put<{ enabled: boolean }>('/admin/quality/visibility', { enabled })
+    data.value.GalleryEnabled = result.data.enabled
+    failed.value = false
+    message.value = result.data.enabled
+      ? '用户端降智监测已开启，仅展示标记为「用户可见」的模型。'
+      : '已隐藏用户端入口并关闭作品访问，后台监测不受影响。'
+    if (appStore.cachedPublicSettings) appStore.cachedPublicSettings.quality_gallery_enabled = result.data.enabled
+    await appStore.fetchPublicSettings(true)
+  } catch (error) {
+    report(error)
+  } finally {
+    busy.value = false
+  }
+}
 async function action(body: object, confirmation = '', put = false) {
   if (busy.value || (confirmation && !window.confirm(confirmation))) return
   busy.value = true
@@ -785,7 +820,7 @@ onUnmounted(() => window.clearInterval(timer))
   gap: 7px;
   min-height: 36px;
 }
-.quality button,
+.quality button:not([role='switch']),
 .quality .upload,
 .quality input:not([type='checkbox'], [type='file']),
 .quality select,
@@ -837,7 +872,7 @@ onUnmounted(() => window.clearInterval(timer))
   color: var(--accent);
 }
 .quality button[aria-pressed='true'],
-.quality button:enabled:hover,
+.quality button:not([role='switch']):enabled:hover,
 .quality .upload:hover {
   background: var(--soft);
   color: var(--accent);

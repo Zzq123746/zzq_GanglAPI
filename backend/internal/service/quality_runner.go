@@ -34,9 +34,9 @@ type qualityBatch struct {
 	render, grade chan struct{}
 }
 
-func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyService) *QualityService {
+func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyService, site *SettingService) *QualityService {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &QualityService{db: db, tester: tester, slots: slots, cancel: cancel}
+	s := &QualityService{db: db, tester: tester, slots: slots, site: site, cancel: cancel}
 	if err := s.refresh(ctx); err != nil {
 		slog.Warn("quality gate initialization failed", "error", err)
 	}

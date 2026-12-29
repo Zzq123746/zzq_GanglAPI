@@ -15,6 +15,19 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
+type qualitySwitchRepo struct {
+	SettingRepository
+	values map[string]string
+}
+
+func (r *qualitySwitchRepo) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return r.values, nil
+}
+func (r *qualitySwitchRepo) Set(_ context.Context, key, value string) error {
+	r.values[key] = value
+	return nil
+}
+
 type qualityMockPool struct{ AccountRepository }
 
 func (qualityMockPool) ListByPlatform(context.Context, string) ([]Account, error) {
@@ -38,7 +51,10 @@ func TestQualityPostgres(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
-	s := &QualityService{db: db, tester: &AccountTestService{accountRepo: qualityMockPool{}}}
+	site := NewSettingService(&qualitySwitchRepo{values: map[string]string{}}, nil)
+	invalidations := 0
+	site.SetOnUpdateCallback(func() { invalidations++ })
+	s := &QualityService{db: db, site: site, tester: &AccountTestService{accountRepo: qualityMockPool{}}}
 	old := activeQualityGates.Load()
 	defer activeQualityGates.Store(old)
 	cfg := defaultQualityConfig()
@@ -51,6 +67,29 @@ func TestQualityPostgres(t *testing.T) {
 		require.NoError(t, b.record(ctx, r, 60, &qualityWork{html: []byte("secret"), video: []byte("video"), poster: []byte("poster")}))
 		require.NoError(t, s.Action(ctx, QualityAction{Action: "publish", ID: int64(i)}))
 	}
+	// Existing published works must stay private until an administrator opts in.
+	checkPrivate := func() {
+		t.Helper()
+		_, e := s.Gallery(ctx)
+		require.ErrorIs(t, e, ErrQualityGalleryDisabled)
+		for _, kind := range []string{"video", "poster"} {
+			_, _, e = s.Media(ctx, 11, kind, false)
+			require.ErrorIs(t, e, ErrQualityGalleryDisabled)
+			_, _, e = s.Media(ctx, 11, kind, true)
+			require.NoError(t, e)
+		}
+	}
+	checkPrivate()
+	require.NoError(t, s.SetGalleryEnabled(ctx, true))
+	require.NoError(t, s.SetGalleryEnabled(ctx, false))
+	checkPrivate()
+	require.NoError(t, s.SetGalleryEnabled(ctx, true))
+	require.Equal(t, 3, invalidations)
+	dashboard, e := s.Dashboard(ctx, 1, 0, 0, "", "")
+	require.NoError(t, e)
+	require.True(t, dashboard.GalleryEnabled)
+	require.Equal(t, b.Revision, dashboard.Revision)
+	require.Equal(t, cfg, dashboard.Config)
 	gallery, err := s.Gallery(ctx)
 	require.NoError(t, err)
 	require.Len(t, gallery, 1)

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -69,17 +70,42 @@ func (h *ScheduledTestHandler) Quality(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
+
+func (h *ScheduledTestHandler) QualityVisibility(c *gin.Context) {
+	ctx := c.Request.Context()
+	if adminaccess.RestrictedFromContext(ctx) != nil {
+		response.Forbidden(c, "Administrator access required")
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Enabled == nil {
+		response.BadRequest(c, "请明确指定用户端可见状态")
+		return
+	}
+	if h.probes == nil || h.probes.Quality == nil || h.probes.Quality.SetGalleryEnabled(ctx, *req.Enabled) != nil {
+		response.InternalError(c, "用户端展示设置保存失败")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"enabled": *req.Enabled})
+}
+
 func (h *ScheduledTestHandler) Gallery(c *gin.Context) {
 	if h.probes == nil || h.probes.Quality == nil {
 		response.InternalError(c, "监测服务未启动")
 		return
 	}
+	c.Header("Cache-Control", "private, no-store")
 	v, err := h.probes.Quality.Gallery(c.Request.Context())
+	if errors.Is(err, service.ErrQualityGalleryDisabled) {
+		c.Status(http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		response.InternalError(c, "作品读取失败")
 		return
 	}
-	c.Header("Cache-Control", "private, no-store")
 	c.JSON(http.StatusOK, v)
 }
 func (h *ScheduledTestHandler) QualityMedia(admin bool) gin.HandlerFunc {

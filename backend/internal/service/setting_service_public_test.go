@@ -352,3 +352,27 @@ func TestSettingService_GetPublicSettings_MCPEnabledFollowsExplicitPublicURL(t *
 		require.Contains(t, string(encoded), fmt.Sprintf(`"mcp_enabled":%t`, tc.want))
 	}
 }
+
+func TestQualityGalleryVisibility(t *testing.T) {
+	ctx := context.Background()
+	repo := &settingPublicRepoStub{values: map[string]string{}}
+	site := NewSettingService(repo, &config.Config{})
+	q := &QualityService{site: site}
+	for _, value := range []string{"", "false", "true", "invalid"} {
+		if value != "" {
+			repo.values[SettingKeyQualityGalleryEnabled] = value
+		}
+		settings, err := site.GetPublicSettings(ctx)
+		require.NoError(t, err)
+		payload, err := site.GetPublicSettingsForInjection(ctx)
+		require.NoError(t, err)
+		injected, ok := payload.(*PublicSettingsInjectionPayload)
+		require.True(t, ok)
+		require.Equal(t, value == "true", settings.QualityGalleryEnabled)
+		require.Equal(t, settings.QualityGalleryEnabled, injected.QualityGalleryEnabled)
+		require.Equal(t, settings.QualityGalleryEnabled, q.galleryEnabled(ctx))
+	}
+	repo.values[SettingKeyQualityGalleryEnabled] = "true"
+	repo.err = fmt.Errorf("unavailable")
+	require.False(t, q.galleryEnabled(ctx))
+}

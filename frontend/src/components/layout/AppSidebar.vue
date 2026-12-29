@@ -714,6 +714,7 @@ const ChevronDownIcon = {
 const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
+const flagQualityGallery = makeSidebarFlag(FeatureFlags.qualityGallery)
 const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
 const flagSubscriptionReferrals = () =>
   flagSubscription() && isFeatureFlagEnabled(FeatureFlags.subscriptionReferrals)
@@ -742,7 +743,7 @@ function channelNavItems(): NavItem[] {
   return [
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
-    { path: '/quality', label: t('nav.quality'), icon: PelicanIcon },
+    { path: '/quality', label: t('nav.quality'), icon: PelicanIcon, featureFlag: flagQualityGallery },
   ]
 }
 

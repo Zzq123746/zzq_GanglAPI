@@ -99,6 +99,11 @@ export const FeatureFlags = {
     mode: 'opt-out',
     label: 'Channel Monitor',
   }),
+  qualityGallery: defineFlag({
+    key: 'quality_gallery_enabled',
+    mode: 'opt-in',
+    label: 'Model quality gallery',
+  }),
   availableChannels: defineFlag({
     key: 'available_channels_enabled',
     mode: 'opt-in',

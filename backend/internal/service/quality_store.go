@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 )
 
 type QualityService struct {
+	site      *SettingService
 	db        *sql.DB
 	tester    *AccountTestService
 	slots     *ConcurrencyService
@@ -22,6 +24,32 @@ type QualityService struct {
 	detector  *lmfpd.Detector
 	bank      map[string]bool
 }
+
+var ErrQualityGalleryDisabled = errors.New("quality gallery disabled")
+
+// Visibility is independent of the monitoring revision, queue and model selection.
+// Check it on each user request, including direct requests for previously published media.
+func (s *QualityService) galleryEnabled(ctx context.Context) bool {
+	if s.site == nil || s.site.settingRepo == nil {
+		return false
+	}
+	values, err := s.site.settingRepo.GetMultiple(ctx, []string{SettingKeyQualityGalleryEnabled})
+	return err == nil && values[SettingKeyQualityGalleryEnabled] == "true"
+}
+
+func (s *QualityService) SetGalleryEnabled(ctx context.Context, enabled bool) error {
+	if s.site == nil || s.site.settingRepo == nil {
+		return errors.New("settings unavailable")
+	}
+	if err := s.site.settingRepo.Set(ctx, SettingKeyQualityGalleryEnabled, strconv.FormatBool(enabled)); err != nil {
+		return err
+	}
+	if s.site.onUpdate != nil {
+		s.site.onUpdate()
+	}
+	return nil
+}
+
 type qualitySettings struct {
 	Config   QualityConfig
 	Revision int64

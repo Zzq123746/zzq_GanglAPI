@@ -77,6 +77,7 @@ export interface Entry extends QualityResult {
   Published: boolean
 }
 export interface QualityData {
+  GalleryEnabled: boolean
   Config: QualityConfig
   Revision: number
   Activity: string

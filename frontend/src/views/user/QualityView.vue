@@ -47,7 +47,9 @@
   </AppLayout>
 </template>
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppStore } from '@/stores/app'
 import { useI18n } from 'vue-i18n'
 import apiClient from '@/api/client'
 import { qualityTime, type QualityRow } from '@/api/quality'
@@ -56,17 +58,39 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import QualityVideo from '@/components/common/QualityVideo.vue'
 
 const { t } = useI18n()
+const router = useRouter()
+const appStore = useAppStore()
 const rows = ref<QualityRow[]>([])
 const failed = ref(false)
 const loading = ref(true)
 let timer: number
+let closed = false
+function leaveGallery() {
+  if (closed) return
+  closed = true
+  rows.value = []
+  void router.replace('/dashboard')
+}
+watch(
+  () => appStore.cachedPublicSettings?.quality_gallery_enabled,
+  (enabled) => {
+    if (enabled === false) leaveGallery()
+  }
+)
 async function load() {
-  if (document.hidden) return
+  if (closed || document.hidden) return
   try {
     const { data } = await apiClient.get<QualityRow[]>('/quality')
+    if (closed) return
     rows.value = data
     failed.value = false
-  } catch {
+  } catch (error) {
+    if (closed) return
+    if ((error as { status?: number })?.status === 404) {
+      leaveGallery()
+      void appStore.fetchPublicSettings(true)
+      return
+    }
     failed.value = true
   } finally {
     loading.value = false
@@ -78,6 +102,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', load)
 })
 onUnmounted(() => {
+  closed = true
   window.clearInterval(timer)
   document.removeEventListener('visibilitychange', load)
 })

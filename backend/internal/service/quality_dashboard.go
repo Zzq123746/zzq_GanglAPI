@@ -25,6 +25,7 @@ type qualityPoint struct {
 	Average                                  float64
 }
 type QualityDashboard struct {
+	GalleryEnabled bool
 	qualitySettings
 	Accounts     []qualityAccount
 	Groups       map[int64]string
@@ -36,7 +37,7 @@ type QualityDashboard struct {
 }
 
 func (s *QualityService) Dashboard(ctx context.Context, days int, account, before int64, model, kind string) (QualityDashboard, error) {
-	out := QualityDashboard{Accounts: []qualityAccount{}, Groups: map[int64]string{}, States: []QualityState{}, Templates: []QualityTemplate{}, History: []qualityEntry{}, Trend: []qualityPoint{}}
+	out := QualityDashboard{GalleryEnabled: s.galleryEnabled(ctx), Accounts: []qualityAccount{}, Groups: map[int64]string{}, States: []QualityState{}, Templates: []QualityTemplate{}, History: []qualityEntry{}, Trend: []qualityPoint{}}
 	var err error
 	if out.qualitySettings, err = s.settings(ctx); err != nil {
 		return out, err
@@ -151,6 +152,9 @@ type QualityRow struct {
 }
 
 func (s *QualityService) Gallery(ctx context.Context) ([]QualityRow, error) {
+	if !s.galleryEnabled(ctx) {
+		return nil, ErrQualityGalleryDisabled
+	}
 	cfg, err := s.settings(ctx)
 	if err != nil {
 		return nil, err

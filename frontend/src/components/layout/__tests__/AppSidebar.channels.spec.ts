@@ -71,6 +71,20 @@ describe('channel navigation', () => {
     expect(links().includes('/admin/channels/monitor')).toBe(isAdmin)
   })
 
+  it.each([true, false])('requires opt-in for user quality, keeping the admin link independent (admin=%s)', async (isAdmin) => {
+    auth.isAdmin = isAdmin
+    const links = renderLinks()
+    expect(links()).not.toContain('/quality')
+    expect(links().includes('/admin/quality')).toBe(isAdmin)
+    Object.assign(app.cachedPublicSettings, { quality_gallery_enabled: true, channel_monitor_enabled: false })
+    await nextTick()
+    expect(links().filter(link => link === '/quality')).toHaveLength(1)
+    Object.assign(app.cachedPublicSettings, { quality_gallery_enabled: false })
+    await nextTick()
+    expect(links()).not.toContain('/quality')
+    expect(links().includes('/admin/quality')).toBe(isAdmin)
+  })
+
   it('keeps one copy of each link in the full admin sidebar', () => {
     auth.isSimpleMode = false
     const links = renderLinks()

@@ -30,6 +30,7 @@ const appStore = vi.hoisted(() => ({
     model_plaza_admin_only?: boolean
     model_plaza_require_auth?: boolean
     available_channels_enabled?: boolean
+    quality_gallery_enabled?: boolean
     custom_menu_items?: []
   },
   fetchPublicSettings: vi.fn(),
@@ -207,6 +208,7 @@ describe('feature route guard', () => {
       '/admin/settings',
     ],
     ['subscription', { requiresSubscription: true }, { subscription_enabled: false }, '/dashboard'],
+    ['quality gallery', { requiresQualityGallery: true }, { quality_gallery_enabled: false }, '/dashboard'],
     ['available channels', { requiresAvailableChannels: true }, { available_channels_enabled: false }, '/dashboard'],
   ])('redirects when loaded settings explicitly disable %s', async (_name, meta, settings, target) => {
     authStore.isAdmin = meta.requiresRiskControl === true
@@ -219,6 +221,17 @@ describe('feature route guard', () => {
     expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledOnce()
     expect(next).toHaveBeenCalledWith(target)
+  })
+
+  it.each([true, false, undefined])('guards the quality gallery on direct navigation when set to %s', async (enabled) => {
+    appStore.fetchPublicSettings.mockImplementation(async () => {
+      appStore.cachedPublicSettings = { quality_gallery_enabled: enabled }
+      appStore.publicSettingsLoaded = true
+    })
+    const { navigation, next } = runGuard({ requiresQualityGallery: true }, '/quality')
+    await navigation
+    expect(appStore.fetchPublicSettings).toHaveBeenCalledOnce()
+    expect(next.mock.calls).toEqual([enabled ? [] : ['/dashboard']])
   })
 
   it.each([

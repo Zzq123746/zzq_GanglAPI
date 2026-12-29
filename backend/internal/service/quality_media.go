@@ -122,6 +122,9 @@ func (s *QualityService) AddTemplate(ctx context.Context, v QualityTemplate, vid
 	return err
 }
 func (s *QualityService) Media(ctx context.Context, id int64, kind string, admin bool) ([]byte, string, error) {
+	if !admin && !s.galleryEnabled(ctx) {
+		return nil, "", ErrQualityGalleryDisabled
+	}
 	var data []byte
 	if admin && kind == "template" {
 		if id < 0 && id >= -3 {

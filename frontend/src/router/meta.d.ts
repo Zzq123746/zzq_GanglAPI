@@ -64,6 +64,9 @@ declare module 'vue-router' {
     /** Whether this route requires the Available Channels feature to be enabled */
     requiresAvailableChannels?: boolean
 
+    /** Require explicit administrator opt-in to the user gallery. */
+    requiresQualityGallery?: boolean
+
     /**
      * i18n key for the page title
      */

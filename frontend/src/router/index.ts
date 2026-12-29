@@ -549,7 +549,7 @@ const routes: RouteRecordRaw[] = [
     path: '/quality',
     name: 'ModelQuality',
     component: () => import('@/views/user/QualityView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: false, title: 'Model Quality', titleKey: 'nav.quality' }
+    meta: { requiresAuth: true, requiresAdmin: false, requiresQualityGallery: true, title: 'Model Quality', titleKey: 'nav.quality' }
   },
   {
     path: '/admin/quality',
@@ -980,7 +980,8 @@ router.beforeEach(async (to, _from, next) => {
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
   if (
-    (to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription || to.meta.requiresAvailableChannels) &&
+    (to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription ||
+      to.meta.requiresAvailableChannels || to.meta.requiresQualityGallery) &&
     !appStore.publicSettingsLoaded
   ) {
     try {
@@ -991,8 +992,8 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (
-    to.meta.requiresAvailableChannels &&
-    !resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.availableChannels)
+    (to.meta.requiresAvailableChannels && !resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.availableChannels)) ||
+    (to.meta.requiresQualityGallery && !resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.qualityGallery))
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     return

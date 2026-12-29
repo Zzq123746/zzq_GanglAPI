@@ -445,6 +445,7 @@ type PublicSettings struct {
 	ChannelMonitorHideUserRanking        bool   `json:"channel_monitor_hide_user_ranking"`
 
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
+	QualityGalleryEnabled    bool `json:"quality_gallery_enabled"`
 
 	SubscriptionEnabled bool `json:"subscription_enabled"`
 
