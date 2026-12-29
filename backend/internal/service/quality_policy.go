@@ -126,13 +126,16 @@ type QualityKey struct {
 }
 type QualityResult struct {
 	QualityKey
-	Upgraded                                                        bool `json:",omitempty"`
+	Threshold                                                       int    `json:",omitempty"`
+	Comparison                                                      string `json:",omitempty"`
+	Upgraded                                                        bool   `json:",omitempty"`
 	Batch, Verdict, Reason, Expected, Prediction, Evidence, Version string
 	Confidence                                                      float64
 	Valid, Score                                                    int
 	Parts                                                           []int
 	Judge                                                           int64
 	JudgeModel                                                      string `json:",omitempty"`
+	GradeRetry                                                      string `json:",omitempty"`
 	Created                                                         time.Time
 }
 type QualityState struct {
@@ -223,8 +226,7 @@ type qualityGates map[qualityGate]int
 
 var activeQualityGates atomic.Pointer[qualityGates]
 
-// Only an account-wide suspension can change the account-level filter.
-// Blocking every currently monitored model may still leave other routes.
+// Includes explicit account holds and derived holds on all monitored models.
 func QualityPausedAccountIDs() []int64 {
 	var ids []int64
 	if gates := activeQualityGates.Load(); gates != nil {
@@ -246,11 +248,35 @@ func qualityRestriction(a *Account, model string) int {
 	if g == nil || len(*g) == 0 || a == nil {
 		return 0
 	}
-	level := (*g)[qualityGate{a.ID, "*"}]
+	return g.restriction(a, model)
+}
+
+func (g qualityGates) restriction(a *Account, model string) int {
+	level := g[qualityGate{a.ID, "*"}]
 	if model != "" {
-		level = max(level, max((*g)[qualityGate{a.ID, model}], (*g)[qualityGate{a.ID, qualityExpected(a, model)}]))
+		level = max(level, max(g[qualityGate{a.ID, model}], g[qualityGate{a.ID, qualityExpected(a, model)}]))
 	}
 	return level
+}
+
+// Evaluate the monitored set independently of transient quota and load.
+// Derive the wildcard on each refresh so the first recovery removes it.
+func (c QualityConfig) allMonitoredBlocked(a *Account, g qualityGates) bool {
+	rule := c.rule(a)
+	if c.Mode != "auto" || rule.Disabled || a.IsCredentialShadow() {
+		return false
+	}
+	monitored := false
+	for _, m := range c.Models {
+		if len(rule.Models) > 0 && !slices.Contains(rule.Models, m.Model) || !a.IsModelSupported(m.Model) {
+			continue
+		}
+		if g.restriction(a, m.Model) < 2 {
+			return false
+		}
+		monitored = true
+	}
+	return monitored
 }
 
 func qualityPriority(a *Account, model string) *Account {

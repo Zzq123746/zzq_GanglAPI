@@ -14,6 +14,7 @@ it('updates live limits independently, keeps the last good snapshot and stops po
   const limit = { Model: 'gpt-6.3-astra', Kind: 'fingerprint', Blocked: true, Wide: false }
   get.mockResolvedValueOnce({ data: { 190: [limit] } })
     .mockRejectedValueOnce(new Error('transient'))
+    .mockResolvedValueOnce({ data: { 190: [{ ...limit, AllModels: true }] } })
     .mockResolvedValueOnce({ data: { 190: [{ ...limit, Wide: true }] } })
     .mockResolvedValueOnce({ data: {} })
   const wrapper = mount(defineComponent({
@@ -31,6 +32,8 @@ it('updates live limits independently, keeps the last good snapshot and stops po
     hidden = false
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
+    expect(sync).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(sync).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(5000)
     expect(wrapper.text()).toBe('')

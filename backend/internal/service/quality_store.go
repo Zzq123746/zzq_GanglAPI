@@ -112,7 +112,7 @@ func (s *QualityService) Configure(ctx context.Context, c QualityConfig, revisio
 // evidence in quality_results and leave manual and animation holds alone.
 func reconcileQualityOrder(ctx context.Context, tx *sql.Tx, c QualityConfig) error {
 	rows, err := tx.QueryContext(ctx, `SELECT data FROM quality_states
- WHERE kind='fingerprint' AND (data->>'Verdict'='mismatch' OR data->>'Upgraded'='true') FOR UPDATE`)
+ WHERE kind='fingerprint' AND data->>'Verdict' IN ('match','mismatch','uncertain') FOR UPDATE`)
 	if err != nil {
 		return err
 	}
@@ -128,20 +128,31 @@ func reconcileQualityOrder(ctx context.Context, tx *sql.Tx, c QualityConfig) err
 		if err = json.Unmarshal(data, &v); err != nil {
 			return err
 		}
-		ok := v.Valid == 3 && v.Confidence >= float64(c.Confidence) && c.acceptsUpgrade(v.Expected, v.Prediction)
+		if v.Expected == "" || v.Prediction == "" || v.Valid != 3 || v.Confidence <= 0 {
+			continue
+		}
+		comparison := c.compareFingerprint(v.Expected, v.Prediction)
+		confident := v.Confidence >= float64(c.Confidence)
+		compatible := comparison == "same" || comparison == "upgrade"
 		switch {
-		case ok && v.Verdict == "mismatch" && v.Next.After(now):
+		case v.Verdict == "uncertain" && confident && compatible && !v.Blocked && v.Next.After(now):
+			// A still-current low-confidence result may now pass. Keep the
+			// original deadline and never count a settings save as a recovery.
+			v.Verdict, v.Upgraded, v.Reason = "match", comparison == "upgrade", "按新规则匹配"
+			v.Bad, v.Good = 0, 0
+		case confident && comparison == "upgrade" && v.Verdict == "mismatch" && v.Next.After(now):
 			v.Verdict, v.Upgraded, v.Reason = "match", true, qualityUpgradeReason
 			v.Blocked, v.Wide, v.Reduced = false, false, false
 			v.Bad, v.Good = 0, 0
-		case !ok && v.Upgraded:
+		case v.Verdict == "match" && (!confident || !compatible):
 			// Tightening a rule should request fresh evidence, not impose
 			// a new automatic hold based on an old prediction.
 			v.Verdict, v.Upgraded, v.Reason = "uncertain", false, "指纹规则已更改，待重新检测"
-			v.Next, v.Good = now, 0
+			v.Next, v.Good, v.GradeUntil = now, 0, time.Time{}
 		default:
 			continue
 		}
+		v.Threshold, v.Comparison = c.Confidence, comparison
 		changed = append(changed, v)
 	}
 	if err = rows.Err(); err != nil {
@@ -181,6 +192,7 @@ func (s *QualityService) states(ctx context.Context) (map[QualityKey]QualityStat
 type QualityLimit struct {
 	Model, Kind   string
 	Wide, Blocked bool
+	AllModels     bool `json:",omitempty"`
 }
 
 // Limits shares the immutable snapshot built for the scheduler. Reads from
@@ -226,8 +238,49 @@ func (s *QualityService) refresh(ctx context.Context) error {
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	if err = s.addAllModelHolds(ctx, g, limits); err != nil {
+		return err
+	}
 	activeQualityGates.Store(&g)
 	s.limits = limits
+	return nil
+}
+
+// The scheduler and account switch use the same immutable snapshot. Do not
+// write accounts.schedulable: it is the manual switch and also guards probes.
+func (s *QualityService) addAllModelHolds(ctx context.Context, g qualityGates, limits map[int64][]QualityLimit) error {
+	var ids []int64
+	for id, holds := range limits {
+		if g[qualityGate{id, "*"}] == 2 {
+			continue
+		}
+		for _, h := range holds {
+			if h.Blocked && h.Kind != qualityManual {
+				ids = append(ids, id)
+				break
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	settings, err := s.settings(ctx)
+	if err != nil {
+		return err
+	}
+	accounts, err := s.tester.accountRepo.GetByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, a := range accounts {
+		if a == nil || !settings.Config.allMonitoredBlocked(a, g) {
+			continue
+		}
+		g[qualityGate{a.ID, "*"}] = 2
+		for i, h := range limits[a.ID] {
+			limits[a.ID][i].AllModels = h.Blocked
+		}
+	}
 	return nil
 }
 func putQualityState(ctx context.Context, tx *sql.Tx, v QualityState) error {

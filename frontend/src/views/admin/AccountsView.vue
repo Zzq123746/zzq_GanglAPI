@@ -318,14 +318,12 @@
             </div>
           </template>
           <template #cell-schedulable="{ row }">
-            <div class="flex flex-col items-start gap-1">
-              <button @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="qualityLimits[row.id]?.length ? t('admin.accounts.qualitySwitchHint') : row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
-                <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
-              </button>
-              <span v-if="qualityLimits[row.id]?.length" class="text-[11px] text-gray-500 dark:text-gray-400" :title="t('admin.accounts.qualitySwitchHint')">
-                {{ t('admin.accounts.qualityBaseSwitch') }}
-              </span>
-            </div>
+            <AccountScheduleSwitch
+              :enabled="row.schedulable"
+              :pending="togglingSchedulable === row.id"
+              :limits="qualityLimits[row.id]"
+              @toggle="handleToggleSchedulable(row)"
+            />
           </template>
           <template #cell-today_stats="{ row }">
             <AccountTodayStatsCell
@@ -558,7 +556,8 @@ import OverloadProbeSettings from '@/components/admin/account/OverloadProbeSetti
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
-import { useQualityLimits } from '@/composables/useQualityLimits'
+import AccountScheduleSwitch from '@/components/account/AccountScheduleSwitch.vue'
+import { qualityAccountPaused, useQualityLimits } from '@/composables/useQualityLimits'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
@@ -2347,7 +2346,7 @@ const accountMatchesCurrentFilters = (account: Account) => {
     const isRateLimited = Number.isFinite(rateLimitResetAt) && rateLimitResetAt > now
     const tempUnschedUntil = account.temp_unschedulable_until ? new Date(account.temp_unschedulable_until).getTime() : Number.NaN
     const isTempUnschedulable = Number.isFinite(tempUnschedUntil) && tempUnschedUntil > now
-    const pausedByQuality = qualityLimits.value[account.id]?.some(limit => limit.Wide && limit.Blocked)
+    const pausedByQuality = qualityAccountPaused(qualityLimits.value[account.id])
 
     if (filters.status === 'active') {
       if (account.status !== 'active' || isRateLimited || isTempUnschedulable || !account.schedulable || pausedByQuality) return false

@@ -33,6 +33,17 @@ type qualityMockPool struct {
 	size int
 }
 
+func (p qualityMockPool) GetByIDs(ctx context.Context, ids []int64) ([]*Account, error) {
+	all, _ := p.ListByPlatform(ctx, PlatformOpenAI)
+	var result []*Account
+	for _, id := range ids {
+		if id > 0 && id <= int64(len(all)) {
+			result = append(result, &all[id-1])
+		}
+	}
+	return result, nil
+}
+
 func (p qualityMockPool) ListByPlatform(context.Context, string) ([]Account, error) {
 	accounts := make([]Account, p.size)
 	for i := range accounts {
@@ -162,7 +173,7 @@ func TestQualityPostgres(t *testing.T) {
 	r.Score = 39
 	require.NoError(t, b.record(ctx, r, 60, nil))
 	require.Equal(t, 2, qualityRestriction(&Account{ID: 1}, r.Model))
-	require.Equal(t, []QualityLimit{{Model: r.Model, Kind: qualityArt, Blocked: true}}, s.Limits()[1])
+	require.Equal(t, []QualityLimit{{Model: r.Model, Kind: qualityArt, Blocked: true, AllModels: true}}, s.Limits()[1])
 	out, err := s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
 	require.Zero(t, out.Bytes)
@@ -275,13 +286,57 @@ func TestQualityPostgres(t *testing.T) {
 	require.Equal(t, "uncertain", states[k].Verdict)
 	require.False(t, states[k].Next.After(time.Now()))
 
+	b.Revision++
+	b.Config, b.states = cfg, states
+	check := QualityResult{QualityKey: QualityKey{1, strong, qualityFP}, Expected: strong, Prediction: strong, Valid: 3, Confidence: 69.1,
+		Threshold: 90, Comparison: "same", Verdict: "uncertain", Reason: "置信度低于门槛，维持原调度"}
+	require.NoError(t, b.record(ctx, check, 180, nil))
+	deadline := b.states[check.QualityKey].Next
+	cfg.Confidence = 60
+	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
+	b.Revision++
+	b.Config = cfg
+	b.states, err = s.states(ctx)
+	require.NoError(t, err)
+	current := b.states[check.QualityKey]
+	require.Equal(t, "match", current.Verdict)
+	require.Equal(t, 60, current.Threshold)
+	require.True(t, current.Next.Equal(deadline))
+	out, err = s.Dashboard(ctx, 1, 1, 0, strong, qualityFP)
+	require.NoError(t, err)
+	require.Equal(t, "uncertain", out.History[0].Verdict)
+	require.Equal(t, 90, out.History[0].Threshold)
+
+	// Two model holds close the effective switch. The manual setting
+	// stays on, so the scheduler can still run both recovery probes.
+	a := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true}
+	require.True(t, a.IsSchedulableForModel(strong))
+	require.False(t, a.IsSchedulableForModel(weak))
+	check.Account, check.Verdict, check.Prediction = a.ID, "mismatch", weak
+	check.Comparison, check.Threshold = "weaker", cfg.Confidence
+	require.NoError(t, b.record(ctx, check, 180, nil))
+	require.False(t, a.IsSchedulable())
+	require.False(t, a.IsSchedulableForModel("gpt-5.4"))
+	require.True(t, qualityAvailable(ctx, a, strong, cfg))
+	require.Contains(t, QualityPausedAccountIDs(), a.ID)
+	require.True(t, s.Limits()[a.ID][0].AllModels)
+	check.Verdict, check.Prediction, check.Comparison = "match", strong, "same"
+	require.NoError(t, b.record(ctx, check, 180, nil))
+	require.True(t, a.QualityPaused())
+	require.NoError(t, b.record(ctx, check, 180, nil))
+	require.False(t, a.QualityPaused())
+	require.True(t, a.IsSchedulableForModel(strong))
+	require.False(t, a.IsSchedulableForModel(weak))
+	require.False(t, s.Limits()[a.ID][0].AllModels)
+	a.Schedulable = false
+	require.False(t, a.IsSchedulable())
+
 	// A restriction in the current batch must cancel subsequent probes,
 	// including queued work, without rewriting the result that triggered it.
 	cfg.Scope = "account"
-	b.Revision++
 	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
 	b.Revision++
-	b.Config, b.states = cfg, states
+	b.Config = cfg
 	b.accounts, err = s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI)
 	require.NoError(t, err)
 	require.NoError(t, cfg.checkPool(ctx, b.accounts))
@@ -299,5 +354,30 @@ func TestQualityPostgres(t *testing.T) {
 	counts.Count(&Account{ID: 2, Status: StatusActive, Schedulable: true})
 	require.Equal(t, 1, counts.Unschedulable)
 	require.Equal(t, 1, counts.Available)
+	// Both attempts belong to one work. Only the accepted grade enters
+	// the trend, and both the current state and history retain the reason.
+	graded := QualityResult{QualityKey: QualityKey{1, strong, qualityArt}, Verdict: "error"}
+	graders := qualityGraders{{account: 2, models: []string{strong}}, {account: 4, models: []string{strong}}}
+	err = graders.score(ctx, QualityKey{2, strong, qualityFP}, &graded, []byte("frames"), func(_ context.Context, id int64, _ string, _ qualityInput) (string, error) {
+		if id == 2 {
+			return "{}", nil
+		}
+		return `{"Parts":[9,14,13,12,16,9,8,4],"Reason":"姿势自然","Evidence":["第 1–4 帧双脚交替"]}`, nil
+	})
+	require.NoError(t, err)
+	require.NoError(t, b.record(ctx, graded, 180, &qualityWork{html: []byte("html"), video: []byte("video")}))
+	out, err = s.Dashboard(ctx, 1, 1, 0, strong, qualityArt)
+	require.NoError(t, err)
+	require.Len(t, out.History, 1)
+	require.Equal(t, int64(4), out.History[0].Judge)
+	require.Contains(t, out.History[0].GradeRetry, "初评 #2")
+	require.Equal(t, 85, out.History[0].Score)
+	require.True(t, out.History[0].HasWork)
+	require.Len(t, out.Trend, 1)
+	require.Equal(t, 1, out.Trend[0].Graded)
+	require.Equal(t, 0, out.Trend[0].Broken)
+	states, err = s.states(ctx)
+	require.NoError(t, err)
+	require.Equal(t, graded.GradeRetry, states[graded.QualityKey].GradeRetry)
 	require.NoError(t, ctx.Err())
 }

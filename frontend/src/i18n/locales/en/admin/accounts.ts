@@ -98,8 +98,9 @@ export default {
       schedulable: 'Schedulable',
       schedulableHint: 'Enable to include this account in API request scheduling',
       schedulableEnabled: 'Scheduling enabled',
-      qualityBaseSwitch: 'Base switch',
-      qualitySwitchHint: 'Enabling this switch does not clear quality suspensions or priority reductions.',
+      qualityAutoPaused: 'Auto-paused',
+      qualityPartial: 'Some models paused',
+      qualitySwitchHint: 'Quality holds are active. Passing rechecks clear automatic holds. Manual holds require manual release.',
       schedulableDisabled: 'Scheduling disabled',
       failedToToggleSchedulable: 'Failed to toggle scheduling status',
       priorityQuick: {

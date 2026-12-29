@@ -108,7 +108,7 @@
           </select>
         </div>
       </div>
-      <p>从强到弱排列，仅影响 Dubias 判定。两个模型都在列表中时，识别到排名更靠前的模型也算通过。仍需 3 份有效样本，置信度至少 {{ config.Confidence }}%。</p>
+      <p>从强到弱排列，仅影响 Dubias 判定。两个模型都在列表中时，识别到排名更靠前的模型也算通过。仍需 3 份有效样本，置信度至少 {{ config.Confidence }}%。低于门槛时显示最相似的模型和排序关系，维持原调度。</p>
       <p v-if="!config.FingerprintOrder.length">当前严格匹配。添加至少两个模型可开启向上兼容，用户端展示顺序保持不变。</p>
       <ol v-else class="mt-3 divide-y divide-gray-200 dark:divide-dark-700">
         <li v-for="(name, i) in config.FingerprintOrder" :key="name" class="bar py-2">
@@ -183,7 +183,7 @@
       <p>{{ section.note }}</p>
     </section>
     <div class="panel sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 shadow-md">
-      <span>保存后按新配置执行，旧批次中尚未完成的结果将失效。</span>
+      <span>保存后按新门槛复核仍有效的指纹。保留检测历史，旧批次中尚未完成的结果将失效。</span>
       <button class="primary" :disabled="busy || config.FingerprintOrder.length === 1" type="submit">保存设置</button>
     </div>
   </form>

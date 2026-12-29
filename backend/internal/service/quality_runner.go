@@ -356,7 +356,7 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		graders := b.graderPool(ctx)
 		s.status(ctx, "鹈鹕动画生成与评分中")
 		if err = b.run(ctx, art, c.Generation, func(t qualityJob) error {
-			return b.makeArt(ctx, t, graders.pick(t.key))
+			return b.makeArt(ctx, t, graders)
 		}); err != nil {
 			return err
 		}

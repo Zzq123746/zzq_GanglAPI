@@ -42,6 +42,8 @@ export interface QualityConfig {
   Breaker: number
 }
 export interface QualityResult {
+  Threshold?: number
+  Comparison?: 'same' | 'upgrade' | 'weaker' | 'unranked'
   Upgraded?: boolean
   Account: number
   Model: string
@@ -59,6 +61,7 @@ export interface QualityResult {
   Parts: number[] | null
   Judge: number
   JudgeModel?: string
+  GradeRetry?: string
   Created: string
 }
 export interface State extends QualityResult {
@@ -78,7 +81,7 @@ export interface Entry extends QualityResult {
   Published: boolean
   NativePlayback?: boolean
 }
-export type QualityLimit = Pick<State, 'Model' | 'Kind' | 'Wide' | 'Blocked'>
+export type QualityLimit = Pick<State, 'Model' | 'Kind' | 'Wide' | 'Blocked'> & { AllModels?: boolean }
 export type QualityLimits = Record<number, QualityLimit[]>
 export interface QualityData {
   BankModels: string[] | null

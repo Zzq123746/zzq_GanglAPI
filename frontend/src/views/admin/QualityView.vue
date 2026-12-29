@@ -6,6 +6,7 @@
           <h1 class="text-2xl font-bold tracking-tight">账号质量监测</h1>
           <p v-if="data">
             {{ modes[data.Config.Mode] }} · {{ data.Activity }} · {{ data.Queue }} 项手动任务排队
+            · 当前指纹门槛 {{ data.Config.Confidence }}%
           </p>
         </div>
         <div class="actions">
@@ -168,11 +169,12 @@
                   </td>
                   <td>
                     <b :class="tone(label(r.fp))">{{ label(r.fp) }}</b>
-                    <small v-if="r.fp?.Prediction"
-                      >{{ r.fp.Prediction }} · {{ r.fp.Confidence.toFixed(1) }}% · {{ r.fp.Valid }}/3</small
-                    >
-                    <small v-else>{{ r.fp?.Reason }}</small
-                    ><small>{{ time(r.fp?.Created) }}</small>
+                    <template v-if="r.fp">
+                      <small v-if="r.fp.Prediction">{{ fingerprintCandidate(r.fp) }}</small>
+                      <small v-if="r.fp.Prediction || r.fp.Verdict === 'uncertain'">{{ fingerprintEvidence(r.fp) }}</small>
+                      <small v-if="!r.fp.Prediction || r.fp.Verdict === 'uncertain'">{{ r.fp.Reason }}</small>
+                    </template>
+                    <small>{{ time(r.fp?.Created) }}</small>
                     <small v-if="r.fp?.GradeUntil && !r.holds.some(h => h.Blocked)">
                       评分指纹有效至 {{ time(r.fp.GradeUntil) }}
                     </small>
@@ -183,6 +185,7 @@
                       >{{ r.art.Score }} 分 · 连续低分 {{ r.art.Bad }} 次</small
                     >
                     <small v-else>{{ r.art?.Reason }}</small>
+                    <small v-if="r.art?.GradeRetry">{{ r.art.GradeRetry }} · 重评 #{{ r.art.Judge }}</small>
                     <small
                       v-if="r.art?.Verdict === 'graded'"
                       title="同模型同一版本，历史为个人此前 7 天均分，分组为同组其他账号最近一次评分的均值"
@@ -299,16 +302,19 @@
                     </td>
                     <td>
                       <b :class="tone(label(r))">{{ label(r) }}</b>
-                      <small v-if="r.Kind === 'fingerprint'"
-                        >{{ r.Expected }} → {{ r.Prediction || '—' }} · {{ r.Confidence.toFixed(1) }}% ·
-                        {{ r.Valid }}/3</small
-                      >
-                      <small v-if="r.Verdict === 'graded'">{{ r.Score }} 分 · 评分账号 #{{ r.Judge }}{{ r.JudgeModel ? " · " + r.JudgeModel : "" }}</small>
-                      <small v-else-if="r.Judge">评分账号 #{{ r.Judge }} · {{ r.JudgeModel }}</small>
+                      <template v-if="r.Kind === 'fingerprint'">
+                        <small v-if="r.Prediction">{{ r.Expected }} → {{ fingerprintCandidate(r) }}</small>
+                        <small v-if="r.Prediction || r.Verdict === 'uncertain'">{{ fingerprintEvidence(r) }}</small>
+                      </template>
+                      <small v-if="r.Judge || r.Verdict === 'graded'">
+                        <template v-if="r.Verdict === 'graded'">{{ r.Score }} 分 · </template>
+                        {{ judgeLabel(r) }}
+                      </small>
                       <small v-if="r.Kind === 'exam'">{{ r.Parts?.join(' / ') }}</small>
                     </td>
                     <td class="notes">
                       {{ r.Reason }}<small>{{ r.Evidence }}</small>
+                      <small v-if="r.GradeRetry">{{ r.GradeRetry }}</small>
                     </td>
                   </tr>
                 </tbody>
@@ -332,9 +338,10 @@
                     >{{ time(r.Created) }} · {{ r.Published ? '已发布' : '未发布' }} · {{ r.Version }}</small
                   >
                   <p>{{ r.Reason }}</p>
-                  <small v-if="r.Judge && !r.Parts">评分账号 #{{ r.Judge }} · {{ r.JudgeModel }}</small>
+                  <small v-if="r.GradeRetry">{{ r.GradeRetry }}</small>
+                  <small v-if="r.Judge && !r.Parts">{{ judgeLabel(r) }}</small>
                   <details v-if="r.Parts">
-                    <summary>评分明细 · 评分账号 #{{ r.Judge }}{{ r.JudgeModel ? " · " + r.JudgeModel : "" }}</summary>
+                    <summary>评分明细 · {{ judgeLabel(r) }}</summary>
                     <p>{{ r.Evidence }}</p>
                     <div v-for="(score, i) in r.Parts" :key="i" class="bar">
                       {{ parts[i] }} <b>{{ score }} / {{ limits[i] }}</b>
@@ -457,8 +464,36 @@ const totals = computed(() => {
   }
   return { count, mismatch, broken, avg: n ? (sum / n).toFixed(1) : '—' }
 })
+function judgeLabel(r: QualityResult) {
+  return (r.GradeRetry ? '重评账号' : '评分账号') + ' #' + r.Judge + (r.JudgeModel ? ' · ' + r.JudgeModel : '')
+}
+function fingerprintCandidate(r: QualityResult) {
+  if (r.Verdict !== 'uncertain') return r.Prediction
+  const relation = {
+    same: '与期望模型相同',
+    upgrade: '按排序可向上兼容',
+    weaker: '排序更低，不向上兼容',
+    unranked: '未同时列入排序，不向上兼容'
+  }
+  return '最像 ' + r.Prediction + (r.Comparison ? ' · ' + relation[r.Comparison] : '')
+}
+function fingerprintEvidence(r: QualityResult) {
+  const items = [r.Valid + '/3']
+  if (r.Prediction && (r.Comparison || r.Confidence > 0)) {
+    const rounded = r.Confidence.toFixed(1)
+    const value = r.Threshold && r.Confidence < r.Threshold && Number(rounded) >= r.Threshold
+      ? '低于 ' + r.Threshold
+      : rounded
+    items.unshift('置信度 ' + value + '%')
+  }
+  items.push(r.Threshold ? '门槛 ' + r.Threshold + '%' : '当时门槛未记录')
+  return items.join(' · ')
+}
 function label(r?: QualityResult) {
   if (!r) return '未检测'
+  if (r.Kind === 'pelican' && r.Judge && r.Verdict === 'error') return '评分未完成'
+  if (r.Verdict === 'uncertain' && r.Comparison && r.Threshold && r.Confidence < r.Threshold)
+    return '低于门槛'
   if (r.Verdict === 'match' && r.Upgraded) return '向上兼容'
   if (r.Verdict === 'graded')
     return r.Score >= 90
@@ -477,14 +512,14 @@ function label(r?: QualityResult) {
     passed: '考核通过',
     error: '检测失败',
     unsupported: '未收录',
-    uncertain: '无法确定',
+    uncertain: '待复核',
     waiting: '待评分'
   }
   return labels[r.Verdict] || r.Verdict
 }
 function tone(text: string) {
   if (['不匹配', '明显错误', '已停调', '考核未通过'].includes(text)) return 'danger'
-  if (['较差', '一般', '降权', '待复核', '检测失败', '无法确定'].includes(text)) return 'warn'
+  if (['较差', '一般', '降权', '待复核', '检测失败', '评分未完成', '低于门槛'].includes(text)) return 'warn'
   return ['匹配', '向上兼容', '优秀', '良好', '正常', '考核通过'].includes(text) ? 'ok' : ''
 }
 const metrics = computed(() => {

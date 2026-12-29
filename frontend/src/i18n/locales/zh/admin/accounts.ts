@@ -96,8 +96,9 @@ export default {
       schedulable: '参与调度',
       schedulableHint: '开启后账号参与API请求调度',
       schedulableEnabled: '调度已开启',
-      qualityBaseSwitch: '基础开关',
-      qualitySwitchHint: '质量限制单独生效，开启基础开关不会解除质量停调或降权。',
+      qualityAutoPaused: '自动停调',
+      qualityPartial: '部分模型停调',
+      qualitySwitchHint: '质量限制生效中。复检合格后自动解除对应限制，人工停调需手动解除。',
       schedulableDisabled: '调度已关闭',
       failedToToggleSchedulable: '切换调度状态失败',
       priorityQuick: {

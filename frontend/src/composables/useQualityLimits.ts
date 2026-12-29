@@ -1,6 +1,10 @@
 import { onMounted, onUnmounted, shallowRef } from 'vue'
 import apiClient from '@/api/client'
-import type { QualityLimits } from '@/api/quality'
+import type { QualityLimit, QualityLimits } from '@/api/quality'
+
+export function qualityAccountPaused(limits?: QualityLimit[]): boolean {
+  return !!limits?.some(limit => limit.Blocked && (limit.Wide || limit.AllModels))
+}
 
 // Per-model gates have their own lifetime. Keep them independent of the
 // paginated account list, its ETag and the optional full-table refresh.
@@ -21,7 +25,7 @@ export function useQualityLimits(enabled: () => boolean, syncAvailability: () =>
       })
       if (controller.signal.aborted) return
       const nextIDs = Object.keys(data).filter(id =>
-        data[Number(id)].some(limit => limit.Wide && limit.Blocked)
+        qualityAccountPaused(data[Number(id)])
       ).join(',')
       if (wideIDs !== undefined && wideIDs !== nextIDs) syncAvailability()
       wideIDs = nextIDs

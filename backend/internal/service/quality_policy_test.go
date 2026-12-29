@@ -122,9 +122,9 @@ func TestQualityFingerprint(t *testing.T) {
 }
 func TestQualityJudge(t *testing.T) {
 	var r QualityResult
-	require.False(t, qualityParseGrade("{}", &r))
-	require.False(t, qualityParseGrade(`{"Parts":[null,0,0,0,0,0,0,0],"Reason":"a","Evidence":"b"}`, &r))
-	require.True(t, qualityParseGrade(`{"Parts":[10,15,15,15,20,10,10,5],"Reason":"完整","Evidence":"1–12"}`, &r))
+	require.Error(t, qualityParseGrade("{}", &r))
+	require.Error(t, qualityParseGrade(`{"Parts":[null,0,0,0,0,0,0,0],"Reason":"a","Evidence":"b"}`, &r))
+	require.NoError(t, qualityParseGrade(`{"Parts":[10,15,15,15,20,10,10,5],"Reason":"完整","Evidence":"1–12"}`, &r))
 	require.Equal(t, 100, r.Score)
 	for _, g := range qualityGrades {
 		_, err := os.Stat("../../" + qualityOriginal(g))
@@ -141,7 +141,16 @@ func TestQualityPayload(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(data), "data:image/jpeg;base64,AQID")
 		require.Contains(t, string(data), "自定义")
+		if chat {
+			require.NotContains(t, m, "instructions")
+		} else {
+			require.Contains(t, m["instructions"], qualityGradeFormat)
+		}
 	}
+	c.Set(qualityInputKey, qualityInput{Text: "fingerprint"})
+	payload := map[string]any{"instructions": "original"}
+	applyQualityPrompt(c, payload, false)
+	require.Equal(t, "original", payload["instructions"])
 }
 
 func TestQualityFixedAccountResponse(t *testing.T) {
@@ -288,4 +297,64 @@ func TestQualityFingerprintOrder(t *testing.T) {
 	require.Error(t, cfg.validate())
 	cfg.FingerprintOrder = []string{weak}
 	require.Error(t, cfg.validate())
+}
+
+func TestQualityFingerprintThresholdEvidence(t *testing.T) {
+	cfg := defaultQualityConfig()
+	cfg.Mode = "auto"
+	const weak, strong = "gpt-6.2-sol", "gpt-6.3-astra"
+	cfg.FingerprintOrder = []string{strong, weak}
+	p := 0.691
+	r := QualityResult{QualityKey: QualityKey{188, strong, qualityFP}, Expected: strong, Created: time.Now()}
+	a := &lmfpd.Analysis{Decision: "scored", Prediction: strong, UsedOutputs: 3, Probability: &p}
+	got := cfg.identify(r, a)
+	require.Equal(t, "uncertain", got.Verdict)
+	require.Equal(t, "same", got.Comparison)
+	require.Equal(t, 90, got.Threshold)
+	require.Contains(t, got.Reason, "维持原调度")
+	cfg.Confidence = 60
+	got = cfg.identify(r, a)
+	require.Equal(t, "match", got.Verdict)
+	require.Equal(t, 60, got.Threshold)
+	p = 0.60
+	require.Equal(t, "match", cfg.identify(r, a).Verdict)
+	p = 0.499
+	for _, tc := range []struct{ want, predicted, comparison string }{
+		{weak, strong, "upgrade"}, {strong, weak, "weaker"}, {weak, "gpt-4o", "unranked"},
+	} {
+		r.Model, r.Expected, a.Prediction = tc.want, tc.want, tc.predicted
+		got = cfg.identify(r, a)
+		require.Equal(t, "uncertain", got.Verdict)
+		require.Equal(t, tc.comparison, got.Comparison)
+		require.False(t, got.Upgraded)
+		require.False(t, cfg.transition(QualityState{}, got, 180).Blocked)
+		require.True(t, cfg.transition(QualityState{Blocked: true, Good: 1}, got, 180).Blocked)
+	}
+	a.Probability = nil
+	require.Contains(t, cfg.identify(r, a).Reason, "未提供置信度")
+	a.UsedOutputs = 2
+	require.Contains(t, cfg.identify(r, a).Reason, "有效样本不足")
+	a.Decision = "not_model"
+	require.Contains(t, cfg.identify(r, a).Reason, "回复特征")
+}
+
+func TestQualityAllMonitoredHolds(t *testing.T) {
+	cfg := defaultQualityConfig()
+	cfg.Mode = "auto"
+	const weak, strong = "gpt-6.2-sol", "gpt-6.3-astra"
+	cfg.Models = []QualityModel{{Model: weak}, {Model: strong}}
+	a := &Account{ID: 190, Platform: PlatformOpenAI, Type: AccountTypeOAuth, GroupIDs: []int64{8}}
+	g := qualityGates{{190, weak}: 2, {190, strong}: 1}
+	require.False(t, cfg.allMonitoredBlocked(a, g), "reduced priority still allows requests")
+	cfg.Rules = []QualityRule{{Group: 8, Models: []string{weak}}}
+	require.True(t, cfg.allMonitoredBlocked(a, g))
+	cfg.Rules = append(cfg.Rules, QualityRule{Account: 190, Models: []string{strong}})
+	require.False(t, cfg.allMonitoredBlocked(a, g))
+	g[qualityGate{190, strong}] = 2
+	require.True(t, cfg.allMonitoredBlocked(a, g))
+	cfg.Rules[1].Disabled = true
+	require.False(t, cfg.allMonitoredBlocked(a, g))
+	cfg.Rules = nil
+	cfg.Mode = "observe"
+	require.False(t, cfg.allMonitoredBlocked(a, g))
 }
