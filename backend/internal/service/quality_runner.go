@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,12 +27,66 @@ type qualityBatch struct {
 	id            string
 	pool          int
 	accounts      []Account
+	cancel        context.CancelCauseFunc
 	limits        []AccountWithConcurrency
 	mu            sync.Mutex
 	states        map[QualityKey]QualityState
 	load          atomic.Int64
 	checked       time.Time
 	render, grade chan struct{}
+}
+
+// Count the whole OpenAI pool, independent of the selected tasks and due
+// times. A single account can serve several models but only counts once.
+const qualityMinAccounts = 3
+const qualityPausePrefix = "正常可用账号 "
+
+type qualityPoolPause int
+
+func (n qualityPoolPause) Error() string {
+	return fmt.Sprintf("%s%d 个，已暂停 Dubias 和鹈鹕测试，恢复到 %d 个后自动继续", qualityPausePrefix, n, qualityMinAccounts)
+}
+
+func (c QualityConfig) checkPool(ctx context.Context, accounts []Account) error {
+	seen := make(map[int64]bool, qualityMinAccounts)
+	for i := range accounts {
+		a := &accounts[i]
+		if seen[a.ID] {
+			continue
+		}
+		for _, m := range c.Models {
+			if qualityAvailable(ctx, a, m.Model, c) && qualityRestriction(a, m.Model) == 0 {
+				seen[a.ID] = true
+				if len(seen) >= qualityMinAccounts {
+					return nil
+				}
+				break
+			}
+		}
+	}
+	return qualityPoolPause(len(seen))
+}
+
+// Long generations can outlive a quota change or a manual suspension. Use
+// a fresh snapshot for the check without mutating accounts held by workers.
+func (b *qualityBatch) watchPool(ctx context.Context) {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			accounts, err := b.s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI)
+			if err == nil {
+				err = b.Config.checkPool(ctx, accounts)
+			}
+			if err != nil {
+				b.cancel(err)
+				return
+			}
+		}
+	}
 }
 
 func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyService, site *SettingService) *QualityService {
@@ -199,6 +255,9 @@ func (b *qualityBatch) run(ctx context.Context, jobs []qualityJob, n int, fn fun
 	}
 	wg.Wait()
 	close(errs)
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	return <-errs
 }
 func (s *QualityService) tick(ctx context.Context) (err error) {
@@ -225,6 +284,10 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 	if b.accounts, err = s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI); err != nil {
 		return err
 	}
+	if err = c.checkPool(ctx, b.accounts); err != nil {
+		s.status(ctx, err.Error())
+		return nil
+	}
 	if b.states, err = s.states(ctx); err != nil {
 		return err
 	}
@@ -233,6 +296,9 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		return err
 	}
 	if len(fp)+len(art) == 0 {
+		if strings.HasPrefix(cfg.Activity, qualityPausePrefix) {
+			s.status(ctx, "等待巡检")
+		}
 		return nil
 	}
 	rate := b.pressure(ctx)
@@ -250,6 +316,22 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 	if err = s.loadBank(ctx); err != nil {
 		return err
 	}
+	parent := ctx
+	ctx, b.cancel = context.WithCancelCause(parent)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		b.watchPool(ctx)
+	}()
+	defer func() {
+		b.cancel(nil)
+		<-stopped
+		var pause qualityPoolPause
+		if errors.As(context.Cause(ctx), &pause) {
+			s.status(parent, pause.Error())
+			err = nil
+		}
+	}()
 	if rate >= c.Slow {
 		c.Parallel = 1
 		c.Generation = 1

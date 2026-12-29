@@ -66,6 +66,42 @@ func TestQualityIndependentGate(t *testing.T) {
 	activeQualityGates.Store(nil)
 	require.False(t, a.IsSchedulable())
 }
+
+func TestQualityPoolMinimum(t *testing.T) {
+	ctx := context.Background()
+	cfg := defaultQualityConfig()
+	cfg.Models = []QualityModel{{Model: "gpt-6.2-sol"}, {Model: "gpt-6.3-astra"}}
+	old := activeQualityGates.Load()
+	defer activeQualityGates.Store(old)
+	activeQualityGates.Store(nil)
+	var pool []Account
+	for id := int64(1); id <= 3; id++ {
+		require.ErrorIs(t, cfg.checkPool(ctx, pool), qualityPoolPause(len(pool)))
+		pool = append(pool, Account{ID: id, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true})
+	}
+	require.NoError(t, cfg.checkPool(ctx, pool), "new accounts can bootstrap before their first test")
+	require.ErrorIs(t, cfg.checkPool(ctx, []Account{pool[0], pool[1], pool[1]}), qualityPoolPause(2))
+	until := time.Now().Add(time.Hour)
+	for _, change := range []func(*Account){
+		func(a *Account) { a.Schedulable = false },
+		func(a *Account) { a.OverloadUntil = &until },
+		func(a *Account) { a.TempUnschedulableUntil = &until },
+		func(a *Account) { a.Platform = PlatformAnthropic },
+		func(a *Account) { a.Extra = map[string]any{"codex_5h_used_percent": 95.0} },
+		func(a *Account) { a.Extra = map[string]any{"codex_7d_used_percent": 100.0} },
+	} {
+		third := pool[2]
+		change(&third)
+		require.ErrorIs(t, cfg.checkPool(ctx, []Account{pool[0], pool[1], third}), qualityPoolPause(2))
+	}
+	activeQualityGates.Store(&qualityGates{{3, "gpt-6.2-sol"}: 2})
+	require.NoError(t, cfg.checkPool(ctx, pool), "the other configured model remains healthy")
+	activeQualityGates.Store(&qualityGates{{3, "gpt-6.2-sol"}: 2, {3, "gpt-6.3-astra"}: 1})
+	require.ErrorIs(t, cfg.checkPool(ctx, pool), qualityPoolPause(2))
+	activeQualityGates.Store(&qualityGates{{3, "*"}: 2})
+	require.ErrorIs(t, cfg.checkPool(ctx, pool), qualityPoolPause(2))
+}
+
 func TestQualityFingerprint(t *testing.T) {
 	t.Chdir("../..")
 	s := new(QualityService)

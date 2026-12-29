@@ -114,7 +114,9 @@ func (b *qualityBatch) makeArt(ctx context.Context, t qualityJob, judge QualityK
 	if prompt == "" {
 		prompt = b.Config.Prompt
 	}
-	version := sha256.Sum256([]byte(strings.Join([]string{prompt, t.model.Effort, qualityScale, qualityMark}, "\x00")))
+	// Do not mix scores from recordings made with the paused browser clock
+	// into the new seven-day baseline or consecutive grade counters.
+	version := sha256.Sum256([]byte(strings.Join([]string{prompt, t.model.Effort, qualityScale, qualityMark, "native-timeline-v1"}, "\x00")))
 	r := QualityResult{QualityKey: t.key, Expected: qualityExpected(t.a, t.key.Model), Version: fmt.Sprintf("%x", version[:6]), Verdict: "waiting"}
 	if judge.Account == 0 || judge.Account == t.key.Account {
 		r.Reason = "暂无其他通过 Dubias 指纹检测的可用账号"

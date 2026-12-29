@@ -28,10 +28,17 @@ func (r *qualitySwitchRepo) Set(_ context.Context, key, value string) error {
 	return nil
 }
 
-type qualityMockPool struct{ AccountRepository }
+type qualityMockPool struct {
+	AccountRepository
+	size int
+}
 
-func (qualityMockPool) ListByPlatform(context.Context, string) ([]Account, error) {
-	return []Account{{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true}}, nil
+func (p qualityMockPool) ListByPlatform(context.Context, string) ([]Account, error) {
+	accounts := make([]Account, p.size)
+	for i := range accounts {
+		accounts[i] = Account{ID: int64(i + 1), Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true}
+	}
+	return accounts, nil
 }
 
 func TestQualityPostgres(t *testing.T) {
@@ -54,7 +61,7 @@ func TestQualityPostgres(t *testing.T) {
 	site := NewSettingService(&qualitySwitchRepo{values: map[string]string{}}, nil)
 	invalidations := 0
 	site.SetOnUpdateCallback(func() { invalidations++ })
-	s := &QualityService{db: db, site: site, tester: &AccountTestService{accountRepo: qualityMockPool{}}}
+	s := &QualityService{db: db, site: site, tester: &AccountTestService{accountRepo: qualityMockPool{size: 2}}}
 	old := activeQualityGates.Load()
 	defer activeQualityGates.Store(old)
 	cfg := defaultQualityConfig()
@@ -146,12 +153,23 @@ func TestQualityPostgres(t *testing.T) {
 	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
 	require.EqualValues(t, 1, out.Queue)
+	// Due automatic jobs, rechecks and both manual kinds must stay unbilled
+	// and queued while there are fewer than three healthy accounts.
+	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Accounts: []int64{1}, Kind: qualityFP}))
+	require.NoError(t, s.tick(ctx))
+	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
+	require.NoError(t, err)
+	require.Zero(t, out.Requests)
+	require.EqualValues(t, 2, out.Queue)
+	require.Contains(t, out.Activity, "已暂停")
+	require.Equal(t, 2, qualityRestriction(&Account{ID: 1}, r.Model))
 	cfg.Mode = "observe"
+	cfg.Fingerprint, cfg.Pelican = 0, 0
 	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
 	require.Zero(t, qualityRestriction(&Account{ID: 1}, r.Model))
 
-	// A lone account can pass Dubias but cannot grade its own work. No
-	// template exam, extra fingerprint or animation generation is billed.
+	// With three healthy accounts the queued job resumes. Only one account
+	// has passed Dubias and it cannot grade its own work.
 	t.Chdir("../..")
 	s.slots = NewConcurrencyService(nil)
 	b.Revision++
@@ -159,6 +177,14 @@ func TestQualityPostgres(t *testing.T) {
 	fp := QualityResult{QualityKey: QualityKey{1, "gpt-5.4", qualityFP}, Verdict: "match", Expected: "gpt-5.4", Prediction: "gpt-5.4", Valid: 3, Confidence: 97}
 	require.NoError(t, b.record(ctx, fp, 180, nil))
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Accounts: []int64{1}, Kind: qualityArt}))
+	require.NoError(t, s.tick(ctx))
+	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
+	require.NoError(t, err)
+	require.Equal(t, qualityPoolPause(2).Error(), out.Activity)
+	require.EqualValues(t, 1, out.Queue)
+	require.Zero(t, out.Requests)
+	require.Equal(t, "match", out.History[0].Verdict)
+	s.tester.accountRepo = qualityMockPool{size: 3}
 	require.NoError(t, s.tick(ctx))
 	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
@@ -203,4 +229,23 @@ func TestQualityPostgres(t *testing.T) {
 	require.False(t, states[k].Upgraded)
 	require.Equal(t, "uncertain", states[k].Verdict)
 	require.False(t, states[k].Next.After(time.Now()))
+
+	// A restriction in the current batch must cancel subsequent probes,
+	// including queued work, without rewriting the result that triggered it.
+	cfg.Scope = "account"
+	b.Revision++
+	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
+	b.Revision++
+	b.Config, b.states = cfg, states
+	b.accounts, err = s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI)
+	require.NoError(t, err)
+	require.NoError(t, cfg.checkPool(ctx, b.accounts))
+	batchCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	b.cancel = stop
+	result := QualityResult{QualityKey: QualityKey{3, strong, qualityFP}, Verdict: "mismatch"}
+	require.ErrorIs(t, b.record(batchCtx, result, 180, nil), qualityPoolPause(2))
+	require.ErrorIs(t, context.Cause(batchCtx), qualityPoolPause(2))
+	require.Equal(t, 2, qualityRestriction(&Account{ID: 3}, weak))
+	require.NoError(t, ctx.Err())
 }

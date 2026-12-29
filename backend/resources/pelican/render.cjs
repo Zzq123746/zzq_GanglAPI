@@ -4,6 +4,9 @@ const { chromium } = require('playwright-core')
 const fs = require('node:fs')
 const { once } = require('node:events')
 const { spawn } = require('node:child_process')
+const { setTimeout: delay } = require('node:timers/promises')
+const fps = 18
+const seconds = 6
 async function main() {
   const source = fs.readFileSync(0, 'utf8')
   const browser = await chromium.launch({
@@ -29,6 +32,7 @@ async function main() {
       offline: true,
       acceptDownloads: false,
       serviceWorkers: 'block',
+      reducedMotion: 'no-preference',
       viewport: { width: 960, height: 640 },
       permissions: []
     })
@@ -36,8 +40,6 @@ async function main() {
     await context.routeWebSocket('**/*', (socket) => socket.close())
     const page = await context.newPage()
     page.setDefaultTimeout(5000)
-    await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') })
-    await page.clock.pauseAt(new Date('2025-01-01T00:00:01Z'))
     await page.setContent(
       `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self' about:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; object-src 'none'"><style>*{margin:0;border:0}iframe{width:100vw;height:100vh;display:block}</style><iframe sandbox="allow-scripts"></iframe>`
     )
@@ -55,7 +57,7 @@ async function main() {
         '-f',
         'image2pipe',
         '-framerate',
-        '18',
+        String(fps),
         '-vcodec',
         'mjpeg',
         '-i',
@@ -77,8 +79,13 @@ async function main() {
     )
     const done = once(ff, 'close')
     ff.stdin.on('error', () => {})
-    for (let i = 0; i < 108; i++) {
-      await page.clock.runFor(56)
+    // Keep the sandbox on the native browser timeline. Pausing Playwright's
+    // clock can freeze requestAnimationFrame inside srcdoc while SVG continues.
+    // Absolute deadlines include capture/encoding time in each frame budget.
+    const start = performance.now()
+    for (let i = 0; i < fps * seconds; i++) {
+      const wait = start + (i + 1) * 1000 / fps - performance.now()
+      if (wait > 0) await delay(wait)
       const frame = await page.screenshot({ type: 'jpeg', quality: 86, timeout: 4000 })
       if (i === 12) fs.writeFileSync('poster.jpg', frame)
       if (ff.stdin.destroyed) throw Error('encoder closed')

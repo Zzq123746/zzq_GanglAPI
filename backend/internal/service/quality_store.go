@@ -285,7 +285,17 @@ func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int
 	b.states[r.QualityKey] = v
 	b.mu.Unlock()
 	if v.Blocked != old.Blocked || v.Reduced != old.Reduced || v.Wide != old.Wide {
-		return s.refresh(ctx)
+		if err = s.refresh(ctx); err != nil {
+			return err
+		}
+		// A result can remove the third healthy account. Stop the remaining
+		// probes now, before a worker can start the next job or grading phase.
+		if b.cancel != nil {
+			if err = b.Config.checkPool(ctx, b.accounts); err != nil {
+				b.cancel(err)
+				return err
+			}
+		}
 	}
 	return nil
 }
