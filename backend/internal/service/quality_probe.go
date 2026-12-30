@@ -19,6 +19,7 @@ import (
 type qualityInput struct {
 	Text, Effort string
 	Images       [][]byte
+	Author       bool
 }
 
 const qualityInputKey = "internal_quality_input"
@@ -96,12 +97,12 @@ func (b *qualityBatch) request(parent context.Context, id int64, model string, p
 	}
 	// Generation and rendering can take minutes. Check the actual account
 	// mapping and fingerprint validity again before sending it a work.
-	if len(p.Images) > 0 {
-		if problem := b.graderProblem(a, model, time.Now()); problem != "" {
-			return "", errors.New(problem)
+	if len(p.Images) > 0 || p.Author {
+		if err := b.liveEvidence(ctx, a, model); err != nil {
+			return "", err
 		}
 	}
-	if b.pressure(ctx) >= b.Config.Critical || len(p.Images) > 0 && b.load.Load() >= int64(b.Config.Busy) {
+	if b.pressure(ctx) >= b.Config.Critical || (p.Author || len(p.Images) > 0) && b.load.Load() >= int64(b.Config.Busy) {
 		return "", errors.New("业务繁忙，已推迟")
 	}
 	slot, err := b.s.slots.AcquireAccountSlot(ctx, id, a.Concurrency)

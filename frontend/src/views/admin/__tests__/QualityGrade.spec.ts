@@ -22,7 +22,10 @@ it('skips a mismatched model, preserves the earlier score in history and marks o
       GalleryEnabled: true,
       Config: { Mode: 'auto', Confidence: 60, Models: [{ Model: model }], Rules: [], Recover: 2, Pelican: 180, Fingerprint: 180 },
       Accounts: [69, 188].map((ID) => ({ ID, Name: String(ID), Available: true })),
-      States: [old, fp],
+      States: [old, fp, {
+        ...fp, Account: 188, Verdict: 'match', Blocked: false, Valid: 3, GradeUntil: '2099-01-01T00:00:00Z'
+      }],
+      Cycle: { Origin: 'scheduled', Batch: old.Batch, Planned: 11, Completed: 6, Graded: 4, Skipped: 1 },
       History: [
         { ...old, Selection: 'pending' },
         { ...old, ID: 41, Selection: 'other' },
@@ -35,6 +38,7 @@ it('skips a mismatched model, preserves the earlier score in history and marks o
   const wrapper = mount(QualityView, { global: { stubs: { QualityVideo: true } } })
   try {
     await flushPromises()
+    expect(wrapper.text()).toContain('已处理 6 / 11')
     const [blocked, healthy] = wrapper.findAll('tbody tr')
     expect(blocked.text()).toContain('已跳过')
     expect(blocked.text()).toContain('等待指纹恢复')
@@ -79,7 +83,8 @@ it.each([true, false])('shows the grading attempts without inventing a score (gr
     Judge: 127, JudgeModel: model, GradeRetry: '初评 #69 · gpt-6.2-sol，缺少有效的关键帧证据 Evidence',
     Verdict: graded ? 'graded' : 'error',
     Score: graded ? 85 : 0,
-    Parts: graded ? [9, 14, 13, 12, 16, 9, 8, 4] : null,
+    Parts: graded ? [13, 14, 13, 16, 9, 8, 8, 4] : null,
+    References: [{ ID: 19, Title: '自定义模板', Grade: 'excellent' }],
     Reason: graded ? '姿势自然' : '重评未计分，评分明细 Parts 必须包含 8 项分数',
     Created: '2026-12-29T15:50:00Z'
   }
@@ -87,7 +92,8 @@ it.each([true, false])('shows the grading attempts without inventing a score (gr
     data: {
       GalleryEnabled: false,
       Config: { Mode: 'auto', Confidence: 60, Models: [{ Model: model }], Rules: [], Limit: 1000, Pelican: 180, Fingerprint: 180 },
-      Accounts: [{ ID: 112, Name: 'test', Available: true }], States: [result],
+      Accounts: [{ ID: 112, Name: 'test', Available: true }],
+      States: [result, { Account: 112, Model: model, Kind: 'fingerprint', Verdict: 'match', GradeUntil: '2099-01-01T00:00:00Z' }],
       History: [result], Trend: [], Groups: {}, Bytes: 0
     }
   })
@@ -105,10 +111,15 @@ it.each([true, false])('shows the grading attempts without inventing a score (gr
       expect(text).toContain(graded ? '良好' : '评分未完成')
       if (graded) {
         expect(text).toContain('85')
+        if (tab === '鹈鹕作品') {
+          expect(text).toContain('双脚与踏板联动')
+          expect(text).toContain('16 / 20')
+          expect(text).toContain('#19 自定义模板')
+        }
       } else {
         expect(text).toContain('重评未计分')
         expect(text).not.toContain('0 分 ·')
-        if (tab === '账号检测') expect(wrapper.get('tbody tr td:nth-child(3)').text()).toBe('待复核')
+        if (tab === '账号检测') expect(wrapper.get('tbody tr td:nth-child(3)').text()).toBe('正常')
       }
     }
   } finally {
@@ -150,6 +161,36 @@ it('keeps the recorded threshold and candidate separate from the current thresho
     expect(rows[1].text()).not.toContain('向上兼容')
     expect(rows[2].text()).toContain('有效样本不足')
     expect(rows[2].text()).not.toContain('0.0%')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('distinguishes a breaker from a hold and shows the actual probe timeline', async () => {
+  const fp = {
+    Account: 99, Model: 'gpt-6.3-astra', Kind: 'fingerprint', Verdict: 'mismatch', Valid: 3,
+    Prediction: 'gpt-5.6-luna', Confidence: 100, Threshold: 60, Reason: '批量保护，未停调。指纹不匹配',
+    Batch: 'x', Planned: '2026-12-30T14:51:00Z', Started: '2026-12-30T14:53:00Z',
+    Created: '2026-12-30T14:54:00Z', Next: '2026-12-30T15:04:00Z', Delay: '模型限流中'
+  }
+  get.mockResolvedValue({ data: {
+    Config: { Mode: 'auto', Models: [{ Model: fp.Model }], Rules: [], Pelican: 180, Fingerprint: 180 },
+    Accounts: [{ ID: 99, Name: 'test', Available: true }], States: [fp],
+    History: [fp], Trend: [], Groups: {}, Bytes: 0
+  } })
+  const wrapper = mount(QualityView)
+  try {
+    await flushPromises()
+    const row = wrapper.get('tbody tr')
+    expect(row.text()).toContain('触发批量保护，未新增停调')
+    expect(row.text()).toContain('指纹复检')
+    expect(row.text()).toContain('模型限流中')
+    expect(row.text()).not.toContain('已停调')
+    await wrapper.findAll('nav button').find((el) => el.text() === '检测记录')!.trigger('click')
+    await flushPromises()
+    const history = wrapper.get('tbody tr').text()
+    expect(history).toContain('计划')
+    expect(history).toContain('开始')
   } finally {
     wrapper.unmount()
   }

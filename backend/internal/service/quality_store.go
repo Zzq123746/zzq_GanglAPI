@@ -25,6 +25,7 @@ type QualityService struct {
 	limits    map[int64][]QualityLimit
 	detector  *lmfpd.Detector
 	bank      map[string]bool
+	originals map[string][]byte
 }
 
 var ErrQualityGalleryDisabled = errors.New("quality gallery disabled")
@@ -100,6 +101,9 @@ func (s *QualityService) Configure(ctx context.Context, c QualityConfig, revisio
 			return err
 		}
 	}
+	if err = cancelQualityCycles(ctx, tx); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM quality_queue"); err != nil {
 		return err
 	}
@@ -110,7 +114,7 @@ func (s *QualityService) Configure(ctx context.Context, c QualityConfig, revisio
 }
 
 // Reclassify only the current fingerprint snapshot. Retain the original
-// evidence in quality_results and leave manual and animation holds alone.
+// evidence in quality_results and leave manual holds alone.
 func reconcileQualityOrder(ctx context.Context, tx *sql.Tx, c QualityConfig) error {
 	rows, err := tx.QueryContext(ctx, `SELECT data FROM quality_states
  WHERE kind='fingerprint' AND data->>'Verdict' IN ('match','mismatch','uncertain') FOR UPDATE`)
@@ -207,7 +211,7 @@ func (s *QualityService) Limits() map[int64][]QualityLimit {
 func (s *QualityService) refresh(ctx context.Context) error {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT account_id,model,kind,data->>'Expected',data->>'Wide'='true',data->>'Blocked'='true' FROM quality_states WHERE data->>'Blocked'='true' OR data->>'Reduced'='true' ORDER BY account_id,model,kind`)
+	rows, err := s.db.QueryContext(ctx, `SELECT account_id,model,kind,data->>'Expected',data->>'Wide'='true',data->>'Blocked'='true' FROM quality_states WHERE kind IN ('manual','fingerprint') AND data->>'Blocked'='true' ORDER BY account_id,model,kind`)
 	if err != nil {
 		return err
 	}
@@ -330,7 +334,7 @@ func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int
 		}
 	}
 	// A newly queued full run must survive a concurrent scheduled probe.
-	if run, ok := b.queued[r.QualityKey]; ok {
+	if run, ok := b.queued[r.QualityKey]; ok && r.Kind == qualityFP {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM quality_queue WHERE account_id=$1 AND model=$2 AND kind=$3 AND full_run=$4", r.Account, r.Model, r.Kind, run); err != nil {
 			return err
 		}
@@ -344,7 +348,7 @@ func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int
 	}
 	if v.Blocked && !old.Blocked && b.Config.Breaker > 0 && b.pool >= 5 {
 		var n int
-		if err = tx.QueryRowContext(ctx, `SELECT count(DISTINCT account_id) FROM quality_states WHERE account_id<>$1 AND kind!='manual' AND data->>'Blocked'='true' AND changed_at>greatest(now()-interval '5 minutes',(SELECT resumed_at FROM quality_config))`, r.Account).Scan(&n); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT count(DISTINCT account_id) FROM quality_states WHERE account_id<>$1 AND kind='fingerprint' AND data->>'Blocked'='true' AND changed_at>greatest(now()-interval '5 minutes',(SELECT resumed_at FROM quality_config))`, r.Account).Scan(&n); err != nil {
 			return err
 		}
 		if (n+1)*100 > b.Config.Breaker*b.pool && !breaker {
@@ -357,7 +361,11 @@ func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int
 	if breaker && !old.Blocked && (v.Blocked || v.Reduced) {
 		v.Blocked = false
 		v.Reduced = false
+		v.Wide = false
 		v.Reason = "批量保护，未停调。" + v.Reason
+		if _, err = tx.ExecContext(ctx, `UPDATE quality_results SET data=jsonb_set(data,'{Reason}',to_jsonb($2::text)) WHERE id=$1`, id, v.Reason); err != nil {
+			return err
+		}
 	}
 	if err = putQualityState(ctx, tx, v); err != nil {
 		return err
@@ -484,7 +492,7 @@ func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
 	case "hide", "publish", "delete":
 		var batch, model, selection string
 		var valid bool
-		if err = tx.QueryRowContext(ctx, `SELECT w.batch,w.model,w.selection,w.video IS NOT NULL AND r.data->>'Verdict'='graded' AND (r.data->>'Score')::int>=60 FROM quality_works w JOIN quality_results r USING(id) WHERE id=$1 AND expires_at>now() FOR UPDATE OF w`, a.ID).Scan(&batch, &model, &selection, &valid); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT w.batch,w.model,w.selection,EXISTS(SELECT FROM quality_eligible_works e WHERE e.id=w.id) FROM quality_works w JOIN quality_results r USING(id) WHERE id=$1 AND expires_at>now() FOR UPDATE OF w`, a.ID).Scan(&batch, &model, &selection, &valid); err != nil {
 			return err
 		}
 		switch a.Action {
@@ -494,10 +502,10 @@ func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
 			_, err = tx.ExecContext(ctx, "UPDATE quality_works SET published=false WHERE id=$1", a.ID)
 		case "publish":
 			if selection == "pending" || selection == "other" {
-				return errors.New("整轮结束后仅可展示该模型的最高分合格作品")
+				return errors.New("整轮结束后仅可展示该模型的最高分作品")
 			}
 			if !valid {
-				return errors.New("作品未通过评分")
+				return errors.New("作品缺少有效评分、视频或当前有效指纹")
 			}
 			if _, err = tx.ExecContext(ctx, "UPDATE quality_works SET published=false WHERE batch=$1 AND model=$2", batch, model); err == nil {
 				_, err = tx.ExecContext(ctx, "UPDATE quality_works SET published=true WHERE id=$1", a.ID)
@@ -512,6 +520,9 @@ func (s *QualityService) Action(ctx context.Context, a QualityAction) error {
 		return err
 	}
 	if a.Action == "release" || a.Action == "hold" || a.Action == "resume" {
+		if err = cancelQualityCycles(ctx, tx); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, "UPDATE quality_config SET revision=revision+1"); err != nil {
 			return err
 		}

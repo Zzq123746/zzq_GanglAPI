@@ -12,14 +12,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const qualitySampleGrade = `{"Parts":[9,14,13,12,16,9,8,4],"Reason":"姿势自然","Evidence":"第 1–4 帧双脚交替"}`
+const qualitySampleGrade = `{"Parts":[13,14,13,16,9,8,8,4],"Reason":"姿势自然","Evidence":"第 1–4 帧双脚交替"}`
 
 func TestQualityGradeFormats(t *testing.T) {
 	for _, raw := range []string{
 		qualitySampleGrade,
 		"```json\n" + qualitySampleGrade + "\n```",
 		"评分结果如下\n" + qualitySampleGrade + "\n以上为评分。",
-		`{"parts":["9",14.0,13,12,16,9,8,4],"reason":"姿势自然","evidence":["第 1–4 帧双脚交替","第 5 帧踏板转动"],"total":100}`,
+		`{"parts":["13",14.0,13,16,9,8,8,4],"reason":"姿势自然","evidence":["第 1–4 帧双脚交替","第 5 帧踏板转动"],"total":100}`,
 	} {
 		var r QualityResult
 		require.NoError(t, qualityParseGrade(raw, &r))
@@ -37,10 +37,10 @@ func TestQualityGradeRejectsAmbiguousOrMissingEvidence(t *testing.T) {
 		{"[" + qualitySampleGrade + "]", "独立"},
 		{strings.Replace(qualitySampleGrade, `"Parts"`, `"parts":[],"Parts"`, 1), "重复"},
 		{`{"Parts":[1,2,3]}`, "8 项"},
-		{strings.Replace(qualitySampleGrade, "[9", "[null", 1), "第 1 项"},
-		{strings.Replace(qualitySampleGrade, "[9", "[9.00000000000001", 1), "第 1 项"},
-		{strings.Replace(qualitySampleGrade, ",16,", ",21,", 1), "第 5 项"},
-		{strings.Replace(qualitySampleGrade, ",16,", ",-1,", 1), "第 5 项"},
+		{strings.Replace(qualitySampleGrade, "[13", "[null", 1), "第 1 项"},
+		{strings.Replace(qualitySampleGrade, "[13", "[13.00000000000001", 1), "第 1 项"},
+		{strings.Replace(qualitySampleGrade, ",16,", ",21,", 1), "第 4 项"},
+		{strings.Replace(qualitySampleGrade, ",16,", ",-1,", 1), "第 4 项"},
 		{strings.Replace(qualitySampleGrade, "姿势自然", " ", 1), "Reason"},
 		{strings.Replace(qualitySampleGrade, "Evidence", "Comment", 1), "Evidence"},
 		{strings.Replace(qualitySampleGrade, "姿势自然", strings.Repeat("字", 1001), 1), "过长"},
@@ -116,7 +116,7 @@ func TestQualityGradeRetry(t *testing.T) {
 			state := cfg.transition(QualityState{}, r, 180)
 			require.False(t, state.Blocked || state.Reduced)
 			require.Zero(t, state.Bad)
-			require.True(t, cfg.transition(QualityState{Blocked: true}, r, 180).Blocked)
+			require.False(t, cfg.transition(QualityState{Blocked: true}, r, 180).Blocked)
 		})
 	}
 }

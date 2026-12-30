@@ -40,6 +40,13 @@
             ><small>{{ hint }}</small>
           </div>
         </section>
+        <div v-if="data.Cycle" class="cycle bar" role="status">
+          <strong>{{ origins[data.Cycle.Origin] }} · {{ data.Cycle.Batch.slice(0, 8) }}</strong>
+          <span>已处理 {{ data.Cycle.Completed }} / {{ data.Cycle.Planned }}</span>
+          <progress :value="data.Cycle.Completed" :max="data.Cycle.Planned" aria-label="鹈鹕任务进度" />
+          <span>已评分 {{ data.Cycle.Graded }} · 跳过 {{ data.Cycle.Skipped }} · 未计分 {{ data.Cycle.Completed - data.Cycle.Graded - data.Cycle.Skipped }}</span>
+          <span>{{ data.Cycle.Origin === 'spot' ? '仅后台记录' : '整轮结束后按模型发布最高分' }}</span>
+        </div>
         <nav class="actions tabs">
           <button v-for="item in tabs" :key="item" :aria-pressed="tab === item" @click="tab = item">
             {{ item }}
@@ -64,7 +71,7 @@
             </div>
           </div>
           <p>
-            这些样本仅供管理员对照，不参与自动评分。原始基准长期保留。自定义 MP4 限
+            每轮从每档随机抽取最多两份，原始基准和上传作品均可入选。整轮共用同一组参考画面，新增、替换和删除从下一轮起生效。自定义 MP4 限
             24 MB、1 至 60 秒。
           </p>
           <div class="previews">
@@ -72,7 +79,7 @@
               <QualityVideo :id="v.ID" admin template-video />
               <div class="space-y-2 p-4">
                 <strong>{{ grades[v.Grade] }}</strong>
-                <p class="break-all">{{ v.Title }}</p>
+                <p class="break-all">{{ referenceName(v) }}</p>
                 <div v-if="v.ID > 0" class="actions">
                   <label class="upload"
                     >替换<input type="file" hidden accept="video/mp4" @change="upload($event, v.Grade, v.ID)"
@@ -96,9 +103,9 @@
               <select v-model="status">
                 <option value="">全部状态</option>
                 <option>已停调</option>
-                <option>降权</option>
+                <option>正常</option>
+                <option>未停调</option>
                 <option>未检测</option>
-                <option>待复核</option>
                 <option>原有限制</option>
               </select>
             </div>
@@ -120,10 +127,10 @@
           <p v-if="data.Config.Mode === 'off'">监测已关闭。在设置中选择「仅检测」可先观察结果。</p>
           <p v-else>
             全池正常可用账号不足 3 个时，暂停指纹和鹈鹕测试，手动任务保留排队。额度不足、冷却中或没有空闲并发的账号会推迟检测。
-            仅定时检测和「检测全部」参与自动展示，整轮结束后每个模型只发布最高分合格作品。
+            仅定时检测和「检测全部」参与自动展示，整轮结束后每个模型只发布指纹有效的最高分作品。
           </p>
           <div class="scroll">
-            <table>
+            <table class="monitor-table">
               <thead>
                 <tr>
                   <th>
@@ -138,7 +145,7 @@
                   <th>调度状态</th>
                   <th>Dubias 指纹</th>
                   <th>鹈鹕评分</th>
-                  <th>下次检测</th>
+                  <th>下次计划 / 进度</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -162,6 +169,7 @@
                   </td>
                   <td>
                     <b :class="tone(r.status)">{{ r.status }}</b>
+                    <small v-if="r.statusNote" class="warn">{{ r.statusNote }}</small>
                     <small v-for="h in r.holds" :key="h.Kind + h.Model"
                       >{{ h.Wide ? '全账号' : '单模型' }} · {{ kinds[h.Kind] }}
                       {{ h.Model === '*' ? '' : h.Model }}
@@ -177,17 +185,17 @@
                     </template>
                     <small>{{ time(r.fp?.Created) }}</small>
                     <small v-if="r.fp?.GradeUntil && !r.holds.some(h => h.Blocked)">
-                      评分指纹有效至 {{ time(r.fp.GradeUntil) }}
+                      指纹有效至 {{ time(r.fp.GradeUntil) }}
                     </small>
                   </td>
                   <td v-if="r.skipArt">
-                    <b class="warn">已跳过</b>
-                    <small>{{ r.fp?.Verdict === 'mismatch' ? '指纹不匹配' : '指纹停调尚未解除' }}</small>
+                    <b class="warn">{{ r.fp?.Verdict === 'mismatch' || r.holds.length || r.art?.Verdict === 'skipped' ? '已跳过' : '等待指纹' }}</b>
+                    <small>{{ r.skipArt }}</small>
                   </td>
                   <td v-else>
                     <b :class="tone(label(r.art))">{{ label(r.art) }}</b>
                     <small v-if="r.art?.Verdict === 'graded'"
-                      >{{ r.art.Score }} 分 · 连续低分 {{ r.art.Bad }} 次</small
+                      >{{ r.art.Score }} 分</small
                     >
                     <small v-else>{{ r.art?.Reason }}</small>
                     <small v-if="r.art?.GradeRetry">{{ r.art.GradeRetry }} · 重评 #{{ r.art.Judge }}</small>
@@ -199,13 +207,14 @@
                     <small>{{ time(r.art?.Created) }}</small>
                   </td>
                   <td>
-                    <small>指纹 {{ time(r.fp?.Next) }}</small
-                    ><small>鹈鹕 {{ r.skipArt ? '等待指纹恢复' : time(r.art?.Next) }}</small>
+                    <small>{{ r.recheck ? '指纹复检' : '指纹' }} {{ r.fpPlan }}</small>
+                    <small v-if="r.fp?.Delay" class="warn">{{ r.fp.Delay }} {{ r.fp.ProbingSince ? time(r.fp.ProbingSince) : '' }}</small>
+                    <small>鹈鹕 {{ r.artPlan }}</small>
                   </td>
                   <td>
                     <div class="actions">
                       <button
-                        :disabled="busy || data.Config.Mode === 'off' || r.disabled || (r.skipArt && runKind === 'pelican')"
+                        :disabled="busy || data.Config.Mode === 'off' || r.disabled || (!!r.skipArt && runKind === 'pelican')"
                         @click="run([r.a.ID], r.model)"
                       >
                         立即检测
@@ -287,7 +296,7 @@
               <table>
                 <thead>
                   <tr>
-                    <th>时间 / 批次</th>
+                    <th>完成时间 / 批次</th>
                     <th>账号 / 模型</th>
                     <th>项目</th>
                     <th>结果</th>
@@ -297,7 +306,10 @@
                 <tbody>
                   <tr v-for="r in data.History" :key="r.ID">
                     <td>
-                      {{ time(r.Created) }}<small>{{ r.Batch.slice(0, 8) }}</small>
+                      {{ time(r.Created) }}
+                      <small v-if="r.Planned">计划 {{ time(r.Planned) }}</small>
+                      <small v-if="r.Started">开始 {{ time(r.Started) }}</small>
+                      <small>批次 {{ r.Batch.slice(0, 8) }}</small>
                     </td>
                     <td>
                       #{{ r.Account }} {{ names.get(r.Account) }}<small>{{ r.Model }}</small>
@@ -319,6 +331,7 @@
                     </td>
                     <td class="notes">
                       {{ r.Reason }}<small>{{ r.Evidence }}</small>
+                      <small v-if="r.HasWork">{{ publicationLabel(r) }}</small>
                       <small v-if="r.GradeRetry">{{ r.GradeRetry }}</small>
                     </td>
                   </tr>
@@ -328,7 +341,7 @@
           </template>
           <template v-else>
             <p>
-              作品存放在数据库，48 小时后自动删除，检测分数单独保留。当前占用
+              只对指纹有效的作品排名，分数不影响调度。作品存放在数据库，48 小时后自动删除，检测分数单独保留。当前占用
               {{ (data.Bytes / 1048576).toFixed(1) }} MB。
             </p>
             <div class="previews">
@@ -348,13 +361,20 @@
                   <details v-if="r.Parts">
                     <summary>评分明细 · {{ judgeLabel(r) }}</summary>
                     <p>{{ r.Evidence }}</p>
+                    <div v-if="r.References?.length" class="references">
+                      <strong>本轮对照作品</strong>
+                      <small v-for="(ref, i) in r.References" :key="ref.ID">
+                        图 {{ i + 1 }} · {{ grades[ref.Grade] }} · {{ referenceName(ref) }}
+                      </small>
+                    </div>
                     <div v-for="(score, i) in r.Parts" :key="i" class="bar">
-                      {{ parts[i] }} <b>{{ score }} / {{ limits[i] }}</b>
+                      {{ r.References?.length ? rubric[i] : parts[i] }}
+                      <b>{{ score }} / {{ r.References?.length ? maxima[i] : limits[i] }}</b>
                     </div>
                   </details>
                   <div class="actions">
                     <button
-                      v-if="r.Published || (r.Score >= 60 && r.Video && r.Selection !== 'pending' && r.Selection !== 'other')"
+                      v-if="r.Published || (r.Verdict === 'graded' && r.Video && ['manual', 'winner'].includes(r.Selection || 'manual'))"
                       @click="action({ Action: r.Published ? 'hide' : 'publish', ID: r.ID })"
                     >
                       {{ r.Published ? '隐藏' : '展示' }}
@@ -422,6 +442,12 @@ const grades: Record<string, string> = {
   average: '一般 · 60–79',
   broken: '明显错误 · 0–39'
 }
+const origins: Record<string, string> = { scheduled: '定时检测', all: '检测全部', spot: '单号或所选检测' }
+const rubric = ['鹈鹕形态及身体结构', '自行车结构', '骑行姿势', '双脚与踏板联动', '车轮旋转及协调', '动画流畅性', '画面美观及细节', '整体完成度']
+const maxima = [15, 15, 15, 20, 10, 10, 10, 5]
+function referenceName(v: { ID: number; Title: string }) {
+  return v.ID < 0 ? '原始基准' : '#' + v.ID + ' ' + v.Title
+}
 const parts = [
   '页面呈现',
   '鹈鹕形态',
@@ -471,6 +497,8 @@ const totals = computed(() => {
   return { count, mismatch, broken, avg: n ? (sum / n).toFixed(1) : '—' }
 })
 function publicationLabel(r: Entry) {
+  if (r.Selection === 'cancelled') return '批次已取消 · 未发布'
+  if (r.Selection === 'ineligible') return '当前指纹或调度限制 · 已隐藏'
   if (r.Published) return r.Selection === 'winner' ? '本轮最高分 · 已发布' : '已发布'
   if (r.Selection === 'pending') return '整轮未结束 · 未发布'
   if (r.Selection === 'winner') return '本轮最高分 · 已隐藏'
@@ -526,13 +554,14 @@ function label(r?: QualityResult) {
     error: '检测失败',
     unsupported: '未收录',
     uncertain: '待复核',
-    waiting: '待评分'
+    waiting: '无可用评分账号',
+    skipped: '已跳过'
   }
   return labels[r.Verdict] || r.Verdict
 }
 function tone(text: string) {
   if (['不匹配', '明显错误', '已停调', '考核未通过'].includes(text)) return 'danger'
-  if (['较差', '一般', '降权', '待复核', '检测失败', '评分未完成', '低于门槛'].includes(text)) return 'warn'
+  if (['较差', '一般', '未停调', '待复核', '检测失败', '评分未完成', '低于门槛'].includes(text)) return 'warn'
   return ['匹配', '向上兼容', '优秀', '良好', '正常', '考核通过'].includes(text) ? 'ok' : ''
 }
 const metrics = computed(() => {
@@ -571,24 +600,30 @@ const rows = computed(() => {
           const fp = states.find((s) => s.Model === m && s.Kind === 'fingerprint')
           const art = states.find((s) => s.Model === m && s.Kind === 'pelican')
           const holds = held.filter((s) => s.Model === m || s.Wide)
-          const skipArt = fp?.Verdict === 'mismatch' || holds.some(h => h.Kind === 'fingerprint' && h.Blocked)
           const disabled = !!rule?.Disabled || !list.includes(m)
-          const pending =
-            [fp, art].some((s) => s && ['error', 'waiting', 'uncertain', 'mismatch'].includes(s.Verdict)) ||
-            (art?.Verdict === 'graded' && art.Score < 60)
-          const current = holds.some((h) => h.Blocked)
-            ? '已停调'
-            : holds.length
-              ? '降权'
-              : !a.Available
-                ? '原有限制'
-                : disabled
-                  ? '不检测'
-                  : !art && !fp
-                    ? '未检测'
-                    : pending
-                      ? '待复核'
-                      : '正常'
+          const heldNow = holds.some((h) => h.Blocked)
+          const recheck = !!fp && (fp.Blocked || ['error', 'uncertain', 'mismatch'].includes(fp.Verdict))
+          const expired = Date.parse(fp?.GradeUntil || fp?.Next || '') <= Date.now()
+          const skipArt = fp?.Verdict === 'mismatch' ? '指纹不匹配'
+            : heldNow ? '停调尚未解除'
+              : fp?.Verdict !== 'match' ? '等待指纹通过'
+                : expired ? '指纹已过期' : ''
+          const current = heldNow ? '已停调'
+            : !a.Available ? '原有限制'
+              : disabled ? '不检测'
+                : !fp?.Verdict ? '未检测'
+                  : recheck || skipArt ? '未停调' : '正常'
+          let statusNote = ''
+          if (current === '未停调') {
+            statusNote = fp?.Verdict === 'mismatch'
+              ? fp.Reason?.includes('批量保护') ? '触发批量保护，未新增停调'
+                : d.Config.Mode === 'observe' ? '仅检测模式' : '无生效的指纹停调'
+              : recheck ? '等待指纹复检' : skipArt
+          }
+          const fpPlan = disabled || (!fp?.Blocked && (rule?.Fingerprint ?? d.Config.Fingerprint) === 0)
+            ? '定时关闭' : time(fp?.Next)
+          const artPlan = disabled || (rule?.Pelican ?? d.Config.Pelican) === 0
+            ? '定时关闭' : skipArt ? '等待指纹恢复' : time(art?.Next)
           const interval = (v: number) => (!v ? '关闭' : v % 60 === 0 ? v / 60 + 'h' : v + 'min')
           const frequency = disabled
             ? '不检测'
@@ -613,7 +648,7 @@ const rows = computed(() => {
                   .filter((n): n is number => n != null)
               : []
           const peer = peers.length ? (peers.reduce((sum, v) => sum + v, 0) / peers.length).toFixed(1) : '—'
-          return { a, model: m, fp, art, skipArt, holds, status: current, disabled, frequency, peer }
+          return { a, model: m, fp, art, skipArt, recheck, statusNote, fpPlan, artPlan, holds, status: current, disabled, frequency, peer }
         })
     })
     .filter((r) => !status.value || r.status === status.value)
@@ -823,6 +858,38 @@ onUnmounted(() => window.clearInterval(timer))
 .quality .bar {
   justify-content: space-between;
 }
+.quality .cycle {
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--hint);
+}
+.quality .cycle strong {
+  color: var(--fg);
+}
+.quality .cycle progress {
+  flex: 1 1 120px;
+  height: 8px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background-color: var(--line);
+  accent-color: var(--accent);
+}
+.quality .cycle progress::-webkit-progress-bar {
+  background-color: var(--line);
+}
+.quality .cycle progress::-webkit-progress-value {
+  background-color: var(--accent);
+}
+.quality .cycle progress::-moz-progress-bar {
+  background-color: var(--accent);
+}
+.quality .references {
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+  border-block: 1px solid var(--line);
+}
 .quality .metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -952,6 +1019,39 @@ onUnmounted(() => window.clearInterval(timer))
   color: var(--hint);
   font-size: 12px;
   font-weight: 600;
+}
+.quality .monitor-table {
+  table-layout: fixed;
+  min-width: 950px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.quality .monitor-table :is(th, td) {
+  padding-inline: clamp(6px, 0.6vw, 14px);
+}
+.quality .monitor-table th:first-child {
+  width: 38px;
+}
+.quality .monitor-table th:nth-child(2) {
+  width: 18%;
+}
+.quality .monitor-table th:nth-child(3) {
+  width: 14%;
+}
+.quality .monitor-table th:nth-child(4) {
+  width: 21%;
+}
+.quality .monitor-table th:nth-child(5) {
+  width: 16%;
+}
+.quality .monitor-table th:last-child {
+  width: 155px;
+}
+.quality .monitor-table .link {
+  text-align: left;
+}
+.quality .monitor-table .actions > * {
+  width: 100%;
 }
 .quality .notes {
   white-space: normal;

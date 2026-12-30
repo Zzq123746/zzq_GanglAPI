@@ -27,6 +27,8 @@ it('uses a separate strongest-first order without requiring a judge configuratio
   const view = settings()
   expect(view.text()).not.toMatch(/候选账号|补充评分标准|评分模型|视觉评分/)
   expect(view.text()).toContain('当前严格匹配')
+  expect(view.text()).not.toContain('恢复合格分数')
+  expect(view.text()).toContain('自动调度只看 Dubias 指纹')
   const add = view.get('select[aria-label="添加指纹库模型"]')
   await add.setValue(weak)
   expect(view.get('button[type="submit"]').attributes('disabled')).toBeDefined()

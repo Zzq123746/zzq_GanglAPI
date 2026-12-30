@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -20,22 +21,25 @@ type qualityJob struct {
 	key      QualityKey
 	model    QualityModel
 	interval int
+	due      time.Time
+	retry    bool
 }
 type qualityBatch struct {
 	qualitySettings
-	queued        map[QualityKey]string
-	candidates    map[QualityKey]bool
-	s             *QualityService
-	id            string
-	pool          int
-	accounts      []Account
-	cancel        context.CancelCauseFunc
-	limits        []AccountWithConcurrency
-	mu            sync.Mutex
-	states        map[QualityKey]QualityState
-	load          atomic.Int64
-	checked       time.Time
-	render, grade chan struct{}
+	queued     map[QualityKey]string
+	candidates map[QualityKey]bool
+	s          *QualityService
+	id         string
+	pool       int
+	accounts   []Account
+	cancel     context.CancelCauseFunc
+	limits     []AccountWithConcurrency
+	mu         sync.Mutex
+	states     map[QualityKey]QualityState
+	load       atomic.Int64
+	checked    time.Time
+
+	refs []qualityReference
 }
 
 // Count the whole OpenAI pool, independent of the selected tasks and due
@@ -98,21 +102,25 @@ func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyServ
 		slog.Warn("quality gate initialization failed", "error", err)
 	}
 	go s.repairGallery(ctx)
-	go func() {
-		tick := time.NewTicker(20 * time.Second)
-		defer tick.Stop()
-		for {
-			if err := s.tick(ctx); err != nil && ctx.Err() == nil {
-				slog.Warn("quality batch", "error", err)
-				s.status(ctx, "批次中断，请检查配置和服务日志")
+	// Separate loops and database locks: a renderer (or its judge) cannot
+	// hold up a fingerprint recovery, even across multiple replicas.
+	for _, lane := range []string{qualityFP, qualityArt} {
+		go func() {
+			ticker := time.NewTicker(20 * time.Second)
+			defer ticker.Stop()
+			for {
+				if err := s.tick(ctx, lane); err != nil && ctx.Err() == nil {
+					slog.Warn("quality batch", "kind", lane, "error", err)
+					s.status(ctx, map[string]string{qualityFP: "指纹巡检中断", qualityArt: "鹈鹕任务中断"}[lane]+"，请检查配置和服务日志")
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-			}
-		}
-	}()
+		}()
+	}
 	go func() {
 		refresh := time.NewTicker(5 * time.Second)
 		defer refresh.Stop()
@@ -133,7 +141,7 @@ func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyServ
 	return s
 }
 func (s *QualityService) clean(ctx context.Context) {
-	for _, q := range []string{"DELETE FROM quality_works WHERE expires_at<=now()", "DELETE FROM quality_results WHERE created_at<now()-interval '31 days'"} {
+	for _, q := range []string{"DELETE FROM quality_works WHERE expires_at<=now()", "DELETE FROM quality_cycles WHERE closed_at<now()-interval '8 days'", "DELETE FROM quality_results WHERE created_at<now()-interval '31 days'"} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			slog.Warn("quality cleanup will retry", "error", err)
 		}
@@ -169,10 +177,10 @@ func (b *qualityBatch) pressure(ctx context.Context) int {
 	b.load.Store(int64(rate))
 	return rate
 }
-func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, error) {
+func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, error) {
 	rows, err := b.s.db.QueryContext(ctx, "SELECT account_id,model,kind,full_run FROM quality_queue")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	b.queued = map[QualityKey]string{}
@@ -180,15 +188,21 @@ func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, er
 		var k QualityKey
 		var fullRun string
 		if err = rows.Scan(&k.Account, &k.Model, &k.Kind, &fullRun); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		b.queued[k] = fullRun
 	}
 	if err = rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	// Read the queue before the evidence. A full-run fingerprint removes
+	// its ticket and replaces the snapshot together in one transaction.
+	if b.states, err = b.s.states(ctx); err != nil {
+		return nil, err
+	}
+
 	now := time.Now()
-	var fp, art []qualityJob
+	var jobs []qualityJob
 	for i := range b.accounts {
 		a := &b.accounts[i]
 		rule := b.Config.rule(a)
@@ -202,102 +216,44 @@ func (b *qualityBatch) jobs(ctx context.Context) ([]qualityJob, []qualityJob, er
 			if len(rule.Models) > 0 && !slices.Contains(rule.Models, m.Model) || !qualityAvailable(ctx, a, m.Model, b.Config) {
 				continue
 			}
-			for _, kind := range []string{qualityFP, qualityArt} {
-				k := QualityKey{a.ID, m.Model, kind}
-				v := b.states[k]
-				minutes := rule.Fingerprint
-				if kind == qualityArt {
-					minutes = rule.Pelican
-				}
-				_, force := b.queued[k]
-				if !force && ((minutes == 0 && !v.Blocked) || v.Next.After(now)) {
-					continue
-				}
-				t := qualityJob{a: a, key: k, model: m, interval: minutes}
-				if kind == qualityFP {
-					fp = append(fp, t)
-				} else {
-					art = append(art, t)
-				}
+			k := QualityKey{a.ID, m.Model, qualityFP}
+			v := b.states[k]
+			_, force := b.queued[k]
+			if !force && ((rule.Fingerprint == 0 && !v.Blocked) || v.Next.After(now)) {
+				continue
 			}
+			due := v.Next
+			if force || due.IsZero() {
+				due = now
+			}
+			jobs = append(jobs, qualityJob{a: a, key: k, model: m, interval: rule.Fingerprint, due: due, retry: v.needsRecheck()})
 		}
 	}
 	b.pool = len(b.limits)
-	return fp, art, nil
+	sortProbes(jobs)
+	return jobs, nil
 }
 
-// Run once after all fingerprint workers have finished. Keep fingerprint
-// recovery probes independent from any pelican hold, and discard rather than
-// defer a manual pelican request for a known mismatched model.
-func (b *qualityBatch) eligibleArt(ctx context.Context, jobs []qualityJob) ([]qualityJob, error) {
-	if len(jobs) == 0 {
-		return nil, nil
-	}
-	wide := make(map[int64]bool)
-	for k, state := range b.states {
-		if k.Kind == qualityFP && state.Blocked && state.Wide {
-			wide[k.Account] = true
-		}
-	}
-	ready := jobs[:0]
-	for _, job := range jobs {
-		k := job.key
-		fp := b.states[QualityKey{k.Account, k.Model, qualityFP}]
-		if !wide[k.Account] && !fp.Blocked && fp.Verdict != "mismatch" {
-			ready = append(ready, job)
-			continue
-		}
-		delete(b.candidates, k)
-		if run, queued := b.queued[k]; queued {
-			if _, err := b.s.db.ExecContext(ctx, `DELETE FROM quality_queue WHERE account_id=$1 AND model=$2 AND kind='pelican' AND full_run=$3
- AND EXISTS (SELECT FROM quality_config WHERE id=1 AND revision=$4)`, k.Account, k.Model, run, b.Revision); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return ready, nil
+func (s QualityState) needsRecheck() bool {
+	return s.Blocked || s.Verdict == "uncertain" || s.Verdict == "mismatch" || s.Verdict == "error"
 }
 
-func (b *qualityBatch) run(ctx context.Context, jobs []qualityJob, n int, fn func(qualityJob) error) error {
-	var wg sync.WaitGroup
-	errs := make(chan error, 1)
-	pending := make(chan qualityJob, len(jobs))
-	for _, j := range jobs {
-		pending <- j
-	}
-	close(pending)
-	for range min(n, len(jobs)) {
-		wg.Go(func() {
-			defer func() {
-				if recover() != nil {
-					select {
-					case errs <- errors.New("quality worker failed"):
-					default:
-					}
-				}
-			}()
-			for j := range pending {
-				if ctx.Err() != nil || len(errs) > 0 {
-					return
-				}
-				if err := fn(j); err != nil {
-					select {
-					case errs <- err:
-					default:
-					}
-					return
-				}
+func sortProbes(jobs []qualityJob) {
+	slices.SortStableFunc(jobs, func(a, b qualityJob) int {
+		if a.retry != b.retry {
+			if a.retry {
+				return -1
 			}
-		})
-	}
-	wg.Wait()
-	close(errs)
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	return <-errs
+			return 1
+		}
+		if order := a.due.Compare(b.due); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.key.Account, b.key.Account)
+	})
 }
-func (s *QualityService) tick(ctx context.Context) (err error) {
+
+func (s *QualityService) tick(ctx context.Context, lane string) (err error) {
 	defer func() {
 		if recover() != nil {
 			err = errors.New("quality task interrupted")
@@ -311,13 +267,13 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		s.status(ctx, "已达每日请求上限")
 		return nil
 	}
-	release, ok := tryAcquireDBAdvisoryLock(ctx, s.db, hashAdvisoryLockID("gangl:quality:batch"))
+	release, ok := tryAcquireDBAdvisoryLock(ctx, s.db, hashAdvisoryLockID("gangl:quality:batch:"+lane))
 	if !ok {
 		return nil
 	}
 	defer release()
 	c := cfg.Config
-	b := &qualityBatch{qualitySettings: cfg, s: s, id: uuid.NewString(), render: make(chan struct{}, c.Rendering), grade: make(chan struct{}, c.Grading)}
+	b := &qualityBatch{qualitySettings: cfg, s: s, id: uuid.NewString()}
 	if b.accounts, err = s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI); err != nil {
 		return err
 	}
@@ -325,33 +281,31 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		s.status(ctx, err.Error())
 		return nil
 	}
-	if b.states, err = s.states(ctx); err != nil {
-		return err
-	}
-	fp, art, err := b.jobs(ctx)
+	fp, err := b.jobs(ctx)
 	if err != nil {
 		return err
 	}
-	if len(fp)+len(art) == 0 {
-		if strings.HasPrefix(cfg.Activity, qualityPausePrefix) {
+	if lane == qualityFP && len(fp) == 0 {
+		if strings.HasPrefix(cfg.Activity, qualityPausePrefix) || strings.HasPrefix(cfg.Activity, "负载过高") {
 			s.status(ctx, "等待巡检")
 		}
 		return nil
+	}
+	var cycle *qualityCycle
+	if lane == qualityArt {
+		cycle, err = b.nextCycle(ctx)
+		if err != nil || cycle == nil {
+			return err
+		}
 	}
 	rate := b.pressure(ctx)
 	if rate >= c.Critical {
 		s.status(ctx, "负载过高，暂停检测")
 		return nil
 	}
-	if rate >= c.Busy {
-		art = nil
+	if lane == qualityArt && rate >= c.Busy {
 		s.status(ctx, "业务繁忙，仅检测指纹")
-	}
-	if len(fp)+len(art) == 0 {
 		return nil
-	}
-	if err = s.loadBank(ctx); err != nil {
-		return err
 	}
 	parent := ctx
 	ctx, b.cancel = context.WithCancelCause(parent)
@@ -373,38 +327,127 @@ func (s *QualityService) tick(ctx context.Context) (err error) {
 		c.Parallel = 1
 		c.Generation = 1
 	}
-	// Determine round membership before fingerprint rechecks can clear a
-	// previous hold. A new mismatch then only disqualifies that entry.
-	b.planGallery(art)
-	if len(fp) > 0 {
-		if rate < c.Busy {
-			s.status(ctx, "Dubias 指纹检测中")
-		}
-		if err = b.run(ctx, fp, c.Parallel, func(t qualityJob) error {
-			return b.record(ctx, b.fingerprint(ctx, t), t.interval, nil)
-		}); err != nil {
+
+	if lane == qualityFP {
+		if err = s.loadBank(ctx); err != nil {
 			return err
 		}
+		s.status(ctx, "Dubias 指纹检测中")
+		if err = b.probeQueue(ctx, fp, c.Parallel); err != nil {
+			return err
+		}
+		s.status(ctx, "本轮指纹已完成")
+		return nil
 	}
-	if art, err = b.eligibleArt(ctx, art); err != nil {
+	jobs, waiting, err := b.cycleJobs(ctx, cycle, fp)
+	if err != nil {
 		return err
 	}
-	if len(art) > 0 && b.pressure(ctx) < c.Busy {
-		graders := b.graderPool(ctx)
+	if len(jobs) > 0 {
 		s.status(ctx, "鹈鹕动画生成与评分中")
-		if err = b.run(ctx, art, c.Generation, func(t qualityJob) error {
-			return b.makeArt(ctx, t, graders)
-		}); err != nil {
+		if err = b.makeWorks(ctx, jobs, c.Generation); err != nil {
 			return err
-		}
-		if err = b.finishGallery(ctx, art); err != nil {
-			return err
-		}
-		if len(graders) == 0 || len(graders) == 1 && !slices.ContainsFunc(art, func(t qualityJob) bool { return t.key.Account != graders[0].account }) {
-			s.status(ctx, "等待其他账号通过 Dubias 指纹检测")
-			return nil
 		}
 	}
-	s.status(ctx, "本轮已完成")
+	if waiting {
+		s.status(ctx, "本轮等待到期任务或指纹结果")
+		return nil
+	}
+	if err = b.finishGallery(ctx, cycle); err != nil {
+		return err
+	}
+	s.status(ctx, "本轮鹈鹕已完成")
 	return nil
+}
+
+// Reserve capacity for due recoveries before new periodic work. Revisit
+// deadlines while workers are busy, without preempting a running request.
+func (b *qualityBatch) probeQueue(ctx context.Context, jobs []qualityJob, limit int) error {
+	if _, err := b.s.db.ExecContext(ctx, "DELETE FROM quality_probe_progress"); err != nil {
+		return err
+	}
+	type completion struct {
+		key QualityKey
+		err error
+	}
+	done := make(chan completion, limit)
+	active := map[int64]bool{}
+	known := map[QualityKey]bool{}
+	for _, j := range jobs {
+		known[j.key] = true
+	}
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for len(jobs) > 0 || len(active) > 0 {
+		for len(active) < limit {
+			// Serialise probes for two models of a single account so
+			// they cannot exhaust each other's account slot.
+			i := slices.IndexFunc(jobs, func(j qualityJob) bool { return !active[j.key.Account] })
+			if i < 0 {
+				break
+			}
+			j := jobs[i]
+			jobs = slices.Delete(jobs, i, i+1)
+			active[j.key.Account] = true
+			wg.Go(func() {
+				var e error
+				defer func() {
+					if recover() != nil {
+						e = errors.New("指纹任务中断")
+					}
+					done <- completion{j.key, e}
+				}()
+				e = b.probeOne(ctx, j)
+			})
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case c := <-done:
+			if c.err != nil {
+				return c.err
+			}
+			delete(active, c.key.Account)
+			delete(known, c.key)
+		case now := <-ticker.C:
+			// The fingerprint leader owns these states; settings changes
+			// invalidate its revision at the budget and commit boundaries.
+			for i := range b.accounts {
+				a := &b.accounts[i]
+				rule := b.Config.rule(a)
+				if rule.Disabled || a.IsCredentialShadow() {
+					continue
+				}
+				for _, m := range b.Config.Models {
+					k := QualityKey{a.ID, m.Model, qualityFP}
+					if known[k] || len(rule.Models) > 0 && !slices.Contains(rule.Models, m.Model) {
+						continue
+					}
+					v := b.get(k)
+					if !v.needsRecheck() || v.Next.After(now) || rule.Fingerprint == 0 && !v.Blocked || !qualityAvailable(ctx, a, m.Model, b.Config) {
+						continue
+					}
+					jobs = append(jobs, qualityJob{a: a, key: k, model: m, interval: rule.Fingerprint, due: v.Next, retry: true})
+					known[k] = true
+				}
+			}
+			sortProbes(jobs)
+		}
+	}
+	return nil
+}
+
+func (b *qualityBatch) probeOne(ctx context.Context, j qualityJob) error {
+	started := time.Now().UTC()
+	if _, err := b.s.db.ExecContext(ctx, "INSERT INTO quality_probe_progress(account_id,model,started_at) VALUES($1,$2,$3)", j.key.Account, j.key.Model, started); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = b.s.db.ExecContext(ctx, "DELETE FROM quality_probe_progress WHERE account_id=$1 AND model=$2", j.key.Account, j.key.Model)
+	}()
+	result := b.fingerprint(ctx, j)
+	result.Planned, result.Started = j.due, started
+	return b.record(ctx, result, j.interval, nil)
 }

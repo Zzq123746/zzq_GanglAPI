@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -26,7 +29,13 @@ type qualityPoint struct {
 	Total, Matched, Mismatch, Graded, Broken int
 	Average                                  float64
 }
+type qualityProgress struct {
+	Batch, Origin                       string
+	Planned, Completed, Graded, Skipped int
+	Opened                              time.Time
+}
 type QualityDashboard struct {
+	Cycle          *qualityProgress
 	GalleryEnabled bool
 	BankModels     []string
 	qualitySettings
@@ -76,8 +85,8 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	if err != nil {
 		return out, err
 	}
-	for _, v := range states {
-		out.States = append(out.States, v)
+	if err = s.dashboardProgress(ctx, &out, accounts, states); err != nil {
+		return out, err
 	}
 	if err = s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM quality_queue),coalesce(sum(octet_length(html)+coalesce(octet_length(video),0)+coalesce(octet_length(poster),0)),0) FROM quality_works`).Scan(&out.Queue, &out.Bytes); err != nil {
 		return out, err
@@ -104,8 +113,8 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 		days = 1
 	}
 	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
-	const where = ` WHERE created_at>=$1 AND ($2::bigint=0 OR account_id=$2) AND ($3='' OR r.model=$3) AND ($4='' OR kind=$4)`
-	records, err := s.db.QueryContext(ctx, `SELECT r.id,data,w.id IS NOT NULL,video IS NOT NULL,coalesce(published,false),coalesce(native_playback,false),coalesce(w.selection,'') FROM quality_results r LEFT JOIN quality_works w ON r.id=w.id AND w.expires_at>now()`+where+` AND ($5::bigint=0 OR r.id<$5) ORDER BY r.id DESC LIMIT 100`, since, account, model, kind, before)
+	const where = ` WHERE r.created_at>=$1 AND ($2::bigint=0 OR r.account_id=$2) AND ($3='' OR r.model=$3) AND ($4='' OR kind=$4)`
+	records, err := s.db.QueryContext(ctx, `SELECT r.id,data,w.id IS NOT NULL,video IS NOT NULL,coalesce(w.published,false) AND e.id IS NOT NULL,coalesce(w.native_playback,false),CASE WHEN w.published AND e.id IS NULL THEN 'ineligible' ELSE coalesce(w.selection,'') END FROM quality_results r LEFT JOIN quality_works w ON r.id=w.id AND w.expires_at>now() LEFT JOIN quality_eligible_works e ON e.id=r.id`+where+` AND ($5::bigint=0 OR r.id<$5) ORDER BY r.id DESC LIMIT 100`, since, account, model, kind, before)
 	if err != nil {
 		return out, err
 	}
@@ -168,7 +177,7 @@ func (s *QualityService) Gallery(ctx context.Context) ([]QualityRow, error) {
 	out := []QualityRow{}
 	rows, err := s.db.QueryContext(ctx, `SELECT model,id,expires_at-interval '48 hours',native_playback FROM (
  SELECT *,row_number() OVER(PARTITION BY model ORDER BY expires_at DESC,id DESC) AS pos FROM
- (SELECT model,id,expires_at,native_playback FROM quality_works WHERE published AND expires_at>now()) live
+ (SELECT model,id,expires_at,native_playback FROM quality_eligible_works WHERE published) live
  ) ranked WHERE pos<=10 ORDER BY pos`)
 	if err != nil {
 		return nil, err
@@ -194,4 +203,77 @@ func (s *QualityService) Gallery(ctx context.Context) ([]QualityRow, error) {
 		out = append(out, QualityRow{Name: name, Works: cards[m.Model]})
 	}
 	return out, rows.Err()
+}
+
+func (s *QualityService) dashboardProgress(ctx context.Context, out *QualityDashboard, accounts []Account, states map[QualityKey]QualityState) error {
+	var p qualityProgress
+	err := s.db.QueryRowContext(ctx, `SELECT c.id,c.origin,c.opened_at,jsonb_array_length(c.roster),count(r.id),
+ count(*) FILTER (WHERE r.data->>'Verdict'='graded'),count(*) FILTER (WHERE r.data->>'Verdict'='skipped')
+ FROM quality_cycles c LEFT JOIN quality_results r ON r.batch=c.id AND r.kind='pelican'
+ WHERE c.closed_at IS NULL AND c.revision=$1 GROUP BY c.id ORDER BY c.opened_at LIMIT 1`, out.Revision).Scan(&p.Batch, &p.Origin, &p.Opened, &p.Planned, &p.Completed, &p.Graded, &p.Skipped)
+	if err == nil {
+		out.Cycle = &p
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT account_id,model,started_at FROM quality_probe_progress WHERE started_at>now()-interval '95 minutes'`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	running := map[QualityKey]time.Time{}
+	for rows.Next() {
+		k := QualityKey{Kind: qualityFP}
+		var at time.Time
+		if err = rows.Scan(&k.Account, &k.Model, &at); err != nil {
+			return err
+		}
+		running[k] = at
+		if _, ok := states[k]; !ok {
+			states[k] = QualityState{QualityResult: QualityResult{QualityKey: k}}
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	byID := map[int64]*Account{}
+	for i := range accounts {
+		byID[accounts[i].ID] = &accounts[i]
+	}
+	pool := out.Config.checkPool(ctx, accounts)
+	now := time.Now()
+	for k, v := range states {
+		a := byID[k.Account]
+		if k.Kind == qualityFP && a != nil {
+			rule := out.Config.rule(a)
+			switch {
+			case out.Config.Mode == "off" || rule.Disabled:
+				v.Delay = "监测已关闭"
+			case running[k].After(v.Created):
+				v.Delay = "正在采样"
+				v.ProbingSince = running[k]
+			case rule.Fingerprint == 0 && !v.Blocked:
+				v.Delay = "仅手动检测"
+			case v.Next.After(now):
+			case out.Requests >= out.Config.Limit:
+				v.Delay = "当日请求预算已用完"
+			case pool != nil:
+				v.Delay = pool.Error()
+			case !a.nativeSchedulable():
+				v.Delay = "账号不可用或冷却中"
+			case !a.IsModelSupported(k.Model):
+				v.Delay = "账号不支持该模型"
+			case a.isModelRateLimitedWithContext(ctx, k.Model):
+				v.Delay = "模型限流中"
+			case !qualityAvailable(ctx, a, k.Model, out.Config):
+				v.Delay = "额度受限或已达预留额度"
+			case strings.HasPrefix(out.Activity, "负载过高"):
+				v.Delay = out.Activity
+			default:
+				v.Delay = "已到期，等待指纹巡检或空闲位置"
+			}
+		}
+		out.States = append(out.States, v)
+	}
+	return nil
 }

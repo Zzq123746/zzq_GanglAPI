@@ -26,18 +26,18 @@ type QualityRule struct {
 	Disabled             bool
 }
 type QualityConfig struct {
-	FingerprintOrder                                                   []string
-	Mode, Scope, Prompt                                                string
-	Models                                                             []QualityModel
-	Rules                                                              []QualityRule
-	Fingerprint, Pelican, Retry, Recheck, Recover, Healthy, Confidence int
-	Parallel, Generation, Rendering, Grading, Timeout, Limit           int
-	Reserve, Slow, Busy, Critical, Breaker                             int
+	FingerprintOrder                                          []string
+	Mode, Scope, Prompt                                       string
+	Models                                                    []QualityModel
+	Rules                                                     []QualityRule
+	Fingerprint, Pelican, Retry, Recheck, Recover, Confidence int
+	Parallel, Generation, Rendering, Grading, Timeout, Limit  int
+	Reserve, Slow, Busy, Critical, Breaker                    int
 }
 
 func defaultQualityConfig() QualityConfig {
 	return QualityConfig{FingerprintOrder: []string{}, Mode: "off", Scope: "model", Prompt: qualityPrompt, Models: []QualityModel{{Model: "gpt-5.4", Public: true}}, Rules: []QualityRule{},
-		Fingerprint: 180, Pelican: 180, Retry: 10, Recheck: 30, Recover: 2, Healthy: 80, Confidence: 90,
+		Fingerprint: 180, Pelican: 180, Retry: 10, Recheck: 30, Recover: 2, Confidence: 90,
 		Parallel: 5, Generation: 3, Rendering: 1, Grading: 1, Timeout: 360, Limit: 1000,
 		Reserve: 10, Slow: 50, Busy: 75, Critical: 90, Breaker: 20}
 }
@@ -53,7 +53,7 @@ func (c QualityConfig) validate() error {
 	if !slices.Contains([]string{"off", "observe", "auto"}, c.Mode) || (c.Scope != "account" && c.Scope != "model") || len(c.Models) < 1 || len(c.Models) > 64 || len(c.Rules) > 10000 {
 		return errors.New("请检查模式和模型列表")
 	}
-	if c.Confidence < 50 || c.Confidence > 100 || c.Healthy < 60 || c.Healthy > 100 || c.Recover < 1 || c.Recover > 10 || c.Timeout < 30 || c.Timeout > 1800 || c.Limit < 1 || c.Limit > 1000000 || c.Reserve < 0 || c.Reserve > 99 || c.Slow < 1 || c.Slow >= c.Busy || c.Busy >= c.Critical || c.Critical > 100 || c.Breaker < 0 || c.Breaker > 100 {
+	if c.Confidence < 50 || c.Confidence > 100 || c.Recover < 1 || c.Recover > 10 || c.Timeout < 30 || c.Timeout > 1800 || c.Limit < 1 || c.Limit > 1000000 || c.Reserve < 0 || c.Reserve > 99 || c.Slow < 1 || c.Slow >= c.Busy || c.Busy >= c.Critical || c.Critical > 100 || c.Breaker < 0 || c.Breaker > 100 {
 		return errors.New("请检查阈值、超时与每日请求上限")
 	}
 	if c.Retry < 1 || c.Recheck < 1 || c.Retry > 1440 || c.Recheck > 1440 || c.Rendering > 4 {
@@ -134,14 +134,19 @@ type QualityResult struct {
 	Valid, Score                                                    int
 	Parts                                                           []int
 	Judge                                                           int64
-	JudgeModel                                                      string `json:",omitempty"`
-	GradeRetry                                                      string `json:",omitempty"`
+	JudgeModel                                                      string            `json:",omitempty"`
+	GradeRetry                                                      string            `json:",omitempty"`
+	References                                                      []QualityTemplate `json:",omitempty"`
+	Planned                                                         time.Time         `json:",omitzero"`
+	Started                                                         time.Time         `json:",omitzero"`
+	Delay                                                           string            `json:",omitempty"`
 	Created                                                         time.Time
 }
 type QualityState struct {
 	QualityResult
 	Next                   time.Time
 	GradeUntil             time.Time `json:",omitzero"`
+	ProbingSince           time.Time `json:",omitzero"`
 	Baseline               *float64
 	Bad, Good              int
 	Blocked, Wide, Reduced bool
@@ -163,55 +168,40 @@ func (c QualityConfig) transition(old QualityState, r QualityResult, interval in
 	now := r.Created
 	d := time.Duration(max(interval, 1)) * time.Minute
 	next := time.Unix(0, ((now.UnixNano()/int64(d))+1)*int64(d)).UTC()
-	s := QualityState{QualityResult: r, Next: next, Blocked: old.Blocked, Wide: old.Wide, Reduced: old.Reduced, Bad: old.Bad, Good: old.Good}
-	// Next aligns the whole pool to a scan boundary. A manual pass just
-	// before the boundary must remain valid throughout its actual interval.
-	if r.Kind == qualityFP && r.Verdict == "match" {
-		s.GradeUntil = now.Add(c.gradeValidity(interval))
+	s := QualityState{QualityResult: r, Next: next}
+	// No score, failure or absence of a judge can affect the scheduler.
+	if r.Kind != qualityFP {
+		return s
 	}
+	s.Blocked, s.Wide, s.Bad, s.Good = old.Blocked, old.Wide, old.Bad, old.Good
 	if r.Version != old.Version {
-		s.Bad = 0
-		s.Good = 0
-		s.Reduced = false
+		s.Bad, s.Good = 0, 0
 	}
-	healthy := r.Verdict == "match" || r.Verdict == "graded" && r.Score >= c.Healthy
-	weak := r.Verdict == "graded" && r.Score < 60
-	immediate := r.Verdict == "mismatch" || weak && r.Score < 40
-	switch {
-	case healthy:
+	switch r.Verdict {
+	case "match":
+		s.GradeUntil = now.Add(c.gradeValidity(interval))
 		s.Bad = 0
-		s.Reduced = false
-		if old.Blocked {
+		if s.Blocked {
 			s.Good++
 			if s.Good >= c.Recover {
-				s.Blocked = false
-				s.Wide = false
+				s.Blocked, s.Wide = false, false
 			}
 		} else {
 			s.Good = 0
 		}
-	case immediate || weak:
+	case "mismatch":
 		s.Bad++
 		s.Good = 0
 		if c.Mode == "auto" {
-			if immediate || s.Bad >= 3 {
-				s.Blocked = true
-				s.Wide = c.Scope == "account" || old.Wide
-				s.Reduced = false
-			} else if s.Bad >= 2 {
-				s.Reduced = true
-			}
+			s.Blocked = true
+			s.Wide = c.Scope == "account" || old.Wide
 		}
-	case r.Verdict == "graded":
-		s.Bad = 0
-		s.Good = 0
-		s.Reduced = false
 	default:
 		s.Good = 0
 	}
 	if s.Blocked && old.Blocked {
 		s.Next = now.Add(time.Duration(c.Recheck) * time.Minute)
-	} else if s.Blocked || weak || immediate || (!healthy && r.Verdict != "graded" && r.Verdict != "unsupported") {
+	} else if s.Blocked || (r.Verdict != "match" && r.Verdict != "unsupported") {
 		s.Next = now.Add(time.Duration(c.Retry) * time.Minute)
 	}
 	return s

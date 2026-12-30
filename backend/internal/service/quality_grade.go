@@ -74,7 +74,7 @@ func qualityParseGrade(raw string, r *QualityResult) error {
 	if err != nil {
 		return err
 	}
-	limits := [...]int{10, 15, 15, 15, 20, 10, 10, 5}
+	limits := [...]int{15, 15, 15, 20, 10, 10, 10, 5}
 	var values []json.RawMessage
 	if json.Unmarshal(fields["parts"], &values) != nil || len(values) != len(limits) {
 		return errors.New("评分明细 Parts 必须包含 8 项分数")

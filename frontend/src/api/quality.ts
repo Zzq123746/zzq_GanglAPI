@@ -27,7 +27,6 @@ export interface QualityConfig {
   Retry: number
   Recheck: number
   Recover: number
-  Healthy: number
   Confidence: number
   Parallel: number
   Generation: number
@@ -42,6 +41,10 @@ export interface QualityConfig {
   Breaker: number
 }
 export interface QualityResult {
+  Planned?: string
+  Started?: string
+  Delay?: string
+  References?: { ID: number; Grade: string; Title: string }[]
   Threshold?: number
   Comparison?: 'same' | 'upgrade' | 'weaker' | 'unranked'
   Upgraded?: boolean
@@ -68,6 +71,7 @@ export interface State extends QualityResult {
   Baseline: number | null
   Next: string
   GradeUntil?: string
+  ProbingSince?: string
   Bad: number
   Good: number
   Blocked: boolean
@@ -76,7 +80,7 @@ export interface State extends QualityResult {
 }
 export interface Entry extends QualityResult {
   ID: number
-  Selection?: 'manual' | 'pending' | 'winner' | 'other' | ''
+  Selection?: 'manual' | 'pending' | 'winner' | 'other' | 'cancelled' | 'ineligible' | ''
   HasWork: boolean
   Video: boolean
   Published: boolean
@@ -85,6 +89,7 @@ export interface Entry extends QualityResult {
 export type QualityLimit = Pick<State, 'Model' | 'Kind' | 'Wide' | 'Blocked'> & { AllModels?: boolean }
 export type QualityLimits = Record<number, QualityLimit[]>
 export interface QualityData {
+  Cycle?: { Batch: string; Origin: string; Planned: number; Completed: number; Graded: number; Skipped: number; Opened: string } | null
   BankModels: string[] | null
   GalleryEnabled: boolean
   Config: QualityConfig

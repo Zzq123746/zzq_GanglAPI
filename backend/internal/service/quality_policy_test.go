@@ -21,26 +21,25 @@ func TestQualityPolicy(t *testing.T) {
 	c := defaultQualityConfig()
 	require.NoError(t, c.validate())
 	c.Mode = "auto"
-	r := QualityResult{Verdict: "graded", Score: 39, Created: time.Now(), Version: "a"}
+	r := QualityResult{QualityKey: QualityKey{1, "m", qualityArt}, Created: time.Unix(1800, 0)}
+	for _, verdict := range []string{"graded", "error", "waiting", "skipped"} {
+		for _, score := range []int{0, 24, 43, 59, 80} {
+			r.Verdict, r.Score = verdict, score
+			art := c.transition(QualityState{Blocked: true, Reduced: true, Wide: true, Bad: 3}, r, 180)
+			require.False(t, art.Blocked || art.Reduced || art.Wide)
+			require.Zero(t, art.Bad)
+			require.Equal(t, time.Unix(10800, 0).UTC(), art.Next, "regular interval even if grading failed")
+		}
+	}
+	r.Kind, r.Verdict = qualityFP, "mismatch"
 	s := c.transition(QualityState{}, r, 180)
 	require.True(t, s.Blocked)
 	require.Equal(t, 10*time.Minute, s.Next.Sub(r.Created))
-	r.Score = 90
+	r.Verdict = "match"
 	s = c.transition(s, r, 180)
 	require.True(t, s.Blocked)
 	require.Equal(t, 30*time.Minute, s.Next.Sub(r.Created))
-	s = c.transition(s, r, 180)
-	require.False(t, s.Blocked)
-	r.Score = 45
-	s = c.transition(s, r, 180)
-	require.False(t, s.Blocked)
-	s = c.transition(s, r, 180)
-	require.True(t, s.Reduced)
-	s = c.transition(s, r, 180)
-	require.True(t, s.Blocked)
-	r.Verdict = "error"
-	s = c.transition(s, r, 180)
-	require.True(t, s.Blocked)
+	require.False(t, c.transition(s, r, 180).Blocked)
 	r.Verdict = "mismatch"
 	c.Scope = "account"
 	s = c.transition(QualityState{}, r, 60)
@@ -124,7 +123,7 @@ func TestQualityJudge(t *testing.T) {
 	var r QualityResult
 	require.Error(t, qualityParseGrade("{}", &r))
 	require.Error(t, qualityParseGrade(`{"Parts":[null,0,0,0,0,0,0,0],"Reason":"a","Evidence":"b"}`, &r))
-	require.NoError(t, qualityParseGrade(`{"Parts":[10,15,15,15,20,10,10,5],"Reason":"完整","Evidence":"1–12"}`, &r))
+	require.NoError(t, qualityParseGrade(`{"Parts":[15,15,15,20,10,10,10,5],"Reason":"完整","Evidence":"1–12"}`, &r))
 	require.Equal(t, 100, r.Score)
 	for _, g := range qualityGrades {
 		_, err := os.Stat("../../" + qualityOriginal(g))
@@ -359,59 +358,55 @@ func TestQualityAllMonitoredHolds(t *testing.T) {
 	require.False(t, cfg.allMonitoredBlocked(a, g))
 }
 
-func TestQualityGalleryParticipation(t *testing.T) {
-	b := qualityBatch{queued: map[QualityKey]string{}, states: map[QualityKey]QualityState{}}
-	var art []qualityJob
-	add := func(id int64, model, verdict string, score int) QualityKey {
-		k := QualityKey{id, model, qualityArt}
-		b.states[k] = QualityState{QualityResult: QualityResult{QualityKey: k, Verdict: verdict, Score: score}}
-		art = append(art, qualityJob{key: k, interval: 180})
-		return k
+func TestQualityCycleParticipants(t *testing.T) {
+	cfg := defaultQualityConfig()
+	cfg.Models = []QualityModel{{Model: "a"}}
+	now := time.Unix(10800, 0).UTC()
+	b := qualityBatch{id: "id", qualitySettings: qualitySettings{Config: cfg}, queued: map[QualityKey]string{}, states: map[QualityKey]QualityState{}}
+	for id := int64(1); id <= 5; id++ {
+		b.accounts = append(b.accounts, Account{ID: id, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true})
 	}
-	scheduled := add(1, "a", "graded", 86)
-	initial := add(2, "a", "", 0)
-	single := add(3, "a", "graded", 99)
-	b.queued[single] = ""
-	add(4, "a", "error", 0)
-	add(5, "a", "waiting", 0)
-	add(6, "a", "graded", 54)
-	hold := add(7, "a", "graded", 91)
-	b.states[hold] = QualityState{Blocked: true}
-	all1, all2 := add(8, "b", "error", 0), add(9, "b", "graded", 92)
-	b.queued[all1], b.queued[all2] = "full", "full"
-	add(10, "c", "graded", 80) // The only account due for this model.
-	add(11, "a", "graded", 89)
-	b.states[QualityKey{11, "a", qualityFP}] = QualityState{Blocked: true}
-	b.planGallery(art)
-	require.Equal(t, map[QualityKey]bool{scheduled: true, initial: true, all1: true, all2: true}, b.candidates)
-	b.states[QualityKey{2, "a", qualityFP}] = QualityState{QualityResult: QualityResult{Verdict: "mismatch"}}
-	_, err := b.eligibleArt(context.Background(), art)
-	require.NoError(t, err)
-	require.NotContains(t, b.candidates, initial)
-	require.Contains(t, b.candidates, scheduled, "the other participant can still win this round")
+	b.queued[QualityKey{1, "a", qualityArt}] = ""
+	b.queued[QualityKey{2, "a", qualityArt}] = "ticket"
+	b.queued[QualityKey{3, "a", qualityArt}] = "ticket"
+	b.states[QualityKey{5, "a", qualityArt}] = QualityState{Next: now.Add(40 * time.Minute)}
+	plans := b.plans(now)
+	require.Len(t, plans, 3)
+	require.Equal(t, "all", plans[0].Origin)
+	require.Len(t, plans[0].Targets, 2)
+	require.Equal(t, "scheduled", plans[1].Origin)
+	require.Len(t, plans[1].Targets, 2)
+	require.True(t, plans[1].Targets[1].Due.After(now))
+	require.Equal(t, plans[1].Slot, b.plans(now.Add(2 * time.Hour))[1].Slot)
+	require.NotEqual(t, plans[1].Slot, b.plans(now.Add(3 * time.Hour))[1].Slot)
+	require.Equal(t, "spot", plans[2].Origin)
+	jobs := []qualityJob{{due: now}, {due: now.Add(time.Hour), retry: true}, {due: now, retry: true}}
+	sortProbes(jobs)
+	require.True(t, jobs[0].retry && jobs[0].due.Equal(now) && jobs[1].retry && !jobs[2].retry)
 }
 
-func TestQualitySkipPelicanForFingerprintHolds(t *testing.T) {
-	const sol, astra = "gpt-6.2-sol", "gpt-6.3-astra"
-	one, two := QualityKey{69, sol, qualityFP}, QualityKey{69, astra, qualityFP}
-	b := qualityBatch{states: map[QualityKey]QualityState{}}
-	test := func() []qualityJob {
-		art, err := b.eligibleArt(context.Background(), []qualityJob{
-			{key: QualityKey{69, sol, qualityArt}}, {key: QualityKey{69, astra, qualityArt}},
-		})
-		require.NoError(t, err)
-		return art
+func TestQualityReferenceScoring(t *testing.T) {
+	refs := []qualityReference{
+		{QualityTemplate{ID: -2, Grade: "average"}, []byte("average")},
+		{QualityTemplate{ID: 19, Grade: "excellent", Title: "private name"}, []byte("extra")},
+		{QualityTemplate{ID: -3, Grade: "broken"}, []byte("error")},
 	}
-	b.states[one] = QualityState{QualityResult: QualityResult{Verdict: "mismatch"}}
-	jobs := test()
-	require.Len(t, jobs, 1, "a confirmed mismatch also skips generation in observe mode")
-	require.Equal(t, astra, jobs[0].key.Model)
-	b.states[one] = QualityState{QualityResult: QualityResult{Verdict: "match"}, Blocked: true, Good: 1}
-	require.Len(t, test(), 1, "a first passing recheck has not released the model yet")
-	b.states[two] = QualityState{Blocked: true, Wide: true}
-	require.Empty(t, test())
-	b.states[one] = QualityState{QualityResult: QualityResult{Verdict: "match"}}
-	b.states[two] = QualityState{QualityResult: QualityResult{Verdict: "uncertain"}}
-	b.states[QualityKey{69, sol, qualityArt}] = QualityState{Blocked: true, Wide: true}
-	require.Len(t, test(), 2, "allow independent pelican recovery and do not mistake low confidence for mismatch")
+	r := QualityResult{QualityKey: QualityKey{1, "a", qualityArt}}
+	pool := qualityGraders{{2, []string{"a"}}, {3, []string{"a"}}}
+	calls := 0
+	err := pool.score(context.Background(), QualityKey{2, "a", qualityFP}, &r, []byte("target"), func(_ context.Context, _ int64, _ string, input qualityInput) (string, error) {
+		calls++
+		require.Equal(t, [][]byte{[]byte("average"), []byte("extra"), []byte("error"), []byte("target")}, input.Images)
+		require.Contains(t, input.Text, "图2为优秀参考")
+		require.Contains(t, input.Text, "只评最后一张图4")
+		require.NotContains(t, input.Text, "private name")
+		if calls == 1 {
+			return "{}", nil
+		}
+		return qualitySampleGrade, nil
+	}, refs...)
+	require.NoError(t, err)
+	require.Len(t, r.References, 3)
+	require.Equal(t, int64(19), r.References[1].ID)
+	require.Equal(t, 2, calls)
 }

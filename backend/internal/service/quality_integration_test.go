@@ -73,6 +73,12 @@ func TestQualityPostgres(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, string(rounds))
 	require.NoError(t, err)
+	for _, file := range []string{"270_gangl_quality_playback.sql", "272_gangl_quality_cycles.sql"} {
+		raw, e := os.ReadFile("../../migrations/" + file)
+		require.NoError(t, e)
+		_, e = db.ExecContext(ctx, string(raw))
+		require.NoError(t, e)
+	}
 	site := NewSettingService(&qualitySwitchRepo{values: map[string]string{}}, nil)
 	invalidations := 0
 	site.SetOnUpdateCallback(func() { invalidations++ })
@@ -84,13 +90,12 @@ func TestQualityPostgres(t *testing.T) {
 	require.NoError(t, s.Configure(ctx, cfg, 1))
 	b := &qualityBatch{s: s, qualitySettings: qualitySettings{Revision: 2, Config: cfg}, states: map[QualityKey]QualityState{}}
 	r := QualityResult{QualityKey: QualityKey{1, "gpt-5.4", qualityArt}, Verdict: "graded", Score: 92}
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	state := cfg.transition(QualityState{}, QualityResult{QualityKey: QualityKey{1, r.Model, qualityFP}, Expected: r.Model, Prediction: r.Model, Verdict: "match", Valid: 3, Confidence: 97, Created: time.Now()}, 180)
+	require.NoError(t, putQualityState(ctx, tx, state))
+	require.NoError(t, tx.Commit())
 	for i := 1; i <= 11; i++ {
-		if i == 11 {
-			playback, e := os.ReadFile("../../migrations/270_gangl_quality_playback.sql")
-			require.NoError(t, e)
-			_, e = db.ExecContext(ctx, string(playback))
-			require.NoError(t, e)
-		}
 		r.Version = "old"
 		if i == 9 {
 			r.Version = qualityArtVersion(cfg.Prompt, "")
@@ -98,6 +103,10 @@ func TestQualityPostgres(t *testing.T) {
 		b.id = fmt.Sprint(i)
 		require.NoError(t, b.record(ctx, r, 60, &qualityWork{html: []byte("secret"), video: []byte("video"), poster: []byte("poster")}))
 		require.NoError(t, s.Action(ctx, QualityAction{Action: "publish", ID: int64(i)}))
+		if i < 11 {
+			_, err = db.ExecContext(ctx, "UPDATE quality_works SET native_playback=false WHERE id=$1", i)
+			require.NoError(t, err)
+		}
 	}
 	repairs := 0
 	render := func(_ context.Context, w *qualityWork) ([]byte, error) {
@@ -176,8 +185,8 @@ func TestQualityPostgres(t *testing.T) {
 	s.clean(ctx)
 	r.Score = 39
 	require.NoError(t, b.record(ctx, r, 60, nil))
-	require.Equal(t, 2, qualityRestriction(&Account{ID: 1}, r.Model))
-	require.Equal(t, []QualityLimit{{Model: r.Model, Kind: qualityArt, Blocked: true, AllModels: true}}, s.Limits()[1])
+	require.Zero(t, qualityRestriction(&Account{ID: 1}, r.Model))
+	require.Empty(t, s.Limits()[1])
 	out, err := s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
 	require.Zero(t, out.Bytes)
@@ -189,6 +198,7 @@ func TestQualityPostgres(t *testing.T) {
 
 	b.Revision = 3
 	b.pool = 5
+	r.Kind, r.Verdict = qualityFP, "mismatch"
 	b.states, err = s.states(ctx)
 	require.NoError(t, err)
 	require.NoError(t, b.record(ctx, r, 60, nil))
@@ -199,11 +209,14 @@ func TestQualityPostgres(t *testing.T) {
 	settings, err := s.settings(ctx)
 	require.NoError(t, err)
 	require.True(t, settings.Breaker)
+	protected, e := s.Dashboard(ctx, 1, 2, 0, r.Model, qualityFP)
+	require.NoError(t, e)
+	require.Contains(t, protected.History[0].Reason, "批量保护，未停调")
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "resume"}))
 	b.Revision++
 	require.NoError(t, b.record(ctx, r, 60, nil))
 	require.Equal(t, 2, qualityRestriction(&Account{ID: 2}, r.Model))
-	r.Score = 92
+	r.Verdict = "match"
 	for i := 0; i < 2; i++ {
 		require.NoError(t, b.record(ctx, r, 60, nil))
 	}
@@ -216,7 +229,7 @@ func TestQualityPostgres(t *testing.T) {
 	// Due automatic jobs, rechecks and both manual kinds must stay unbilled
 	// and queued while there are fewer than three healthy accounts.
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Accounts: []int64{1}, Kind: qualityFP}))
-	require.NoError(t, s.tick(ctx))
+	require.NoError(t, s.tick(ctx, qualityArt))
 	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
 	require.Zero(t, out.Requests)
@@ -234,10 +247,12 @@ func TestQualityPostgres(t *testing.T) {
 	s.slots = NewConcurrencyService(nil)
 	b.Revision++
 	b.Config = cfg
+	b.states, err = s.states(ctx)
+	require.NoError(t, err)
 	fp := QualityResult{QualityKey: QualityKey{1, "gpt-5.4", qualityFP}, Verdict: "match", Expected: "gpt-5.4", Prediction: "gpt-5.4", Valid: 3, Confidence: 97}
 	require.NoError(t, b.record(ctx, fp, 180, nil))
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Accounts: []int64{1}, Kind: qualityArt}))
-	require.NoError(t, s.tick(ctx))
+	require.NoError(t, s.tick(ctx, qualityArt))
 	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
 	require.Equal(t, qualityPoolPause(2).Error(), out.Activity)
@@ -245,7 +260,7 @@ func TestQualityPostgres(t *testing.T) {
 	require.Zero(t, out.Requests)
 	require.Equal(t, "match", out.History[0].Verdict)
 	s.tester.accountRepo = qualityMockPool{size: 3}
-	require.NoError(t, s.tick(ctx))
+	require.NoError(t, s.tick(ctx, qualityArt))
 	out, err = s.Dashboard(ctx, 1, 1, 0, "", "")
 	require.NoError(t, err)
 	require.Zero(t, out.Requests)
@@ -273,7 +288,7 @@ func TestQualityPostgres(t *testing.T) {
 	require.NoError(t, s.Configure(ctx, cfg, b.Revision))
 	b.Revision++
 	require.Zero(t, qualityRestriction(&Account{ID: 1}, weak))
-	require.Equal(t, 2, qualityRestriction(&Account{ID: 2}, weak))
+	require.Zero(t, qualityRestriction(&Account{ID: 2}, weak), "pelican grades cannot hold a model")
 	states, err := s.states(ctx)
 	require.NoError(t, err)
 	require.True(t, states[k].Upgraded)
@@ -314,6 +329,8 @@ func TestQualityPostgres(t *testing.T) {
 	// Two model holds close the effective switch. The manual setting
 	// stays on, so the scheduler can still run both recovery probes.
 	a := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true}
+	require.True(t, a.IsSchedulableForModel(weak))
+	require.NoError(t, b.record(ctx, QualityResult{QualityKey: QualityKey{2, weak, qualityFP}, Verdict: "mismatch", Valid: 3, Confidence: 99}, 180, nil))
 	require.True(t, a.IsSchedulableForModel(strong))
 	require.False(t, a.IsSchedulableForModel(weak))
 	check.Account, check.Verdict, check.Prediction = a.ID, "mismatch", weak
@@ -366,7 +383,7 @@ func TestQualityPostgres(t *testing.T) {
 		if id == 2 {
 			return "{}", nil
 		}
-		return `{"Parts":[9,14,13,12,16,9,8,4],"Reason":"姿势自然","Evidence":["第 1–4 帧双脚交替"]}`, nil
+		return `{"Parts":[13,14,13,16,9,8,8,4],"Reason":"姿势自然","Evidence":["第 1–4 帧双脚交替"]}`, nil
 	})
 	require.NoError(t, err)
 	require.NoError(t, b.record(ctx, graded, 180, &qualityWork{html: []byte("html"), video: []byte("video")}))
@@ -399,7 +416,7 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	_, err = db.ExecContext(ctx, "CREATE TABLE accounts(id bigint primary key);INSERT INTO accounts SELECT generate_series(1,6)")
 	require.NoError(t, err)
-	for _, file := range []string{"269_gangl_quality.sql", "270_gangl_quality_playback.sql", "271_gangl_quality_rounds.sql", "271_gangl_quality_rounds.sql"} {
+	for _, file := range []string{"269_gangl_quality.sql", "270_gangl_quality_playback.sql", "271_gangl_quality_rounds.sql", "272_gangl_quality_cycles.sql", "272_gangl_quality_cycles.sql"} {
 		migration, e := os.ReadFile("../../migrations/" + file)
 		require.NoError(t, e)
 		_, e = db.ExecContext(ctx, string(migration))
@@ -423,11 +440,39 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 	require.NoError(t, err)
 	accounts[5].Schedulable = false
 	batch := &qualityBatch{s: s, id: "all", accounts: accounts, qualitySettings: qualitySettings{Config: cfg, Revision: 2}, states: map[QualityKey]QualityState{}}
-	_, jobs, err := batch.jobs(ctx)
+	mark := func(id int64, model, verdict string) {
+		t.Helper()
+		require.NoError(t, batch.record(ctx, QualityResult{QualityKey: QualityKey{id, model, qualityFP}, Expected: model, Prediction: model, Verdict: verdict, Valid: 3, Confidence: 99}, 180, nil))
+	}
+	batch.id = "probes"
+	for id := int64(1); id <= 6; id++ {
+		mark(id, a, "match")
+		mark(id, b, "match")
+	}
+	batch.id = "full"
+	fpJobs, err := batch.jobs(ctx)
 	require.NoError(t, err)
+	cycle, err := batch.nextCycle(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "all", cycle.Origin)
+	jobs, waiting, err := batch.cycleJobs(ctx, cycle, fpJobs)
+	require.NoError(t, err)
+	require.False(t, waiting)
 	require.Len(t, jobs, 10)
-	batch.planGallery(jobs)
-	require.Len(t, batch.candidates, 8)
+	require.Len(t, batch.candidates, 10)
+	s.originals = map[string][]byte{"excellent": []byte("ref A"), "average": []byte("ref B"), "broken": []byte("ref C")}
+	for _, grade := range qualityGrades {
+		_, err = db.ExecContext(ctx, "INSERT INTO quality_templates(grade,title,video,sheet) VALUES($1,'extra','v','extra')", grade)
+		require.NoError(t, err)
+	}
+	require.NoError(t, batch.loadReferences(ctx))
+	saved := batch.refs
+	require.Len(t, saved, 6)
+	_, err = db.ExecContext(ctx, "DELETE FROM quality_templates")
+	require.NoError(t, err)
+	batch.refs = nil
+	require.NoError(t, batch.loadReferences(ctx))
+	require.Equal(t, saved, batch.refs)
 	var first, winnerA, winnerB int64
 	save := func(job qualityJob, score int) int64 {
 		t.Helper()
@@ -445,11 +490,15 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 		return id
 	}
 	for i, job := range jobs {
+		if job.key.Account == 6 {
+			require.NoError(t, batch.record(ctx, QualityResult{QualityKey: job.key, Verdict: "skipped"}, 180, nil))
+			continue
+		}
 		score := map[string][]int{a: {74, 87, 64, 98, 100}, b: {90, 90, -1, 99, 100}}[job.key.Model][job.key.Account-1]
 		id := save(job, score)
 		if i == 0 {
 			first = id
-			require.Error(t, batch.finishGallery(ctx, jobs))
+			require.Error(t, batch.finishGallery(ctx, cycle))
 			require.Error(t, s.Action(ctx, QualityAction{Action: "publish", ID: first}))
 		}
 		if score == 98 {
@@ -462,7 +511,7 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 		require.NoError(t, e)
 		require.Empty(t, gallery, "no publication while individual results arrive")
 	}
-	require.NoError(t, batch.finishGallery(ctx, jobs))
+	require.NoError(t, batch.finishGallery(ctx, cycle))
 	assertWinners := func() {
 		t.Helper()
 		gallery, e := s.Gallery(ctx)
@@ -479,58 +528,154 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 	require.Error(t, err)
 	_, _, err = s.Media(ctx, winnerA, "video", false)
 	require.NoError(t, err)
-	// Late accounts from a full click cannot open a second round.
-	batch.id = "late"
-	accounts[5].Schedulable = true
-	_, late, err := batch.jobs(ctx)
+	// A simultaneous spot check is a separate, private cycle.
+	batch.id = "spot"
+	fpJobs, err = batch.jobs(ctx)
 	require.NoError(t, err)
-	require.Len(t, late, 2)
-	batch.planGallery(late)
+	cycle, err = batch.nextCycle(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "spot", cycle.Origin)
+	spot, _, err := batch.cycleJobs(ctx, cycle, fpJobs)
+	require.NoError(t, err)
+	require.Len(t, spot, 2)
 	require.Empty(t, batch.candidates)
-	for _, j := range late {
-		require.Empty(t, batch.queued[j.key])
+	for _, j := range spot {
 		save(j, 100)
 	}
-	require.NoError(t, batch.finishGallery(ctx, late))
+	require.NoError(t, batch.finishGallery(ctx, cycle))
 	assertWinners()
-
-	// A manual pelican check for a known mismatch is consumed without a
-	// generation request, a new result or a stale item left in the queue.
+	batch.id = "later-probe"
+	mark(4, a, "uncertain")
+	g, e := s.Gallery(ctx)
+	require.NoError(t, e)
+	require.Len(t, g, 1)
+	_, _, err = s.Media(ctx, winnerA, "poster", false)
+	require.Error(t, err)
+	_, _, err = s.Media(ctx, winnerA, "video", false)
+	require.Error(t, err)
+	mark(4, a, "match")
+	assertWinners()
+	mark(1, a, "mismatch")
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Kind: qualityArt, Model: a, Accounts: []int64{1}}))
-	batch.states[QualityKey{1, a, qualityFP}] = QualityState{QualityResult: QualityResult{Verdict: "mismatch"}}
-	_, manual, err := batch.jobs(ctx)
-	require.NoError(t, err)
-	require.Len(t, manual, 1)
-	ready, err := batch.eligibleArt(ctx, manual)
-	require.NoError(t, err)
-	require.Empty(t, ready)
-	dash, err := s.Dashboard(ctx, 1, 0, 0, "", "")
-	require.NoError(t, err)
+	s.slots = NewConcurrencyService(nil)
+	require.NoError(t, s.tick(ctx, qualityArt))
+	dash, e := s.Dashboard(ctx, 1, 0, 0, "", "")
+	require.NoError(t, e)
 	require.Zero(t, dash.Queue)
 	require.Zero(t, dash.Requests)
-	require.Len(t, dash.History, 12)
-
-	// A scheduled round with no passing works keeps the previous gallery.
+	require.Equal(t, "skipped", dash.History[0].Verdict)
+	mark(1, a, "match")
+	// Two due times in the same period must publish together, even if
+	// the scheduler or process restarts in between. Include a sub-60 winner.
 	batch.id = "scheduled"
+	batch.Config.Pelican = 180
 	batch.queued = nil
-	batch.states = map[QualityKey]QualityState{}
-	scheduled := jobs[:4]
-	for i := range scheduled {
-		scheduled[i].interval = 180
+	for k := range batch.states {
+		if k.Kind == qualityArt {
+			delete(batch.states, k)
+		}
 	}
-	batch.planGallery(scheduled)
-	require.Len(t, batch.candidates, 4)
-	for _, j := range scheduled {
-		save(j, 59)
+	accounts[5].Schedulable = true
+	cycle, err = batch.nextCycle(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "scheduled", cycle.Origin)
+	jobs, waiting, err = batch.cycleJobs(ctx, cycle, []qualityJob{{key: QualityKey{5, a, qualityFP}}})
+	require.NoError(t, err)
+	require.False(t, waiting, "later probes do not reopen the fingerprint phase")
+	require.Len(t, jobs, 12)
+	for _, j := range jobs[:11] {
+		save(j, 41)
 	}
-	require.NoError(t, batch.finishGallery(ctx, scheduled))
+	dash, e = s.Dashboard(ctx, 1, 0, 0, "", "")
+	require.NoError(t, e)
+	require.NotNil(t, dash.Cycle)
+	require.Equal(t, 11, dash.Cycle.Completed)
+	require.Error(t, batch.finishGallery(ctx, cycle))
 	assertWinners()
+	batch.id = "resume"
+	resumed, err := batch.nextCycle(ctx)
+	require.NoError(t, err)
+	require.Equal(t, cycle.ID, resumed.ID)
+	remaining, _, err := batch.cycleJobs(ctx, resumed, nil)
+	require.NoError(t, err)
+	require.Len(t, remaining, 1)
+	top := save(remaining[0], 97)
+	require.NoError(t, batch.finishGallery(ctx, resumed))
+	g, e = s.Gallery(ctx)
+	require.NoError(t, e)
+	require.Len(t, g, 2)
+	require.Len(t, g[0].Works, 2)
+	require.Len(t, g[1].Works, 2)
+	require.Equal(t, top, g[1].Works[0].ID)
+	require.Zero(t, qualityRestriction(&Account{ID: 1}, a))
+	// Once a period is closed a late arrival cannot create a second winner.
+	delete(batch.states, QualityKey{2, a, qualityArt})
+	batch.id = "late"
+	late, err := batch.nextCycle(ctx)
+	require.NoError(t, err)
+	require.Nil(t, late)
 	batch.id = "superseded"
-	batch.planGallery(scheduled)
-	for _, j := range scheduled {
+	batch.queued = map[QualityKey]string{}
+	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", All: true, Kind: qualityArt, Accounts: []int64{1, 2}}))
+	_, err = batch.jobs(ctx)
+	require.NoError(t, err)
+	cycle, err = batch.nextCycle(ctx)
+	require.NoError(t, err)
+	jobs, _, err = batch.cycleJobs(ctx, cycle, nil)
+	require.NoError(t, err)
+	for _, j := range jobs {
 		save(j, 100)
 	}
 	require.NoError(t, s.Configure(ctx, cfg, 2))
-	require.Error(t, batch.finishGallery(ctx, scheduled))
-	assertWinners()
+	require.Error(t, batch.finishGallery(ctx, cycle))
+	now, e := s.Gallery(ctx)
+	require.NoError(t, e)
+	require.Equal(t, g, now)
+	// A busy animation lane cannot prevent an overdue fingerprint from
+	// finishing. Use an unsupported model so the probe remains offline.
+	t.Chdir("../..")
+	cfg.Models = []QualityModel{{Model: "offline-grade-only"}}
+	require.NoError(t, s.Configure(ctx, cfg, 3))
+	require.NoError(t, s.Action(ctx, QualityAction{Action: "run", Kind: qualityFP, Accounts: []int64{1}}))
+	release, ok := tryAcquireDBAdvisoryLock(ctx, db, hashAdvisoryLockID("gangl:quality:batch:"+qualityArt))
+	require.True(t, ok)
+	defer release()
+	require.NoError(t, s.tick(ctx, qualityFP))
+	probes, e := s.Dashboard(ctx, 1, 1, 0, cfg.Models[0].Model, qualityFP)
+	require.NoError(t, e)
+	require.Len(t, probes.History, 1)
+	require.Equal(t, "unsupported", probes.History[0].Verdict)
+	require.False(t, probes.History[0].Started.IsZero())
+	require.False(t, probes.History[0].Planned.After(probes.History[0].Started))
+	require.Zero(t, probes.Requests)
+	// A judge blocked on its first item must not occupy a generation slot.
+	batch.id = "pipeline"
+	batch.Revision = 4
+	batch.candidates = nil
+	var tasks []*qualityWorkTask
+	for i := range 3 {
+		tasks = append(tasks, batch.artTask(qualityJob{key: QualityKey{int64(i + 1), "offline-grade-only", qualityArt}, interval: 180}))
+	}
+	generated := make(chan struct{})
+	pipeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	require.NoError(t, batch.pipeline(pipeCtx, tasks, []qualityStage{
+		{1, func(_ context.Context, w *qualityWorkTask) error {
+			if w.result.Account == 3 {
+				close(generated)
+			}
+			return nil
+		}},
+		{1, func(context.Context, *qualityWorkTask) error { return nil }},
+		{1, func(c context.Context, w *qualityWorkTask) error {
+			select {
+			case <-generated:
+				w.result.Verdict, w.result.Score = "graded", 13
+				return nil
+			case <-c.Done():
+				return c.Err()
+			}
+		}},
+	}))
+	require.Zero(t, qualityRestriction(&Account{ID: 1}, "offline-grade-only"))
 }

@@ -122,7 +122,7 @@ func (s *QualityService) AddTemplate(ctx context.Context, v QualityTemplate, vid
 	return err
 }
 
-const publicQualityWork = `published AND id IN (SELECT x.id FROM quality_works x WHERE x.model=quality_works.model AND x.published AND x.expires_at>now() ORDER BY x.expires_at DESC, x.id DESC LIMIT 10) AND EXISTS(SELECT FROM quality_config, jsonb_array_elements(config->'Models') m WHERE m->>'Model'=model AND m->>'Public'='true')`
+const publicQualityWork = `published AND id IN (SELECT x.id FROM quality_eligible_works x WHERE x.model=quality_works.model AND x.published AND x.expires_at>now() ORDER BY x.expires_at DESC, x.id DESC LIMIT 10) AND EXISTS(SELECT FROM quality_config, jsonb_array_elements(config->'Models') m WHERE m->>'Model'=model AND m->>'Public'='true')`
 
 func (s *QualityService) Media(ctx context.Context, id int64, kind string, admin bool) ([]byte, string, error) {
 	if !admin && !s.galleryEnabled(ctx) {
