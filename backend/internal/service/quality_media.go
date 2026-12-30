@@ -52,36 +52,42 @@ func qualityHTML(text string) []byte {
 	}
 	return []byte(text)
 }
-func qualityRender(ctx context.Context, w *qualityWork) ([]byte, error) {
+func qualityRender(ctx context.Context, w *qualityWork, views *qualityViews) error {
 	dir, err := os.MkdirTemp("", "gangl-pelican-")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	script, err := filepath.Abs("resources/pelican/render.cjs")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 65*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", script)
 	cmd.Dir = dir
 	cmd.Env = []string{"HOME=" + dir, "TMPDIR=" + dir, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8"}
+	if views != nil {
+		cmd.Env = append(cmd.Env, "QUALITY_SAMPLES="+qualitySampleIndices())
+	}
 	cmd.Stdin = bytes.NewReader(w.html)
 	if err = cmd.Run(); err != nil {
-		return nil, errors.New("隔离渲染失败")
+		return errors.New("隔离渲染失败")
 	}
 	path := filepath.Join(dir, "clip.mp4")
 	if info, e := os.Stat(path); e != nil || info.Size() > 16<<20 {
-		return nil, errors.New("视频不可用或过大")
+		return errors.New("视频不可用或过大")
 	}
 	if w.video, err = os.ReadFile(path); err != nil {
-		return nil, err
+		return err
 	}
 	if w.poster, err = os.ReadFile(filepath.Join(dir, "poster.jpg")); err != nil {
-		return nil, err
+		return err
 	}
-	return qualitySample(ctx, path)
+	if views == nil {
+		return nil
+	}
+	return views.build(ctx, dir)
 }
 
 type QualityTemplate struct {

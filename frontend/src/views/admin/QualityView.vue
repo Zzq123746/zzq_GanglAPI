@@ -71,7 +71,7 @@
             </div>
           </div>
           <p>
-            每轮从每档随机抽取最多两份，原始基准和上传作品均可入选。整轮共用同一组参考画面，新增、替换和删除从下一轮起生效。自定义 MP4 限
+            每轮固定使用三档原始基准，每档有上传作品时再随机抽取一份。整轮共用同一组参考画面，新增、替换和删除从下一轮起生效。自定义 MP4 限
             24 MB、1 至 60 秒。
           </p>
           <div class="previews">
@@ -331,6 +331,10 @@
                     </td>
                     <td class="notes">
                       {{ r.Reason }}<small>{{ r.Evidence }}</small>
+                      <details v-if="r.Checks?.length" class="mt-2">
+                        <summary>评分细节</summary>
+                        <QualityGradeChecks :result="r" />
+                      </details>
                       <small v-if="r.HasWork">{{ publicationLabel(r) }}</small>
                       <small v-if="r.GradeRetry">{{ r.GradeRetry }}</small>
                     </td>
@@ -346,7 +350,10 @@
             </p>
             <div class="previews">
               <article v-for="r in works" :key="r.ID">
-                <QualityVideo v-if="r.Video" :key="r.NativePlayback ? 'native' : 'legacy'" :id="r.ID" admin />
+                <QualityVideo
+                  v-if="r.Video" :key="r.NativePlayback ? 'native' : 'legacy'"
+                  :ref="el => trackPlayer(r.ID, el)" :id="r.ID" admin
+                />
                 <div class="space-y-3 p-4">
                   <div class="bar">
                     <strong>{{ r.Model }} · #{{ r.Account }}</strong
@@ -361,15 +368,21 @@
                   <details v-if="r.Parts">
                     <summary>评分明细 · {{ judgeLabel(r) }}</summary>
                     <p>{{ r.Evidence }}</p>
+                    <QualityGradeChecks
+                      v-if="r.Checks?.length" :result="r" :playable="r.Video"
+                      @seek="players.get(r.ID)?.reviewFrame($event)"
+                    />
+                    <div v-else>
+                      <div v-for="(score, i) in r.Parts" :key="i" class="bar">
+                        {{ r.References?.length ? rubric[i] : parts[i] }}
+                        <b>{{ score }} / {{ r.References?.length ? maxima[i] : limits[i] }}</b>
+                      </div>
+                    </div>
                     <div v-if="r.References?.length" class="references">
                       <strong>本轮对照作品</strong>
                       <small v-for="(ref, i) in r.References" :key="ref.ID">
                         图 {{ i + 1 }} · {{ grades[ref.Grade] }} · {{ referenceName(ref) }}
                       </small>
-                    </div>
-                    <div v-for="(score, i) in r.Parts" :key="i" class="bar">
-                      {{ r.References?.length ? rubric[i] : parts[i] }}
-                      <b>{{ score }} / {{ r.References?.length ? maxima[i] : limits[i] }}</b>
                     </div>
                   </details>
                   <div class="actions">
@@ -411,12 +424,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { type ComponentPublicInstance, computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import QualityVideo from '@/components/common/QualityVideo.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import { useAppStore } from '@/stores/app'
 import QualitySettings from './QualitySettings.vue'
+import QualityGradeChecks from './QualityGradeChecks.vue'
 import apiClient from '@/api/client'
 import {
   qualityTime as time,
@@ -426,6 +440,12 @@ import {
   type QualityData,
   type QualityResult
 } from '@/api/quality'
+
+const players = new Map<number, InstanceType<typeof QualityVideo>>()
+function trackPlayer(id: number, el: Element | ComponentPublicInstance | null) {
+  if (el) players.set(id, el as InstanceType<typeof QualityVideo>)
+  else players.delete(id)
+}
 
 const appStore = useAppStore()
 const tabs = ['账号检测', '检测记录', '鹈鹕作品', '参考作品', '设置']

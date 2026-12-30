@@ -4,15 +4,17 @@
       ref="video"
       :poster="poster"
       :src="src"
-      class="h-full w-full object-contain"
+      class="h-full w-full scroll-mt-24 object-contain"
       muted
       playsinline
-      loop
+      :loop="reviewMS === undefined"
       :controls="admin"
       disablepictureinpicture
       disableremoteplayback
       preload="none"
       @error="mediaError"
+      @loadedmetadata="applyReviewPosition"
+      @play="resumePlayback"
     />
     <button
       v-if="failed"
@@ -36,6 +38,34 @@ const video = ref<HTMLVideoElement>()
 const src = ref<string>()
 const poster = ref<string>()
 const failed = ref(false)
+// A frame chosen by an admin stays paused even when lazy loading or
+// scrolling brings the player back into view. Native play exits review.
+const reviewMS = ref<number>()
+function resumePlayback() {
+  // A queued autoplay event can arrive after the operator paused the clip.
+  if (video.value && !video.value.paused) reviewMS.value = undefined
+}
+function applyReviewPosition() {
+  const player = video.value
+  if (!player || reviewMS.value === undefined || !src.value) return
+  player.pause()
+  // Chromium can wrap a paused seek in the final frame to the very start.
+  player.loop = false
+  if (player.readyState < 1) {
+    player.preload = 'auto'
+    return
+  }
+  const seconds = reviewMS.value / 1000
+  if (Math.abs(player.currentTime - seconds) > 0.001) player.currentTime = seconds
+}
+function reviewFrame(ms: number) {
+  if (!props.admin || props.templateVideo || !Number.isFinite(ms) || ms < 0) return
+  reviewMS.value = ms
+  video.value?.scrollIntoView?.({ block: 'nearest' })
+  applyReviewPosition()
+}
+defineExpose({ reviewFrame })
+
 let visible = false
 let loading = false
 let observer: IntersectionObserver | undefined
@@ -54,6 +84,10 @@ function retry() {
 function play() {
   if (visible && !document.hidden && src.value && video.value) {
     const player = video.value
+    if (reviewMS.value !== undefined) {
+      applyReviewPosition()
+      return
+    }
     player.muted = true
     void player.play().then(() => {
       failed.value = false

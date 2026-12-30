@@ -195,3 +195,41 @@ it('distinguishes a breaker from a hold and shows the actual probe timeline', as
     wrapper.unmount()
   }
 })
+
+it('exposes frame evidence in history and seeks only the selected work in the gallery', async () => {
+  const work = {
+    ID: 66, Batch: 'detail', Account: 188, Judge: 69, Model: 'gpt-6.2-sol', Kind: 'pelican',
+    Verdict: 'graded', Score: 39, ScoreLimit: 39, Static: true, HasWork: true, Video: true,
+    Created: '2026-12-31T01:00:00Z', Parts: [15, 15, 15, 0, 0, 0, 10, 0],
+    Checks: [{ Name: '双脚与踏板联动', Score: 0, Max: 20, Frames: [1, 18], Finding: '踏板始终未动', Critical: true }],
+    SampleMS: Array.from({ length: 18 }, (_, n) => n === 17 ? 5972 : n * 300 + 27)
+  }
+  get.mockResolvedValue({ data: {
+    Config: { Mode: 'auto', Models: [{ Model: work.Model }], Rules: [], Pelican: 180, Fingerprint: 180 },
+    Accounts: [], States: [], History: [work, { ...work, ID: 65, Checks: undefined, SampleMS: undefined }],
+    Trend: [], Groups: {}, Bytes: 0
+  } })
+  const reviewFrame = vi.fn()
+  const wrapper = mount(QualityView, { global: { stubs: {
+    QualityVideo: { template: '<div />', methods: { reviewFrame } }
+  } } })
+  try {
+    await flushPromises()
+    await wrapper.findAll('nav button').find((item) => item.text() === '检测记录')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('踏板始终未动')
+    expect(wrapper.text()).toContain('第 1、18 帧')
+    expect(wrapper.find('button[aria-label*="查看第"]').exists()).toBe(false)
+    await wrapper.findAll('nav button').find((item) => item.text() === '鹈鹕作品')!.trigger('click')
+    await flushPromises()
+    const [current, legacy] = wrapper.findAll('article')
+    expect(current.text()).toContain('分项合计 55 分，最高计 39 分，最终 39 分')
+    expect(legacy.text()).not.toContain('采样帧')
+    expect(legacy.get('details').text()).toContain('15 /')
+    await current.get('button[aria-label*="查看第 18 帧"]').trigger('click')
+    expect(reviewFrame).toHaveBeenCalledTimes(1)
+    expect(reviewFrame).toHaveBeenCalledWith(5972)
+  } finally {
+    wrapper.unmount()
+  }
+})

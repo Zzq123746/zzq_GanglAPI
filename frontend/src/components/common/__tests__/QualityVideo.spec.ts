@@ -69,4 +69,46 @@ describe('QualityVideo', () => {
     wrapper.unmount()
     expect(revoke).toHaveBeenCalledTimes(2)
   })
+
+  it('keeps an admin sample paused through lazy loading until the operator resumes', async () => {
+    let show: (visible: boolean) => void = () => {}
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(fn: (entries: { isIntersecting: boolean }[]) => void) {
+        show = (visible) => fn([{ isIntersecting: visible }])
+      }
+      observe() {}
+      disconnect() {}
+    })
+    vi.stubGlobal('URL', { revokeObjectURL: vi.fn() })
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const wrapper = mount(QualityVideo, { props: { id: 9, admin: true } })
+    try {
+      wrapper.vm.reviewFrame(916)
+      show(true)
+      await flushPromises()
+      const player = wrapper.get('video')
+      Object.defineProperty(player.element, 'readyState', { value: 1, configurable: true })
+      await player.trigger('loadedmetadata')
+      expect(player.element.currentTime).toBeCloseTo(0.916)
+      show(false)
+      show(true)
+      expect(play).not.toHaveBeenCalled()
+      wrapper.vm.reviewFrame(27)
+      expect(player.element.currentTime).toBeCloseTo(0.027)
+      expect(player.element.loop).toBe(false)
+      wrapper.vm.reviewFrame(5972)
+      await player.trigger('play')
+      expect(player.element.loop).toBe(false)
+      expect(player.element.currentTime).toBeCloseTo(5.972)
+      Object.defineProperty(player.element, 'paused', { value: false, configurable: true })
+      await player.trigger('play')
+      expect(player.element.loop).toBe(true)
+      show(false)
+      show(true)
+      expect(play).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

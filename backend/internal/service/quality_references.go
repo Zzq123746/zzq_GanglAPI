@@ -17,13 +17,13 @@ type qualityReference struct {
 }
 
 func (s *QualityService) sampleReferences(ctx context.Context) ([]qualityReference, error) {
-	// Choose uniformly from uploaded and built-in examples. Fetch only the
+	// Always include the three anchors and sample one upload per tier. Fetch only the
 	// selected sheets, never all MP4 blobs. Use a single statement snapshot.
 	rows, err := s.db.QueryContext(ctx, `WITH pool AS (
       SELECT id,grade,title FROM quality_templates WHERE octet_length(sheet)>0
       UNION ALL VALUES (-1,'excellent','原始基准'),(-2,'average','原始基准'),(-3,'broken','原始基准')
     ), picked AS (
-      SELECT *,row_number() OVER (PARTITION BY grade ORDER BY random()) AS n FROM pool
+      SELECT *,row_number() OVER (PARTITION BY grade ORDER BY (id < 0) DESC,random()) AS n FROM pool
     )
     SELECT p.id,p.grade,p.title,t.sheet FROM picked p LEFT JOIN quality_templates t USING(id)
     WHERE p.n<=2 ORDER BY p.grade,p.n`)
@@ -89,16 +89,20 @@ func (b *qualityBatch) loadReferences(ctx context.Context) error {
 	return nil
 }
 
-func qualityGradingInput(r *QualityResult, sheet []byte, refs []qualityReference) qualityInput {
+func qualityGradingInput(r *QualityResult, sheets [][]byte, refs []qualityReference) qualityInput {
 	var labels strings.Builder
-	images := make([][]byte, 0, len(refs)+1)
+	images := make([][]byte, 0, len(refs)+len(sheets))
 	r.References = nil
 	for i, ref := range refs {
 		name := map[string]string{"excellent": "优秀", "average": "一般", "broken": "明显错误"}[ref.Grade]
-		fmt.Fprintf(&labels, "图%d为%s参考。", i+1, name)
+		fmt.Fprintf(&labels, "图%d为%s参考（12帧）。", i+1, name)
 		r.References = append(r.References, ref.QualityTemplate)
 		images = append(images, ref.Sheet)
 	}
-	fmt.Fprintf(&labels, "只评最后一张图%d。严格对照参考作品的结构、动作与完成度，分数可在各档之间过渡。画风、配色、构图、服饰和背景可以不同。不得因未模仿参考元素扣分。静止、仅背景移动、脚踏脱离和畸形结构必须据实扣分。请在理由中指出与参考的差异和主要扣分项。", len(images)+1)
-	return qualityInput{Text: qualityScale + labels.String() + qualityMark + qualityGradeFormat, Images: append(images, sheet)}
+	start := len(images) + 1
+	fmt.Fprintf(&labels, "图%d至%d是同一份待评动画的整体、上方身体区、下方车轮车架区、中下方脚踏区。每图18帧，同号同一时刻。只对这最后四张图评分，证据只能引用待评帧号。严格比较结构、动作与完成度，允许介于各档之间，画风、配色、构图和装饰不同不扣分。", start, start+len(sheets)-1)
+	if r.Static {
+		_, _ = labels.WriteString("录制的108帧逐帧完全相同，运动与整体完成度为零，请据实描述。")
+	}
+	return qualityInput{Text: qualityScale + labels.String() + qualityMark + qualityGradeFormat, Images: append(images, sheets...)}
 }

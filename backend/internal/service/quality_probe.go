@@ -43,13 +43,20 @@ func applyQualityPrompt(c *gin.Context, payload map[string]any, chat bool) {
 		key, text, image = "messages", "text", "image_url"
 	}
 	parts := []map[string]any{{"type": text, "text": p.Text}}
-	for _, data := range p.Images {
+	for i, data := range p.Images {
 		url := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data)
-		var src any = url
+		part := map[string]any{"type": image, "image_url": url}
+		details := part
 		if chat {
-			src = map[string]any{"url": url}
+			details = map[string]any{"url": url}
+			part["image_url"] = details
 		}
-		parts = append(parts, map[string]any{"type": image, "image_url": src})
+		// Keep references at the default detail and request fine detail for
+		// the four numbered views, including the overview for off-centre art.
+		if i >= len(p.Images)-len(qualityRegions) {
+			details["detail"] = "high"
+		}
+		parts = append(parts, part)
 	}
 	payload[key] = []map[string]any{{"role": "user", "content": parts}}
 	if p.Effort != "" {

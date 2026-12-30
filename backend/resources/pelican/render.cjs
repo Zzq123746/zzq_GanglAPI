@@ -7,6 +7,9 @@ const { spawn } = require('node:child_process')
 const { setTimeout: delay } = require('node:timers/promises')
 const fps = 18
 const seconds = 6
+// Save the exact JPEGs sent to the encoder, indexed by output frame.
+// The repair worker only needs the clip, so it leaves the sample list empty.
+const samples = new Set((process.env.QUALITY_SAMPLES || '').split(',').filter(Boolean).map(Number))
 async function main() {
   const source = fs.readFileSync(0, 'utf8')
   const browser = await chromium.launch({
@@ -82,15 +85,23 @@ async function main() {
     // Keep the sandbox on the native browser timeline. Pausing Playwright's
     // clock can freeze requestAnimationFrame inside srcdoc while SVG continues.
     // Absolute deadlines include capture/encoding time in each frame budget.
+    let first
+    let unchanged = samples.size > 0
     const start = performance.now()
     for (let i = 0; i < fps * seconds; i++) {
       const wait = start + (i + 1) * 1000 / fps - performance.now()
       if (wait > 0) await delay(wait)
       const frame = await page.screenshot({ type: 'jpeg', quality: 86, timeout: 4000 })
       if (i === 12) fs.writeFileSync('poster.jpg', frame)
+      if (samples.has(i)) fs.writeFileSync(`sample-${i}.jpg`, frame)
+      if (unchanged) {
+        first ??= frame
+        unchanged = first.equals(frame)
+      }
       if (ff.stdin.destroyed) throw Error('encoder closed')
       if (!ff.stdin.write(frame)) await once(ff.stdin, 'drain')
     }
+    if (unchanged) fs.writeFileSync('static', '1')
     ff.stdin.end()
     if ((await done)[0] !== 0) throw Error('encoding failed')
   } finally {

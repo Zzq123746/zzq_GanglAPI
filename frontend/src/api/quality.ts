@@ -62,6 +62,10 @@ export interface QualityResult {
   Valid: number
   Score: number
   Parts: number[] | null
+  Checks?: { Name: string; Score: number; Max: number; Frames: number[]; Finding: string; Critical?: boolean }[]
+  SampleMS?: number[]
+  Static?: boolean
+  ScoreLimit?: number
   Judge: number
   JudgeModel?: string
   GradeRetry?: string

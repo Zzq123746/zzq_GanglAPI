@@ -4,14 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Keep output formatting separate from the rubric and its historical baseline.
-const qualityGradeFormat = "只输出 JSON，不要代码围栏或额外说明。Parts 必须是按上述顺序排列的 8 个整数，Reason 和 Evidence 必须各为一个非空中文字符串，分别不超过 200 字。不要输出总分。确实无法判读时只返回 {}。"
+const qualityGradeFormat = `只输出一个 JSON 对象，不要围栏、总分或额外说明。Parts 为上述顺序的八项整数分，不得超过各项满分。Checks 为同序八个对象，每项包含 Name（照抄项目名，不含序号及满分）、Frames（1 至 18 的帧号数组）、Finding（具体发现和扣分原因，最多120字）。动作项4、5、6、8和严重缺陷至少列出两个不同帧号。仅整项失效时附加 "Critical":true。Reason 写简短中文总结，Evidence 写关键帧变化，分别不超过200字。无法判读整份作品时只返回 {}。`
 
 var errQualityAbstained = errors.New("评分账号返回空对象，无法判读画面")
+
+var qualityCheckNames = [...]string{"鹈鹕形态及身体结构", "自行车结构", "骑行姿势", "双脚与踏板联动", "车轮旋转及协调", "动画流畅性", "画面美观及细节", "整体完成度"}
+var qualityCheckMaxima = [...]int{15, 15, 15, 20, 10, 10, 10, 5}
 
 // Accept a single object surrounded by prose or a Markdown fence. Never
 // select a score from multiple objects, arrays or conflicting field names.
@@ -74,13 +79,12 @@ func qualityParseGrade(raw string, r *QualityResult) error {
 	if err != nil {
 		return err
 	}
-	limits := [...]int{15, 15, 15, 20, 10, 10, 10, 5}
+	limits := qualityCheckMaxima
 	var values []json.RawMessage
 	if json.Unmarshal(fields["parts"], &values) != nil || len(values) != len(limits) {
 		return errors.New("评分明细 Parts 必须包含 8 项分数")
 	}
 	parts := make([]int, len(limits))
-	score := 0
 	for i, limit := range limits {
 		// Accept 9, "9" and 9.0, without rounding fractional scores.
 		var n json.Number
@@ -93,7 +97,10 @@ func qualityParseGrade(raw string, r *QualityResult) error {
 			return fmt.Errorf("第 %d 项分数应为 0 到 %d 的整数", i+1, limit)
 		}
 		parts[i] = v
-		score += v
+	}
+	checks, err := qualityChecks(fields["checks"], parts)
+	if err != nil {
+		return err
 	}
 	reason, evidence := qualityGradeText(fields["reason"]), qualityGradeText(fields["evidence"])
 	switch {
@@ -101,12 +108,86 @@ func qualityParseGrade(raw string, r *QualityResult) error {
 		return errors.New("缺少有效的评分理由 Reason")
 	case evidence == "":
 		return errors.New("缺少有效的关键帧证据 Evidence")
-	case len(reason)+len(evidence) > 3000:
+	case utf8.RuneCountInString(reason) > 200 || utf8.RuneCountInString(evidence) > 200:
 		return errors.New("评分理由和关键帧证据过长")
 	case strings.ContainsRune(reason, 0) || strings.ContainsRune(evidence, 0):
 		return errors.New("评分文本含无效字符")
 	}
-	r.Verdict, r.Parts, r.Score = "graded", parts, score
+	r.Verdict, r.Parts, r.Checks = "graded", parts, checks
+	r.Score, r.ScoreLimit = qualityTotal(checks, parts, r.Static)
 	r.Reason, r.Evidence = reason, evidence
+	if r.Static {
+		r.Reason = "整段录制画面静止，踩踏、车轮运动、流畅性及整体完成度均计零分。"
+		r.Evidence = "系统逐帧核对了 108 帧录制画面，所有帧均与首帧相同。"
+	}
 	return nil
+}
+
+func qualityChecks(raw json.RawMessage, parts []int) ([]QualityCheck, error) {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || len(items) != len(qualityCheckNames) {
+		return nil, errors.New("评分明细 Checks 必须包含 8 项细节证据")
+	}
+	checks := make([]QualityCheck, len(items))
+	for i, item := range items {
+		c := &checks[i]
+		// Scores are declared just once in Parts. If the judge repeats a
+		// score or maximum inside a check it must agree with the rubric.
+		fields, err := qualityGradeFields(string(item))
+		if err != nil {
+			return nil, fmt.Errorf("第 %d 项证据对象无效或含重复字段", i+1)
+		}
+		if json.Unmarshal(item, c) != nil || strings.TrimSpace(c.Name) != qualityCheckNames[i] {
+			return nil, fmt.Errorf("第 %d 项证据格式有误，Name 应为%s", i+1, qualityCheckNames[i])
+		}
+		if (fields["score"] != nil && (c.Score != parts[i] || string(fields["score"]) == "null")) ||
+			(fields["max"] != nil && c.Max != qualityCheckMaxima[i]) {
+			return nil, fmt.Errorf("第 %d 项分数或满分不一致", i+1)
+		}
+		c.Name, c.Score, c.Max = qualityCheckNames[i], parts[i], qualityCheckMaxima[i]
+		c.Finding = strings.TrimSpace(c.Finding)
+		if c.Finding == "" || utf8.RuneCountInString(c.Finding) > 120 || strings.ContainsRune(c.Finding, 0) {
+			return nil, fmt.Errorf("第 %d 项 Finding 应为 1 到 120 字的具体发现", i+1)
+		}
+		if len(c.Frames) == 0 || len(c.Frames) > len(qualityFrameIndices) {
+			return nil, fmt.Errorf("第 %d 项缺少有效帧号", i+1)
+		}
+		slices.Sort(c.Frames)
+		if c.Frames[0] < 1 || c.Frames[len(c.Frames)-1] > len(qualityFrameIndices) {
+			return nil, fmt.Errorf("第 %d 项帧号应为 1 到 18", i+1)
+		}
+		c.Frames = slices.Compact(c.Frames)
+		if (c.Critical || (i >= 3 && i <= 5) || i == 7) && len(c.Frames) < 2 {
+			return nil, fmt.Errorf("第 %d 项需要至少两个不同帧号", i+1)
+		}
+		if c.Critical && c.Score != 0 {
+			return nil, fmt.Errorf("第 %d 项标记整项失效却未给零分", i+1)
+		}
+	}
+	return checks, nil
+}
+
+// Only a confirmed failure limits the rating. Missing data never counts as
+// a zero. Preserve the part breakdown and expose the applied cap to admins.
+func qualityTotal(checks []QualityCheck, parts []int, static bool) (int, int) {
+	total, limit := 0, 100
+	for i := range checks {
+		c := &checks[i]
+		if static && (i == 3 || i == 4 || i == 5 || i == 7) {
+			c.Critical, c.Score, parts[i] = true, 0, 0
+			c.Frames = []int{1, 18}
+			c.Finding = "系统逐帧核对，全部 108 帧完全相同，未发生运动。"
+		}
+		if c.Critical {
+			limit = 79
+			if i == 7 {
+				limit = 39
+			}
+		}
+		total += c.Score
+	}
+	if limit < 100 {
+		return min(total, limit), limit
+	}
+	return total, 0
 }

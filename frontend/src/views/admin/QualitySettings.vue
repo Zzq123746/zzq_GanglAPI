@@ -90,7 +90,7 @@
         </details>
       </div>
       <label class="mt-4">通用鹈鹕测试提示词<textarea v-model="config.Prompt" rows="3" required /></label>
-      <p>更改提示词或推理强度后，评分历史将用新版本号区分。每轮从三档参考作品中分别随机抽取最多两份，由其他指纹合格的账号按相同标准评分。</p>
+      <p>更改提示词或推理强度后，评分历史将用新版本号区分。每轮固定使用三档原始基准，每档再随机选一份可用的上传作品。由其他指纹合格的账号对照同一组参考画面评分。</p>
     </section>
     <section class="panel" aria-labelledby="quality-order-title">
       <div class="bar">

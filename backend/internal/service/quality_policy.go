@@ -133,6 +133,10 @@ type QualityResult struct {
 	Confidence                                                      float64
 	Valid, Score                                                    int
 	Parts                                                           []int
+	Checks                                                          []QualityCheck `json:",omitempty"`
+	SampleMS                                                        []int          `json:",omitempty"`
+	Static                                                          bool           `json:",omitempty"`
+	ScoreLimit                                                      int            `json:",omitempty"`
 	Judge                                                           int64
 	JudgeModel                                                      string            `json:",omitempty"`
 	GradeRetry                                                      string            `json:",omitempty"`
@@ -142,6 +146,18 @@ type QualityResult struct {
 	Delay                                                           string            `json:",omitempty"`
 	Created                                                         time.Time
 }
+
+// QualityCheck keeps the evidence attached to the rubric item it supports.
+// A total score without this evidence is too coarse for small animation defects.
+type QualityCheck struct {
+	Name     string `json:"Name"`
+	Score    int    `json:"Score"`
+	Max      int    `json:"Max"`
+	Frames   []int  `json:"Frames"`
+	Finding  string `json:"Finding"`
+	Critical bool   `json:",omitempty"`
+}
+
 type QualityState struct {
 	QualityResult
 	Next                   time.Time

@@ -12,14 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const qualitySampleGrade = `{"Parts":[13,14,13,16,9,8,8,4],"Reason":"姿势自然","Evidence":"第 1–4 帧双脚交替"}`
-
 func TestQualityGradeFormats(t *testing.T) {
 	for _, raw := range []string{
 		qualitySampleGrade,
 		"```json\n" + qualitySampleGrade + "\n```",
 		"评分结果如下\n" + qualitySampleGrade + "\n以上为评分。",
-		`{"parts":["13",14.0,13,16,9,8,8,4],"reason":"姿势自然","evidence":["第 1–4 帧双脚交替","第 5 帧踏板转动"],"total":100}`,
+		strings.NewReplacer(`"Parts":[13,14,`, `"parts":["13",14.0,`, `"Evidence":"第 1–4 帧双脚交替"`, `"evidence":["第 1–4 帧双脚交替","第 5 帧踏板转动"],"total":100`).Replace(qualitySampleGrade),
 	} {
 		var r QualityResult
 		require.NoError(t, qualityParseGrade(raw, &r))
@@ -33,6 +31,20 @@ func TestQualityGradeRejectsAmbiguousOrMissingEvidence(t *testing.T) {
 	for _, tc := range []struct{ raw, problem string }{
 		{"{}", "无法判读"},
 		{"not a grade", "JSON"},
+		{strings.Replace(qualitySampleGrade, `"Checks"`, `"missing"`, 1), "8 项细节"},
+		{strings.Replace(qualitySampleGrade, `"Score":13`, `"Score":9`, 1), "不一致"},
+		{strings.Replace(qualitySampleGrade, `"Max":15`, `"Max":20`, 1), "不一致"},
+		{strings.Replace(qualitySampleGrade, `"Name":`, `"Name":"A","name":`, 1), "重复"},
+		{strings.Replace(qualitySampleGrade, `"车轮旋转及协调"`, `"自行车结构"`, 1), "第 5 项"},
+		{strings.Replace(qualitySampleGrade, `[1,4]`, `[]`, 1), "帧号"},
+		{strings.ReplaceAll(qualitySampleGrade, `[1,4]`, `[2,2]`), "两个不同帧号"},
+		{strings.Replace(qualitySampleGrade, `[1,4]`, `[0,4]`, 1), "1 到 18"},
+		{strings.Replace(qualitySampleGrade, `[1,4]`, `[1,19]`, 1), "1 到 18"},
+		{strings.Replace(qualitySampleGrade, `[1,4]`, `[1,1.2]`, 1), "格式有误"},
+		{strings.Replace(qualitySampleGrade, "嘴与头部相连，眼睛略有偏移", "  ", 1), "Finding"},
+		{strings.Replace(qualitySampleGrade, "嘴与头部相连，眼睛略有偏移", `\u0000`, 1), "Finding"},
+		{strings.Replace(qualitySampleGrade, "嘴与头部相连，眼睛略有偏移", strings.Repeat("字", 121), 1), "Finding"},
+		{strings.Replace(qualitySampleGrade, `"Name":`, `"Critical":true,"Name":`, 1), "未给零分"},
 		{qualitySampleGrade + qualitySampleGrade, "多个对象"},
 		{"[" + qualitySampleGrade + "]", "独立"},
 		{strings.Replace(qualitySampleGrade, `"Parts"`, `"parts":[],"Parts"`, 1), "重复"},
@@ -57,7 +69,7 @@ func TestQualityGradeRetry(t *testing.T) {
 	cfg.Mode = "auto"
 	first := QualityKey{69, "gpt-6.2-sol", qualityFP}
 	key := QualityKey{112, first.Model, qualityArt}
-	sheet := []byte("same twelve frames")
+
 	base := qualityGraders{{account: key.Account, models: []string{key.Model}}, {account: first.Account, models: []string{first.Model}}}
 	all := append(base, qualityGrader{account: 127, models: []string{"gpt-6.3-astra"}})
 	for _, tc := range []struct {
@@ -79,10 +91,10 @@ func TestQualityGradeRetry(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := QualityResult{QualityKey: key, Verdict: "error", Created: time.Now()}
 			var ids []int64
-			err := tc.pool.score(context.Background(), first, &r, sheet, func(_ context.Context, id int64, model string, input qualityInput) (string, error) {
+			err := tc.pool.score(context.Background(), first, &r, qualityTestSheets, func(_ context.Context, id int64, model string, input qualityInput) (string, error) {
 				ids = append(ids, id)
 				require.NotEqual(t, key.Account, id)
-				require.Equal(t, [][]byte{sheet}, input.Images)
+				require.Equal(t, qualityTestSheets, input.Images)
 				require.Contains(t, input.Text, qualityGradeFormat)
 				require.NotContains(t, input.Text, "private")
 				require.Equal(t, r.JudgeModel, model)
@@ -127,13 +139,42 @@ func TestQualityGradeNoScoreShopping(t *testing.T) {
 	calls := 0
 	request := func(context.Context, int64, string, qualityInput) (string, error) {
 		calls++
-		return `{"Parts":[0,0,0,0,0,0,0,0],"Reason":"无主体","Evidence":"第 1–12 帧均为空白"}`, nil
+		return qualityGradeFixture(make([]int, 8)), nil
 	}
 	pool := qualityGraders{{account: 69, models: []string{key.Model}}}
-	require.Error(t, pool.score(context.Background(), key, &r, nil, request))
+	require.Error(t, pool.score(context.Background(), key, &r, qualityTestSheets, request))
 	require.Zero(t, calls)
-	require.NoError(t, pool.score(context.Background(), pool.pick(key), &r, nil, request))
+	require.NoError(t, pool.score(context.Background(), pool.pick(key), &r, qualityTestSheets, request))
 	require.Equal(t, 1, calls)
 	require.Equal(t, "graded", r.Verdict)
 	require.Zero(t, r.Score)
+}
+
+func TestQualityDetailGrades(t *testing.T) {
+	// Only Parts and observations are required. Derive the score and maximum locally.
+	compact := strings.NewReplacer(`"Score":13,`, "", `"Max":15,`, "", `[1,4]`, `[18,3,3]`).Replace(qualitySampleGrade)
+	var r QualityResult
+	require.NoError(t, qualityParseGrade(compact, &r))
+	require.Equal(t, 85, r.Score)
+	require.Zero(t, r.ScoreLimit)
+	require.Equal(t, []int{3, 18}, r.Checks[0].Frames)
+	require.Equal(t, 13, r.Checks[0].Score)
+	require.Equal(t, 15, r.Checks[0].Max)
+	wheels := qualityGradeFixture([]int{15, 15, 15, 20, 0, 10, 10, 5})
+	wheels = strings.Replace(wheels, `"Name":"车轮旋转及协调"`, `"Critical":true,"Name":"车轮旋转及协调"`, 1)
+	require.NoError(t, qualityParseGrade(wheels, &r))
+	require.Equal(t, 79, r.ScoreLimit)
+	require.Equal(t, 79, r.Score)
+	r = QualityResult{Static: true}
+	input := qualityGradingInput(&r, qualityTestSheets, nil)
+	require.Contains(t, input.Text, "108帧逐帧完全相同")
+	require.NoError(t, qualityParseGrade(qualityGradeFixture(qualityCheckMaxima[:]), &r))
+	require.Equal(t, 39, r.Score)
+	require.Equal(t, 39, r.ScoreLimit)
+	require.Contains(t, r.Reason, "静止")
+	require.Contains(t, r.Evidence, "108 帧")
+	require.Equal(t, []int{15, 15, 15, 0, 0, 0, 10, 0}, r.Parts)
+	require.True(t, r.Checks[3].Critical)
+	require.Contains(t, r.Checks[3].Finding, "108 帧")
+	require.Equal(t, []int{1, 18}, r.Checks[3].Frames)
 }

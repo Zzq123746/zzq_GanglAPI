@@ -109,11 +109,11 @@ func TestQualityPostgres(t *testing.T) {
 		}
 	}
 	repairs := 0
-	render := func(_ context.Context, w *qualityWork) ([]byte, error) {
+	render := func(_ context.Context, w *qualityWork) error {
 		repairs++
 		require.Equal(t, "secret", string(w.html))
 		w.video, w.poster = []byte("moving"), []byte("new poster")
-		return nil, nil
+		return nil
 	}
 	require.ErrorIs(t, s.repairPublished(ctx, render), ErrQualityGalleryDisabled)
 	require.Zero(t, repairs)
@@ -169,7 +169,7 @@ func TestQualityPostgres(t *testing.T) {
 	_, _, err = s.Media(ctx, 11, "video", false)
 	require.NoError(t, err)
 	require.NoError(t, s.Action(ctx, QualityAction{Action: "hide", ID: 11}))
-	require.NoError(t, s.repairClip(ctx, 1, func(ctx context.Context, w *qualityWork) ([]byte, error) {
+	require.NoError(t, s.repairClip(ctx, 1, func(ctx context.Context, w *qualityWork) error {
 		require.NoError(t, s.Action(ctx, QualityAction{Action: "hide", ID: 1}))
 		return render(ctx, w)
 	}))
@@ -379,11 +379,11 @@ func TestQualityPostgres(t *testing.T) {
 	// the trend, and both the current state and history retain the reason.
 	graded := QualityResult{QualityKey: QualityKey{1, strong, qualityArt}, Verdict: "error"}
 	graders := qualityGraders{{account: 2, models: []string{strong}}, {account: 4, models: []string{strong}}}
-	err = graders.score(ctx, QualityKey{2, strong, qualityFP}, &graded, []byte("frames"), func(_ context.Context, id int64, _ string, _ qualityInput) (string, error) {
+	err = graders.score(ctx, QualityKey{2, strong, qualityFP}, &graded, qualityTestSheets, func(_ context.Context, id int64, _ string, _ qualityInput) (string, error) {
 		if id == 2 {
 			return "{}", nil
 		}
-		return `{"Parts":[13,14,13,16,9,8,8,4],"Reason":"姿势自然","Evidence":["第 1–4 帧双脚交替"]}`, nil
+		return qualitySampleGrade, nil
 	})
 	require.NoError(t, err)
 	require.NoError(t, b.record(ctx, graded, 180, &qualityWork{html: []byte("html"), video: []byte("video")}))
@@ -393,6 +393,8 @@ func TestQualityPostgres(t *testing.T) {
 	require.Equal(t, int64(4), out.History[0].Judge)
 	require.Contains(t, out.History[0].GradeRetry, "初评 #2")
 	require.Equal(t, 85, out.History[0].Score)
+	require.Len(t, out.History[0].Checks, 8)
+	require.Equal(t, graded.Checks, out.History[0].Checks)
 	require.True(t, out.History[0].HasWork)
 	require.Len(t, out.Trend, 1)
 	require.Equal(t, 1, out.Trend[0].Graded)
@@ -462,12 +464,28 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 	require.Len(t, batch.candidates, 10)
 	s.originals = map[string][]byte{"excellent": []byte("ref A"), "average": []byte("ref B"), "broken": []byte("ref C")}
 	for _, grade := range qualityGrades {
-		_, err = db.ExecContext(ctx, "INSERT INTO quality_templates(grade,title,video,sheet) VALUES($1,'extra','v','extra')", grade)
+		_, err = db.ExecContext(ctx, "INSERT INTO quality_templates(grade,title,video,sheet) SELECT $1,'extra','v','extra' FROM generate_series(1,3)", grade)
 		require.NoError(t, err)
 	}
 	require.NoError(t, batch.loadReferences(ctx))
 	saved := batch.refs
 	require.Len(t, saved, 6)
+	for i, grade := range qualityGrades {
+		var original, custom int
+		for _, ref := range saved {
+			if ref.Grade != grade {
+				continue
+			}
+			if ref.ID == -int64(i+1) {
+				original++
+			}
+			if ref.ID > 0 {
+				custom++
+			}
+		}
+		require.Equal(t, 1, original)
+		require.Equal(t, 1, custom)
+	}
 	_, err = db.ExecContext(ctx, "DELETE FROM quality_templates")
 	require.NoError(t, err)
 	batch.refs = nil

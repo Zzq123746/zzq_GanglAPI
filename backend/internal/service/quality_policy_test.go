@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,7 +124,8 @@ func TestQualityJudge(t *testing.T) {
 	var r QualityResult
 	require.Error(t, qualityParseGrade("{}", &r))
 	require.Error(t, qualityParseGrade(`{"Parts":[null,0,0,0,0,0,0,0],"Reason":"a","Evidence":"b"}`, &r))
-	require.NoError(t, qualityParseGrade(`{"Parts":[15,15,15,20,10,10,10,5],"Reason":"完整","Evidence":"1–12"}`, &r))
+	full := qualityGradeFixture(qualityCheckMaxima[:])
+	require.NoError(t, qualityParseGrade(full, &r))
 	require.Equal(t, 100, r.Score)
 	for _, g := range qualityGrades {
 		_, err := os.Stat("../../" + qualityOriginal(g))
@@ -132,7 +134,7 @@ func TestQualityJudge(t *testing.T) {
 }
 func TestQualityPayload(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Set(qualityInputKey, qualityInput{Text: "自定义", Images: [][]byte{{1, 2, 3}}})
+	c.Set(qualityInputKey, qualityInput{Text: "自定义", Images: append([][]byte{{1, 2, 3}}, qualityTestSheets...)})
 	for _, chat := range []bool{true, false} {
 		m := map[string]any{}
 		applyQualityPrompt(c, m, chat)
@@ -140,9 +142,12 @@ func TestQualityPayload(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(data), "data:image/jpeg;base64,AQID")
 		require.Contains(t, string(data), "自定义")
+		require.Equal(t, 4, strings.Count(string(data), `"detail":"high"`))
 		if chat {
 			require.NotContains(t, m, "instructions")
+			require.Contains(t, string(data), `"image_url":{"detail":"high","url":`)
 		} else {
+			require.Contains(t, string(data), `"detail":"high","image_url":"data:image`)
 			require.Contains(t, m["instructions"], qualityGradeFormat)
 		}
 	}
@@ -394,11 +399,11 @@ func TestQualityReferenceScoring(t *testing.T) {
 	r := QualityResult{QualityKey: QualityKey{1, "a", qualityArt}}
 	pool := qualityGraders{{2, []string{"a"}}, {3, []string{"a"}}}
 	calls := 0
-	err := pool.score(context.Background(), QualityKey{2, "a", qualityFP}, &r, []byte("target"), func(_ context.Context, _ int64, _ string, input qualityInput) (string, error) {
+	err := pool.score(context.Background(), QualityKey{2, "a", qualityFP}, &r, qualityTestSheets, func(_ context.Context, _ int64, _ string, input qualityInput) (string, error) {
 		calls++
-		require.Equal(t, [][]byte{[]byte("average"), []byte("extra"), []byte("error"), []byte("target")}, input.Images)
+		require.Equal(t, append([][]byte{[]byte("average"), []byte("extra"), []byte("error")}, qualityTestSheets...), input.Images)
 		require.Contains(t, input.Text, "图2为优秀参考")
-		require.Contains(t, input.Text, "只评最后一张图4")
+		require.Contains(t, input.Text, "图4至7")
 		require.NotContains(t, input.Text, "private name")
 		if calls == 1 {
 			return "{}", nil

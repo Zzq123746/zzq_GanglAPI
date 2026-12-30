@@ -25,7 +25,7 @@ func (s *QualityService) repairGallery(ctx context.Context) {
 			return
 		}
 		if err == nil {
-			err = s.repairPublished(ctx, qualityRender)
+			err = s.repairPublished(ctx, func(ctx context.Context, w *qualityWork) error { return qualityRender(ctx, w, nil) })
 		}
 		if err != nil && ctx.Err() == nil && !errors.Is(err, ErrQualityGalleryDisabled) {
 			slog.Warn("quality playback repair deferred", "error", err)
@@ -38,7 +38,7 @@ func (s *QualityService) repairGallery(ctx context.Context) {
 	}
 }
 
-type qualityRenderer func(context.Context, *qualityWork) ([]byte, error)
+type qualityRenderer func(context.Context, *qualityWork) error
 
 func (s *QualityService) repairPublished(ctx context.Context, render qualityRenderer) error {
 	rows, err := s.Gallery(ctx)
@@ -99,7 +99,7 @@ func (s *QualityService) repairClip(ctx context.Context, id int64, render qualit
 		_, err = s.db.ExecContext(ctx, "UPDATE quality_works SET native_playback=true WHERE "+eligible, id)
 		return err
 	}
-	if _, err = render(ctx, &w); err != nil {
+	if err = render(ctx, &w); err != nil {
 		return err
 	}
 	if !s.galleryEnabled(ctx) || len(w.video) == 0 || len(w.poster) == 0 {
