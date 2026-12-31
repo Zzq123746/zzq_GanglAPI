@@ -41,7 +41,7 @@ sudo python3 deploy/gangl-updater/install.py --container sub2api --postgres-cont
 
 GHCR 首次创建的镜像可能为私有。可在 GitHub 个人主页 → Packages → ganglapi → Package settings 将镜像设为 Public；若保留私有，则在 VPS 用 root 运行 docker login ghcr.io，配置具有 read:packages 权限的令牌。源码仓库若为私有，还需为安装器提供具有该仓库 Contents 读取权限的 GANGL_GITHUB_TOKEN。长期使用时在 /etc/gangl-updater/environment 设置该变量，文件权限保持 600。令牌不应进入源码、聊天或截图。
 
-安装完成后，在网站管理员版本菜单刷新。更新来源显示为 GanglAPI 发布版本时，即可使用按钮。安装器同时启用 `gangl-disk-guard.timer`，每小时检查 VPS 磁盘、内存和 Swap，限制 Docker 日志，并清理超过 7 天且没有被任何容器引用的旧 Docker 镜像和构建缓存。
+安装完成后，在网站管理员版本菜单刷新。更新来源显示为 GanglAPI 发布版本时，即可使用按钮。安装器同时启用 `gangl-disk-guard.timer`，每 5 分钟检查 VPS 磁盘、数据库、内存和 Swap，并定期清理本站旧镜像。
 
 首次安装如果下载失败，完成网络或镜像权限配置后，可以重新执行同一安装命令。已有部署设置会保留。
 
@@ -50,9 +50,9 @@ GHCR 首次创建的镜像可能为私有。可在 GitHub 个人主页 → Packa
 - 修改源码并推送 main 后自动验证、构建和发布，网页更新无需重复编译。
 - 新的官方版本能够自动合并且通过测试时会生成本站版本。
 - 同一个 Sub2API 版本下的定制改动也会形成新发布，使用镜像摘要和递增发布编号区分。
-- VPS 每五分钟检查本站的新发布；更新面板每两秒同步安装进度。
-- `gangl-disk-guard.timer` 每小时运行一次。磁盘使用率达到 80% 写入 warning，达到 90% 写入 critical，内存剩余低于 10% 或 Swap 使用率达到 70% 写入 warning。状态变化或重复告警周期到达时记录一次通知。Docker 清理只处理未被任何容器引用且超过保留期限的镜像和构建缓存，不删除 PostgreSQL、Redis 或应用数据卷。
-- 单个 Docker 容器日志默认超过 100 MiB 时自动截断，防止日志持续占满磁盘。数据库卷会在磁盘或内存告警时记录体积，数据库内容不会被自动删除。
+- VPS 默认每 5 分钟检查本站发布。服务复用未变更且已验证的发布清单。GitHub 返回限流信息时会按建议时间重试，网页会显示原因。
+- 下载前检查 Docker 分区和备份分区。停服前按 PostgreSQL 当前数据库大小与应用数据目录大小估算备份空间，另留 2 GiB。估算不足时终止更新并保留当前应用运行。实际写入还受并发写入和镜像大小影响。
+- 新部署通过 Compose 轮转应用、PostgreSQL 和 Redis 的容器日志，每个容器最多 3 个 10 MiB 文件。已有部署下一次应用更新时会为未限大小的 json-file 应用日志补上轮转配置。已有数据库及 Redis 容器保持原配置。
 - 更新中页面可能短暂断开，更新面板会重新连接。浏览器关闭不会取消 VPS 更新。
 - 使用 root 拥有的 systemd 服务操作 Docker。应用容器仅挂载通信目录，不能访问 Docker socket。
 
@@ -77,13 +77,23 @@ sudo journalctl -u gangl-updater -n 100 --no-pager
 
 网页更新只替换应用镜像。独立检测和数据库恢复命令由宿主服务提供。已有部署请在空闲时按上方下载步骤校验并解包，在解包目录以 root 运行 `python3 install.py`，省略 `--update-now`。安装器保留已有配置并重启服务。无需重复安装应用。
 
-磁盘保护默认保留 7 天的旧镜像，阈值和检查路径可以写入 `/etc/gangl-updater/environment`，然后重新安装更新服务或重启定时器。
+### VPS 资源保护
+
+管理员打开更新中心时可以看到正在发生的资源告警。异常解除后提示自动消失。宿主机保留详细状态，面板只展示摘要。已有检查记录超过 15 分钟未更新时，面板会提示检查定时器。
+
+- 宿主机每 5 分钟检查系统、Docker、备份、PostgreSQL、WAL、应用和 Redis 所在文件系统。按实际挂载位置识别目录及命名卷。使用率达到 80% 预警，达到 90% 严重告警。数据库容器停止会触发严重告警，读不到数据目录会提示检查。
+- 同时记录数据目录、WAL 和更新备份的实际占用。WAL 通常包含在数据库目录内，统计时请勿重复相加。数据库和备份增大时请核对增长原因和可用空间，必要时扩容或将备份移至其他存储。
+- 可用内存降至 10% 或 Swap 使用率达到 70% 时预警，降至 5% 或 Swap 使用率达到 90% 时严重告警。固定大小的 Swap 文件使用率上升并不表示文件本身变大。
+- 默认每轮最多清理 5 个创建超过 7 天的本站镜像，同时校验来源标签和仓库。保留当前版本、上一回滚镜像以及任何容器引用的镜像。更新、恢复和中断待恢复时跳过清理。保留数据卷、数据库、WAL、备份和构建缓存。不会截断日志。
+- 告警变化和恢复会写入宿主机日志，持续异常默认每 6 小时重复一次。需要外部通知时，在 `/etc/gangl-updater/environment` 配置接收 JSON 的 HTTPS Webhook。消息含主机路径和容量信息，请选择可信的接收端。发送失败会在下一轮重试。
+- 以下设置均为可选项，修改后下一次检查自动读取。
 
 ```sh
 GANGL_DISK_WARN_PERCENT=80
 GANGL_DISK_CRITICAL_PERCENT=90
 GANGL_DISK_IMAGE_RETENTION_DAYS=7
-GANGL_DOCKER_LOG_MAX_MB=100
+GANGL_DISK_ALERT_REPEAT_MINUTES=360
+GANGL_DISK_CHECK_PATH=/
 # 可选。每次告警状态变化时向 HTTP(S) 地址发送 JSON。
 # GANGL_DISK_ALERT_WEBHOOK_URL=https://example.invalid/disk-alert
 ```

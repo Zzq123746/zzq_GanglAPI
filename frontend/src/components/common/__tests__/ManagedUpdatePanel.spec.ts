@@ -14,6 +14,15 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('managed update panel', () => {
+  it('shows the host alert independently of the update state and clears it after recovery', async () => {
+    checkUpdates.mockResolvedValueOnce({ has_update: false, managed_update: { state: 'idle', resource_alert: 'Database disk 91%' } })
+    const wrapper = mount(ManagedUpdatePanel)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Database disk 91%')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('queues once and survives the application restart until the host reports success', async () => {
     const wrapper = mount(ManagedUpdatePanel)
     await flushPromises()

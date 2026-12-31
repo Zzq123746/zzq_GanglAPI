@@ -35,6 +35,7 @@ export interface ManagedUpdateStatus {
   }
   backup_ready?: boolean
   watchdog?: 'monitoring' | 'enabled' | 'triggered' | 'failed'
+  resource_alert?: string
   state: 'idle' | 'queued' | 'running' | 'succeeded' | 'failed'
   phase: string
   message: string

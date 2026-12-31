@@ -20,6 +20,7 @@ type ManagedUpdateStatus struct {
 	Sync           *ManagedSyncStatus `json:"sync,omitempty"`
 	BackupReady    bool               `json:"backup_ready,omitempty"`
 	Watchdog       string             `json:"watchdog,omitempty"`
+	ResourceAlert  string             `json:"resource_alert,omitempty"`
 	State          string             `json:"state"`
 	Phase          string             `json:"phase"`
 	Message        string             `json:"message"`

@@ -4,6 +4,7 @@ import argparse
 import copy
 import datetime as dt
 import fcntl
+import functools
 import hashlib
 import json
 import logging
@@ -62,12 +63,49 @@ def validate_manifest(data, repository, image_repository):
     return data
 
 
+def maintenance(operation):
+    """Coordinate with the disk guard only during operations that need images."""
+    @functools.wraps(operation)
+    def locked(self, *args, **kwargs):
+        with (self.state_dir / "maintenance.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return operation(self, *args, **kwargs)
+    return locked
+
+
+class InsufficientSpace(RuntimeError):
+    pass
+
+
+def check_failure(error):
+    if isinstance(error, urllib.error.HTTPError):
+        headers = error.headers or {}
+        if error.code == 429 or (error.code == 403 and (
+                headers.get("X-RateLimit-Remaining") == "0" or headers.get("Retry-After"))):
+            delay = 300
+            for key, offset in (("Retry-After", 0), ("X-RateLimit-Reset", int(time.time()))):
+                try:
+                    delay = max(delay, int(headers.get(key, "")) - offset)
+                except ValueError:
+                    pass
+            delay = min(delay, 86400)
+            return f"GitHub 暂时限制版本查询，约 {(delay + 59) // 60} 分钟后自动重试", delay
+        if error.code in (401, 403):
+            return f"GitHub 拒绝版本查询（HTTP {error.code}），请检查 VPS 更新服务的仓库读取权限", 300
+        return f"GitHub 版本查询失败（HTTP {error.code}），5 分钟后自动重试", 300
+    if isinstance(error, (urllib.error.URLError, TimeoutError)):
+        return "VPS 无法连接 GitHub，5 分钟后自动重试", 300
+    return "暂时无法检查新版本，请查看 VPS 上的 gangl-updater 日志", 300
+
+
 class GitHub:
     def __init__(self, repository, token=""):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise ValueError("Invalid repository")
         self.repository = repository
         self.token = token
+        self.cached_asset = None
+        self.cached_manifest = None
 
     def get(self, url, asset=False):
         if not url.startswith("https://api.github.com/"):
@@ -99,7 +137,14 @@ class GitHub:
             assets = [asset for asset in release.get("assets", []) if asset["name"] == "gangl-update.json"]
             if len(assets) != 1:
                 return None
-            data = validate_manifest(self.get(assets[0]["url"], asset=True), self.repository, image_repository)
+            asset = assets[0]
+            key = (asset["url"], asset.get("id"), asset.get("updated_at"), image_repository)
+            if key == self.cached_asset:
+                data = self.cached_manifest.copy()
+            else:
+                data = validate_manifest(self.get(asset["url"], asset=True), self.repository, image_repository)
+                if all(key):
+                    self.cached_asset, self.cached_manifest = key, data.copy()
             data["release_url"] = release["html_url"]
             return data
 
@@ -191,10 +236,23 @@ class Updater:
             raise RuntimeError("Expected one application container")
         return json.loads(self.command(["docker", "inspect", result[0]]))[0]
 
+    def resource_alert(self):
+        path = self.state_dir / "disk-status.json"
+        try:
+            if time.time() - path.stat().st_mtime > 900:
+                return "VPS 资源检查已超过 15 分钟未更新，请检查 gangl-disk-guard.timer"
+            data = read_json(path)
+            return str(data.get("summary", ""))[:512]
+        except FileNotFoundError:
+            return ""
+        except (OSError, ValueError, AttributeError):
+            return "无法读取 VPS 资源检查结果，请检查 gangl-disk-guard.service"
+
     def publish(self, **fields):
         with self.lock:
             self.status.update(fields)
             self.status["updated_at"] = utcnow()
+            self.status["resource_alert"] = self.resource_alert()
             atomic_json(self.bridge / "status.json", self.status, 0o644)
 
     def check(self):
@@ -259,6 +317,28 @@ class Updater:
                              "sh", "-ec", script, "gangl", *args],
                             timeout=900, stdin=stdin, stdout=stdout)
 
+    def check_space(self, docker=False):
+        reserve = 2 * 1024 ** 3
+        backups = self.state_dir / "backups"
+        destination = backups if backups.exists() else self.state_dir
+        if docker:
+            root = self.command(["docker", "info", "--format", "{{.DockerRootDir}}"]).decode().strip()
+            if not root or shutil.disk_usage(root).free < reserve:
+                raise InsufficientSpace("Docker 分区可用空间不足 2 GiB，已暂停下载镜像")
+            if shutil.disk_usage(destination).free < reserve:
+                raise InsufficientSpace("备份分区可用空间不足 2 GiB，已暂停更新")
+            return
+        environment = read_json(self.override)["services"][self.config["service"]].get("environment", {})
+        size = self.postgres(
+            'exec psql -XAt -U "${POSTGRES_USER:-postgres}" -d "${1:-${POSTGRES_DB:-sub2api}}" '
+            '-c "SELECT pg_database_size(current_database())"', environment.get("DATABASE_DBNAME", ""))
+        estimate = int(size)
+        for mount in self.container().get("Mounts", []):
+            if mount.get("Destination") == self.config.get("app_data", "/app/data"):
+                estimate += int(self.command(["du", "-sb", "--", mount["Source"]]).split()[0])
+        if shutil.disk_usage(destination).free < estimate + reserve:
+            raise InsufficientSpace("备份分区空间不足以容纳数据库、站点文件及 2 GiB 预留空间，已暂停更新")
+
     def backup(self, operation):
         destination = self.state_dir / "backups" / operation
         destination.mkdir(parents=True, mode=0o700)
@@ -297,6 +377,7 @@ class Updater:
             raise RuntimeError("Finish interrupted update recovery first")
         return self.state_dir / "backups" / operation
 
+    @maintenance
     def restore_copy(self, operation):
         directory = self.recovery_dir(operation)
         archive = directory / "database.dump"
@@ -311,6 +392,7 @@ class Updater:
         atomic_json(directory / "restored.json", {"database": name})
         return name
 
+    @maintenance
     def activate_copy(self, operation, confirm):
         directory = self.recovery_dir(operation)
         name = read_json(directory / "restored.json")["database"]
@@ -364,6 +446,7 @@ class Updater:
     def recreate(self):
         self.command(self.compose() + ["up", "-d", "--no-deps", "--no-build", "--pull", "never", self.config["service"]], timeout=180)
 
+    @maintenance
     def update(self, operation):
         old_override = None
         old_image = None
@@ -376,12 +459,14 @@ class Updater:
                 return
             target = copy.deepcopy(self.release)
             ref = target["image_repository"] + "@" + target["image_digest"]
+            self.check_space(docker=True)
             self.publish(phase="pulling", message="正在下载 GanglAPI 镜像")
             self.command(["docker", "pull", ref], timeout=900)
             image = json.loads(self.command(["docker", "image", "inspect", ref]))[0]
             labels = image.get("Config", {}).get("Labels") or {}
             if labels.get("org.opencontainers.image.revision") != target["commit"] or labels.get("org.opencontainers.image.source") != "https://github.com/" + self.config["repository"]:
                 raise RuntimeError("Image provenance does not match the release")
+            self.check_space()
             current = self.container()
             old_image = current["Image"]
             old_override = read_json(self.override)
@@ -395,7 +480,11 @@ class Updater:
             journal.update(phase="backed_up", backup=str(backup))
             atomic_json(self.state_dir / "pending.json", journal)
             next_override = copy.deepcopy(old_override)
-            next_override["services"][self.config["service"]]["image"] = ref
+            service = next_override["services"][self.config["service"]]
+            service["image"] = ref
+            driver = current.get("HostConfig", {}).get("LogConfig", {})
+            if driver.get("Type") == "json-file" and not (driver.get("Config") or {}).get("max-size"):
+                service["logging"] = {"driver": "json-file", "options": {"max-size": "10m", "max-file": "3"}}
             atomic_json(self.override, next_override)
             journal["phase"] = "switching"
             atomic_json(self.state_dir / "pending.json", journal)
@@ -409,6 +498,9 @@ class Updater:
             (self.state_dir / "pending.json").unlink()
             self.publish(state="succeeded", phase="complete", message="更新完成",
                          current_version=release_label(target), has_update=False)
+        except InsufficientSpace as error:
+            logging.warning("Update stopped before shutdown: %s", error)
+            self.publish(state="failed", phase="failed", message=str(error))
         except Exception:
             logging.exception("Update operation %s failed", operation)
             if old_override:
@@ -429,6 +521,7 @@ class Updater:
                 message = "更新未完成，请检查 VPS 更新服务日志后重试"
             self.publish(state="failed", phase="failed", message=message)
 
+    @maintenance
     def recover_interrupted(self):
         self.recover_activation()
         pending = self.state_dir / "pending.json"
@@ -442,7 +535,9 @@ class Updater:
             container = self.container()
             labels = container["Config"].get("Labels") or {}
             if labels.get("org.opencontainers.image.revision") == target["commit"] and container["State"].get("Health", {}).get("Status") == "healthy":
-                self.state = {"sequence": target["sequence"], "commit": target["commit"], "version": target["version"]}
+                self.state = {"sequence": target["sequence"], "commit": target["commit"], "version": target["version"],
+                              "previous_image": journal["old_image"], "backup": journal.get("backup", ""),
+                              "image": target["image_repository"] + "@" + target["image_digest"]}
                 atomic_json(self.state_path, self.state)
                 pending.unlink()
                 self.publish(state="succeeded", phase="complete", message="更新完成")
@@ -470,13 +565,15 @@ class Updater:
                     self.worker.start()
                     next_check = time.monotonic() + 300
                 elif time.monotonic() >= next_check:
+                    retry_delay = 300
                     try:
                         self.check()
                         if self.status["state"] == "idle":
                             self.publish(message="")
-                    except Exception:
+                    except Exception as error:
                         logging.exception("Release check failed")
-                        self.publish(has_update=False, state="failed", phase="checking", message="暂时无法检查新版本，请稍后刷新")
+                        message, retry_delay = check_failure(error)
+                        self.publish(has_update=False, state="failed", phase="checking", message=message)
                     else:
                         if time.monotonic() >= next_watchdog:
                             try:
@@ -485,9 +582,7 @@ class Updater:
                                 logging.exception("Backup upstream check failed")
                                 self.publish(watchdog="failed")
                             next_watchdog = time.monotonic() + 900
-                    # Public repositories allow 60 unauthenticated API calls/hour.
-                    # Each check fetches the release list and its manifest.
-                    next_check = time.monotonic() + 300
+                    next_check = time.monotonic() + retry_delay
             self.publish()
             time.sleep(2)
 

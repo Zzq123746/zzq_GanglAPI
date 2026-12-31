@@ -54,9 +54,11 @@ def enable_service(config_path, update_now):
                     raise SystemExit(updater.status["message"])
     finally:
         # A failed bootstrap remains retryable and does not leave the worker off.
-        subprocess.run(["systemctl", "enable", "--now", "gangl-disk-guard.timer"], check=True)
-        subprocess.run(["systemctl", "start", "gangl-disk-guard.service"], check=False)
-        subprocess.run(["systemctl", "enable", "--now", "gangl-updater"], check=True)
+        try:
+            subprocess.run(["systemctl", "enable", "--now", "gangl-disk-guard.timer"], check=True)
+            subprocess.run(["systemctl", "start", "--no-block", "gangl-disk-guard.service"], check=True)
+        finally:
+            subprocess.run(["systemctl", "enable", "--now", "gangl-updater"], check=True)
 
 
 def main():

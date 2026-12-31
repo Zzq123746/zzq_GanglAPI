@@ -1,11 +1,10 @@
 [Unit]
-Description=Run GanglAPI VPS resource protection hourly
+Description=Run GanglAPI VPS resource protection every five minutes
 
 [Timer]
-OnBootSec=10min
-OnUnitActiveSec=1h
-RandomizedDelaySec=5min
-Persistent=true
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=10s
 
 [Install]
 WantedBy=timers.target

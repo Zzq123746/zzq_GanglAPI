@@ -12,20 +12,17 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from agent import atomic_json, read_json
+from agent import atomic_json, read_json, utcnow
 
 
 log = logging.getLogger("gangl.disk_guard")
-
-
-def utcnow():
-    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def integer_env(name, default, minimum, maximum):
@@ -46,7 +43,7 @@ def alert_level(percent, warn, critical):
 
 def disk_snapshot(path, warn, critical):
     usage = shutil.disk_usage(path)
-    percent = round(usage.used * 100 / usage.total, 1) if usage.total else 100.0
+    percent = round((usage.total - usage.free) * 100 / usage.total, 1) if usage.total else 100.0
     return {
         "path": str(path),
         "used_bytes": usage.used,
@@ -85,9 +82,11 @@ def memory_snapshot():
     available_percent = round(available * 100 / total, 1) if total else None
     swap_used = max(0, swap_total - swap_free)
     swap_percent = round(swap_used * 100 / swap_total, 1) if swap_total else 0.0
-    if total and (available_percent <= 5 or swap_percent >= 90):
+    if not total:
+        level = "warning"
+    elif available_percent <= 5 or swap_percent >= 90:
         level = "critical"
-    elif total and (available_percent <= 10 or swap_percent >= 70):
+    elif available_percent <= 10 or swap_percent >= 70:
         level = "warning"
     else:
         level = "normal"
@@ -102,7 +101,7 @@ def memory_snapshot():
     }
 
 
-def _docker_command(args, timeout=30):
+def _docker_command(args, timeout=10):
     try:
         result = subprocess.run(
             ["docker", *args], capture_output=True, text=True, timeout=timeout, check=False,
@@ -117,101 +116,72 @@ def _docker_command(args, timeout=30):
 def _path_size(path):
     try:
         result = subprocess.run(
-            ["du", "-sx", "--bytes", str(path)],
-            capture_output=True, text=True, timeout=60, check=False,
+            ["du", "-skx", "--", str(path)],
+            capture_output=True, text=True, timeout=20, check=False,
         )
         if result.returncode == 0:
-            return int(result.stdout.split()[0])
+            return int(result.stdout.split()[0]) * 1024
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         pass
     return None
 
 
-def docker_runtime_snapshot(include_volume_sizes=False):
-    raw, error = _docker_command(["ps", "-aq"])
-    if raw is None:
-        return {"available": False, "error": error, "logs": [], "volumes": []}
-    container_ids = [line.strip() for line in raw.splitlines() if line.strip()]
-    if not container_ids:
-        return {"available": True, "logs": [], "volumes": []}
-    raw, error = _docker_command(["inspect", *container_ids], timeout=60)
-    if raw is None:
-        return {"available": False, "error": error, "logs": [], "volumes": []}
+def docker_runtime_snapshot(config):
+    result = {"available": False, "logs": [], "volumes": []}
+    root, _ = _docker_command(["info", "--format", "{{.DockerRootDir}}"])
+    result["root"] = (root or "").strip()
+    project = "label=com.docker.compose.project=" + config["project"]
+    names, _ = _docker_command(["ps", "-a", "--filter", project, "--format", "{{.Names}}"])
+    if names is None:
+        return result
+    names = set(names.splitlines()) | {config["postgres_container"]}
+    raw, _ = _docker_command(["inspect", "--type", "container", *sorted(names)])
+    if not raw:
+        return result
     try:
         containers = json.loads(raw)
-    except json.JSONDecodeError as decode_error:
-        return {"available": False, "error": str(decode_error), "logs": [], "volumes": []}
-    logs = []
-    volume_names = set()
+    except json.JSONDecodeError:
+        return result
+    result["available"] = True
     for container in containers:
-        name = str(container.get("Name", "")).lstrip("/")
-        log_path = str(container.get("LogPath", ""))
+        name = container["Name"].lstrip("/")
+        log_path = container.get("LogPath")
         if log_path:
             try:
                 size = Path(log_path).stat().st_size
             except OSError:
-                size = 0
-            logs.append({"container": name, "path": log_path, "bytes": size})
-        for mount in container.get("Mounts", []):
-            if mount.get("Type") == "volume" and mount.get("Name"):
-                volume_names.add(str(mount["Name"]))
-    volumes = []
-    if volume_names:
-        raw, error = _docker_command(["volume", "inspect", *sorted(volume_names)], timeout=60)
-        if raw is not None:
-            try:
-                inspected = json.loads(raw)
-            except json.JSONDecodeError:
-                inspected = []
-            for volume in inspected:
-                mountpoint = volume.get("Mountpoint", "")
-                size = _path_size(mountpoint) if include_volume_sizes and mountpoint else None
-                volume_name = str(volume.get("Name", ""))
-                lowered = volume_name.lower()
-                role = "database" if any(word in lowered for word in ("postgres", "mysql", "mariadb", "database")) else (
-                    "redis" if "redis" in lowered else "application"
-                )
-                volumes.append({"name": volume_name, "role": role, "mountpoint": mountpoint, "bytes": size})
+                size = None
+            result["logs"].append({"container": name, "bytes": size})
+        settings = container.get("Config") or {}
+        service = (settings.get("Labels") or {}).get("com.docker.compose.service")
+        if name == config["postgres_container"]:
+            pgdata = next((e[7:] for e in settings.get("Env") or [] if e.startswith("PGDATA=")),
+                          "/var/lib/postgresql/data")
+            paths = {"database": Path(pgdata), "wal": Path(pgdata) / "pg_wal"}
+            result["postgres_running"] = bool(container.get("State", {}).get("Running"))
+        elif service == "redis":
+            paths = {"redis": Path("/data")}
+        elif service == config["service"]:
+            paths = {"application": Path(config.get("app_data", "/app/data"))}
         else:
-            volumes.append({"error": error})
-    return {
-        "available": True,
-        "logs": logs,
-        "log_bytes": sum(item["bytes"] for item in logs),
-        "volumes": volumes,
-    }
-
-
-def _safe_docker_log_path(path):
-    root = Path("/var/lib/docker/containers").resolve()
-    candidate = Path(path)
-    try:
-        resolved = candidate.resolve(strict=False)
-    except OSError:
-        return None
-    if resolved == root or root not in resolved.parents or candidate.is_symlink():
-        return None
-    return candidate
-
-
-def prune_docker_logs(logs, max_bytes):
-    result = {"checked": len(logs), "truncated": 0, "reclaimed_bytes": 0, "errors": []}
-    for item in logs:
-        if item.get("bytes", 0) <= max_bytes:
             continue
-        path = _safe_docker_log_path(item.get("path", ""))
-        if path is None:
-            result["errors"].append(f"拒绝不安全日志路径: {item.get('path', '')}")
-            continue
-        try:
-            reclaimed = path.stat().st_size
-            with path.open("r+b") as stream:
-                stream.seek(0)
-                stream.truncate(0)
-            result["truncated"] += 1
-            result["reclaimed_bytes"] += reclaimed
-        except OSError as error:
-            result["errors"].append(f"{path}: {error}")
+        # Match PGDATA against actual container paths, including bind mounts,
+        # versioned PGDATA under a parent mount and separately mounted WAL.
+        mounts = sorted(container.get("Mounts", []), key=lambda m: len(m["Destination"]), reverse=True)
+        for role, target in paths.items():
+            for mount in mounts:
+                dest = Path(mount["Destination"])
+                if target != dest and dest not in target.parents:
+                    continue
+                if mount["Type"] not in ("bind", "volume") or not mount.get("Source"):
+                    break
+                source = Path(mount["Source"])
+                path = source / target.relative_to(dest)
+                if ".." in path.parts or path.resolve() != path:
+                    break
+                result["volumes"].append({"role": role, "mountpoint": str(path),
+                                          "type": mount["Type"], "bytes": _path_size(path)})
+                break
     return result
 
 
@@ -220,34 +190,67 @@ def highest_alert(*levels):
     return max(levels, key=lambda level: order.get(level, 0))
 
 
-def run_prune(retention_days):
-    # Docker's -a mode already protects images referenced by running and stopped
-    # containers. The age filter keeps recent rollback images available.
-    result = subprocess.run(
-        ["docker", "image", "prune", "--force", "--all", "--filter", f"until={retention_days * 24}h"],
-        capture_output=True, text=True, timeout=300, check=False,
-    )
-    if result.returncode:
-        raise RuntimeError(f"docker image prune failed with exit {result.returncode}")
-    reclaimed = ""
-    for line in result.stdout.splitlines():
-        if "Total reclaimed space:" in line:
-            reclaimed = line.rsplit("Total reclaimed space:", 1)[1].strip()
-    builder = subprocess.run(
-        ["docker", "builder", "prune", "--force", "--filter", f"until={retention_days * 24}h"],
-        capture_output=True, text=True, timeout=300, check=False,
-    )
-    builder_reclaimed = ""
-    for line in builder.stdout.splitlines():
-        if "Total reclaimed space:" in line:
-            builder_reclaimed = line.rsplit("Total reclaimed space:", 1)[1].strip()
-    return {
-        "ok": True,
-        "reclaimed": reclaimed,
-        "builder_ok": builder.returncode == 0,
-        "builder_reclaimed": builder_reclaimed,
-        "builder_error": (builder.stderr or "").strip() if builder.returncode else "",
-    }
+def docker_output(args):
+    output, error = _docker_command(args)
+    if output is None:
+        raise RuntimeError(error)
+    return output
+
+
+def run_prune(config, retention_days):
+    state_path = Path(config["state_dir"]) / "state.json"
+    state = read_json(state_path) if state_path.exists() else {}
+    repo = config["image_repository"]
+    label = "org.opencontainers.image.source=https://github.com/" + config["repository"]
+    ids = docker_output(["image", "ls", "--no-trunc", "-q", "--filter", "label=" + label])
+    ids = sorted(set(ids.splitlines()))
+    result = {"ok": True, "removed": 0, "failed": 0}
+    if not ids:
+        return result
+    protected = {state.get("previous_image")}
+    containers = docker_output(["ps", "-aq"]).splitlines()
+    if containers:
+        protected.update(docker_output(["inspect", "--type", "container", "--format", "{{.Image}}",
+                                        *containers]).splitlines())
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=retention_days)
+    images = json.loads(docker_output(["image", "inspect", *ids]))
+    for image in sorted(images, key=lambda item: item["Created"]):
+        image_id = image["Id"]
+        refs = (image.get("RepoTags") or []) + (image.get("RepoDigests") or [])
+        if image_id in protected or not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
+            continue
+        if not refs or state.get("image") in refs or not all(r.startswith((repo + ":", repo + "@")) for r in refs):
+            continue
+        stamp = re.sub(r"[.]\d+", "", image["Created"]).replace("Z", "+00:00")
+        if dt.datetime.fromisoformat(stamp) >= cutoff:
+            continue
+        # No --force: Docker must refuse an image newly referenced since inspection.
+        _, error = _docker_command(["image", "rm", "--no-prune", image_id], timeout=15)
+        if error:
+            result["ok"] = False
+            result["failed"] += 1
+        else:
+            result["removed"] += 1
+        if result["removed"] + result["failed"] >= 5:
+            break
+    return result
+
+
+def cleanup(config, retention):
+    state = Path(config["state_dir"])
+    busy = {"skipped": True, "reason": "更新或恢复操作尚未结束"}
+    with (state / "maintenance.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return busy
+        if any((state / name).exists() for name in ("pending.json", "activation.json")):
+            return busy
+        try:
+            return run_prune(config, retention)
+        except (OSError, RuntimeError, ValueError, KeyError) as error:
+            log.warning("旧镜像清理失败 %s", error)
+            return {"ok": False, "reason": "旧镜像清理失败，请查看宿主机日志"}
 
 
 def send_webhook(url, snapshot, prune):
@@ -264,15 +267,54 @@ def send_webhook(url, snapshot, prune):
 
 
 def should_notify(previous, current, repeat_minutes):
-    if previous.get("alert_level") != current["alert_level"]:
+    if previous.get("webhook_failed"):
         return True
     if current["alert_level"] == "normal":
-        return False
+        return previous.get("alert_level", "normal") != "normal"
+    if previous.get("alerts") != current["alerts"]:
+        return True
     try:
         last = dt.datetime.fromisoformat(previous.get("notified_at", "").replace("Z", "+00:00"))
+        return (dt.datetime.now(dt.timezone.utc) - last).total_seconds() >= repeat_minutes * 60
     except (TypeError, ValueError):
         return True
-    return (dt.datetime.now(dt.timezone.utc) - last).total_seconds() >= repeat_minutes * 60
+
+
+def alert_summary(snapshot):
+    """Produce a compact administrator message without host paths or Docker metadata."""
+    labels = {"system": "系统", "docker": "Docker", "database": "数据库", "wal": "WAL",
+              "application": "应用", "redis": "Redis", "backups": "备份"}
+    problems = {"postgres_stopped": "数据库容器已停止", "image_cleanup": "旧镜像清理失败",
+                "database_path_unknown": "未找到数据库数据目录"}
+    filesystems = snapshot["filesystems"]
+    groups = {}
+    details = []
+    for key in snapshot["alerts"]:
+        if key in filesystems:
+            disk = filesystems[key]
+            try:
+                device = os.stat(disk["path"]).st_dev
+            except OSError:
+                device = key
+            groups.setdefault(device, []).append(key)
+        elif key == "memory":
+            memory = snapshot["memory"]
+            if memory["available_percent"] is None:
+                details.append("无法读取内存信息")
+            else:
+                details.append(f"可用内存 {memory['available_percent']}%，Swap 已用 {memory['swap_used_percent']}%")
+        elif key in problems:
+            details.append(problems[key])
+        else:
+            details.append("无法读取" + labels.get(key.split("_")[0], "主机") + "用量")
+    for keys in groups.values():
+        disk = filesystems[keys[0]]
+        names = "、".join(labels[k] for k in keys)
+        details.append(f"{names}分区已用 {disk['usage_percent']}%，剩余 {disk['free_bytes'] / 1024 ** 3:.2f} GiB")
+    if not details:
+        return ""
+    title = "VPS 严重告警" if snapshot["alert_level"] == "critical" else "VPS 预警"
+    return title + " · " + "。".join(details)
 
 
 def guard(config_path, mount_path="/"):
@@ -285,76 +327,66 @@ def guard(config_path, mount_path="/"):
     critical = integer_env("GANGL_DISK_CRITICAL_PERCENT", 90, warn + 1, 99)
     retention = integer_env("GANGL_DISK_IMAGE_RETENTION_DAYS", 7, 1, 365)
     repeat = integer_env("GANGL_DISK_ALERT_REPEAT_MINUTES", 360, 15, 10080)
-    log_max_bytes = integer_env("GANGL_DOCKER_LOG_MAX_MB", 100, 10, 4096) * 1024 * 1024
-    snapshot = disk_snapshot(mount_path, warn, critical)
     memory = memory_snapshot()
-    docker = docker_runtime_snapshot(
-        snapshot["alert_level"] != "normal" or memory["alert_level"] != "normal"
-    )
-    snapshot.update({
-        "warn_percent": warn,
-        "critical_percent": critical,
-        "image_retention_days": retention,
-        "docker_log_max_bytes": log_max_bytes,
-        "memory": memory,
-        "docker": docker,
-    })
-    snapshot["alert_level"] = highest_alert(snapshot["alert_level"], memory["alert_level"])
-
-    # Use the updater's lock so pruning never overlaps a backup or image switch.
-    lock_path = state_dir / "agent.lock"
-    prune = {"ok": False, "skipped": False, "reason": ""}
-    lock = lock_path.open("a+")
-    try:
+    docker = docker_runtime_snapshot(config)
+    backups = state_dir / "backups"
+    backup_bytes = _path_size(backups) if backups.exists() else 0
+    paths = {"system": mount_path, "backups": backups if backups.exists() else state_dir}
+    alerts = {}
+    if not docker.get("available") or not docker.get("root"):
+        alerts["docker_unavailable"] = "warning"
+    else:
+        paths["docker"] = docker["root"]
+    if docker.get("postgres_running") is False:
+        alerts["postgres_stopped"] = "critical"
+    if backup_bytes is None:
+        alerts["backup_size_unknown"] = "warning"
+    for volume in docker["volumes"]:
+        role = volume["role"]
+        paths[role] = volume["mountpoint"]
+        if volume["bytes"] is None:
+            alerts[role + "_size_unknown"] = "warning"
+    if "database" not in paths:
+        alerts["database_path_unknown"] = "warning"
+    filesystems = {}
+    for role, path in paths.items():
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            prune["skipped"] = True
-            prune["reason"] = "GanglAPI 更新或恢复操作正在运行"
-        else:
-            prune["logs"] = prune_docker_logs(docker.get("logs", []), log_max_bytes)
-            try:
-                image_prune = run_prune(retention)
-                image_prune["logs"] = prune["logs"]
-                prune = image_prune
-            except (OSError, subprocess.SubprocessError, RuntimeError) as error:
-                prune["reason"] = str(error)
-                log.warning("旧 Docker 镜像清理失败: %s", error)
-    finally:
-        fcntl.flock(lock, fcntl.LOCK_UN)
-        lock.close()
-    snapshot["prune"] = prune
-    notify = should_notify(previous, snapshot, repeat)
-    if notify:
+            disk = disk_snapshot(path, warn, critical)
+        except OSError:
+            alerts[role + "_unavailable"] = "warning"
+            continue
+        filesystems[role] = disk
+        if disk["alert_level"] != "normal":
+            alerts[role] = disk["alert_level"]
+    if memory["alert_level"] != "normal":
+        alerts["memory"] = memory["alert_level"]
+    prune = cleanup(config, retention) if docker["available"] else {"skipped": True, "reason": "Docker 状态未知"}
+    if prune.get("ok") is False:
+        alerts["image_cleanup"] = "warning"
+    snapshot = {
+        **filesystems.get("system", {}), "checked_at": utcnow(),
+        "warn_percent": warn, "critical_percent": critical, "image_retention_days": retention,
+        "filesystems": filesystems, "backup_bytes": backup_bytes, "memory": memory,
+        "docker": docker, "prune": prune, "alerts": alerts,
+        "alert_level": highest_alert("normal", *alerts.values()),
+        "notified_at": previous.get("notified_at", ""),
+    }
+    snapshot["summary"] = alert_summary(snapshot)
+    if should_notify(previous, snapshot, repeat):
         snapshot["notified_at"] = utcnow()
-        if snapshot["alert_level"] == "normal":
-            message = "VPS 磁盘和内存压力恢复正常"
-        elif snapshot["usage_percent"] >= critical:
-            message = f"磁盘空间严重不足，当前使用率 {snapshot['usage_percent']}%，剩余 {snapshot['free_bytes'] // (1024 ** 3)} GiB"
-        elif snapshot["usage_percent"] >= warn:
-            message = f"磁盘空间不足，当前使用率 {snapshot['usage_percent']}%，剩余 {snapshot['free_bytes'] // (1024 ** 3)} GiB"
-        elif memory["alert_level"] == "critical":
-            message = f"VPS 内存压力严重，剩余内存 {memory['available_percent']}%，Swap 使用率 {memory['swap_used_percent']}%"
-        else:
-            message = f"VPS 内存压力升高，剩余内存 {memory['available_percent']}%，Swap 使用率 {memory['swap_used_percent']}%"
-        if snapshot["alert_level"] == "critical":
-            log.error(message)
-        elif snapshot["alert_level"] == "warning":
-            log.warning(message)
-        else:
-            log.info(message)
+        message = snapshot["summary"] or "VPS 资源恢复正常"
+        log.log({"critical": logging.ERROR, "warning": logging.WARNING, "normal": logging.INFO}
+                [snapshot["alert_level"]], "%s", message)
         webhook = os.environ.get("GANGL_DISK_ALERT_WEBHOOK_URL", "").strip()
         if webhook:
             try:
                 send_webhook(webhook, snapshot, prune)
-            except (OSError, ValueError, urllib.error.URLError, RuntimeError) as error:
-                log.warning("磁盘告警通知发送失败: %s", error)
+            except (OSError, ValueError, urllib.error.URLError, RuntimeError):
+                snapshot["webhook_failed"] = True
+                log.warning("资源告警通知发送失败，下次检查将重试")
     atomic_json(status_path, snapshot, 0o600)
-    log.info(
-        "VPS 资源检查完成: 磁盘 %s%% 使用，内存剩余 %s%%，Swap 使用 %s%%，清理结果 %s",
-        snapshot["usage_percent"], memory["available_percent"], memory["swap_used_percent"],
-        prune.get("reclaimed", "无"),
-    )
+    log.info("VPS 资源检查完成，状态 %s，已清理旧镜像 %d 个，跳过原因 %s",
+             snapshot["alert_level"], prune.get("removed", 0), prune.get("reason", "无"))
     return snapshot
 
 

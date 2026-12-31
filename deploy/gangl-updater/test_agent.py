@@ -1,4 +1,5 @@
 import copy
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from agent import GitHub, Updater, atomic_json, digest, read_json, validate_manifest
+from agent import GitHub, Updater, atomic_json, check_failure, digest, read_json, validate_manifest
 from install import enable_service
 
 
@@ -58,6 +59,20 @@ class AgentTests(unittest.TestCase):
         with patch.object(github, "get", side_effect=[{"tag_name": "v0.2.28"}, [release], manifest()]):
             self.assertEqual(github.latest(self.config["image_repository"])["sequence"], 2)
 
+    def test_reuse_only_unchanged_verified_manifest(self):
+        github = self.agent.github
+        release = {"tag_name": "gangl-v0.2.27-r2", "html_url": "https://github.com/release",
+                   "assets": [{"name": "gangl-update.json", "id": 10, "updated_at": "now",
+                               "url": "https://api.github.com/asset"}]}
+        changed = copy.deepcopy(release)
+        changed["assets"][0]["updated_at"] = "later"
+        with patch.object(github, "get", side_effect=[release, manifest(), release, changed, {}]) as get:
+            self.agent.github.latest(self.config["image_repository"])["sequence"] = 123
+            self.assertEqual(github.latest(self.config["image_repository"])["sequence"], 2)
+            with self.assertRaises(ValueError):
+                github.latest(self.config["image_repository"])
+            self.assertEqual(get.call_count, 5)
+
     def test_missing_latest_release_and_api_errors_are_distinguished(self):
         github = GitHub(self.config["repository"])
         for code in [404, 403]:
@@ -68,6 +83,15 @@ class AgentTests(unittest.TestCase):
                 else:
                     with self.assertRaises(urllib.error.HTTPError):
                         github.latest(self.config["image_repository"])
+
+    def test_check_failure_respects_rate_limit_and_distinguishes_denied_access(self):
+        error = urllib.error.HTTPError("https://api.github.com/", 403, "error", {"Retry-After": "800"}, None)
+        message, delay = check_failure(error)
+        self.assertIn("限制", message)
+        self.assertEqual(delay, 800)
+        access = urllib.error.HTTPError("https://api.github.com/", 403, "error", {}, None)
+        self.assertIn("读取权限", check_failure(access)[0])
+        self.assertIn("无法连接", check_failure(TimeoutError())[0])
 
     def test_only_command_is_a_request_id(self):
         atomic_json(self.bridge / "request.json", {"id": "abc-123"})
@@ -87,6 +111,18 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.agent.status["state"], "idle")
         self.assertTrue(self.agent.status["has_update"])
 
+    def test_bridge_only_shares_resource_summary_and_marks_stale_checks(self):
+        path = self.agent.state_dir / "disk-status.json"
+        atomic_json(path, {"summary": "数据库分区已用 92%", "path": "/private/data"})
+        self.agent.publish()
+        status = read_json(self.bridge / "status.json")
+        self.assertEqual(status["resource_alert"], "数据库分区已用 92%")
+        self.assertNotIn("/private/data", json.dumps(status))
+        os.utime(path, (1, 1))
+        self.assertIn("未更新", self.agent.resource_alert())
+        atomic_json(path, {"summary": ""})
+        self.assertEqual(self.agent.resource_alert(), "")
+
     def test_status_is_readable_by_the_application_with_restrictive_host_umask(self):
         previous = os.umask(0o077)
         try:
@@ -97,16 +133,24 @@ class AgentTests(unittest.TestCase):
 
     def run_update(self, failure=None):
         current = {"Image": "old-id", "Config": {"Labels": {}}, "State": {"Health": {"Status": "healthy"}}}
+        current["HostConfig"] = {"LogConfig": {"Type": "json-file", "Config": {}}}
         image = {"Id": "new-id", "Config": {"Labels": {
             "org.opencontainers.image.revision": "b" * 40,
             "org.opencontainers.image.source": "https://github.com/Zzq123746/zzq_GanglAPI",
         }}}
         events = []
         def check():
+            with (self.agent.state_dir / "maintenance.lock").open("a") as lock:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.agent.release = manifest()
             self.agent.status["has_update"] = True
         def command(args, **kwargs):
             events.append(args)
+            if args[:2] == ["docker", "info"]:
+                return b"/var/lib/docker"
+            if args[:2] == ["docker", "exec"]:
+                return b"1000"
             if args[:3] == ["docker", "image", "inspect"]:
                 return json.dumps([image]).encode()
             return b""
@@ -121,7 +165,14 @@ class AgentTests(unittest.TestCase):
             if failure == "health" and image_id == "new-id":
                 raise RuntimeError("unhealthy")
             events.append(["healthy", image_id])
-        with patch.object(self.agent, "check", check), patch.object(self.agent, "container", return_value=current), \
+        free = 4 * 1024 ** 3
+        def usage(path):
+            space = 1 if failure == "disk" else free
+            if failure == "reserve" and len(events) >= 3:
+                space = 2 * 1024 ** 3 + 999
+            return type("Usage", (), {"free": space})()
+        with patch("agent.shutil.disk_usage", side_effect=usage), \
+             patch.object(self.agent, "check", check), patch.object(self.agent, "container", return_value=current), \
              patch.object(self.agent, "command", command), patch.object(self.agent, "backup", backups), \
              patch.object(self.agent, "wait_healthy", health):
             self.agent.update("test-operation")
@@ -135,6 +186,18 @@ class AgentTests(unittest.TestCase):
         self.assertLess(backup_at, up_at)
         self.assertEqual(events[up_at][-1], "sub2api")
         self.assertEqual(self.agent.state["sequence"], 2)
+        self.assertEqual(read_json(self.agent.override)["services"]["sub2api"]["logging"]["options"]["max-size"], "10m")
+        self.assertFalse((self.agent.state_dir / "pending.json").exists())
+
+    def test_small_docker_partition_blocks_download(self):
+        events = self.run_update("disk")
+        self.assertIn("Docker 分区", self.agent.status["message"])
+        self.assertFalse(any("pull" in event for event in events))
+
+    def test_backup_estimate_blocks_shutdown(self):
+        events = self.run_update("reserve")
+        self.assertIn("备份分区", self.agent.status["message"])
+        self.assertFalse(any("stop" in event for event in events))
         self.assertFalse((self.agent.state_dir / "pending.json").exists())
 
     def test_failed_health_restores_original_image_and_retains_backup(self):

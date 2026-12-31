@@ -1,75 +1,125 @@
+import datetime as dt
+import fcntl
 import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from agent import atomic_json
-from disk_guard import alert_level, guard, memory_snapshot, prune_docker_logs
+from agent import atomic_json, read_json
+from disk_guard import alert_level, docker_runtime_snapshot, guard, memory_snapshot, run_prune
 
 
 class DiskGuardTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name)
+        self.path = self.state / "config.json"
+        self.config = {"state_dir": directory.name, "repository": "example/site",
+                       "image_repository": "ghcr.io/example/site", "project": "project",
+                       "service": "web", "postgres_container": "project-db"}
+        atomic_json(self.path, self.config)
+        self.docker = {"available": True, "root": "/docker", "postgres_running": True,
+                       "volumes": [{"role": "database", "mountpoint": "/pg", "bytes": 1024}]}
+        env = patch.dict(os.environ, {}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_thresholds_are_explicit(self):
         self.assertEqual(alert_level(79.9, 80, 90), "normal")
         self.assertEqual(alert_level(80, 80, 90), "warning")
         self.assertEqual(alert_level(90, 80, 90), "critical")
 
-    def test_guard_prunes_and_records_usage_without_touching_database_data(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            state = root / "state"
-            state.mkdir()
-            config = root / "config.json"
-            atomic_json(config, {"state_dir": str(state)})
-            usage = type("Usage", (), {"total": 1000, "used": 850, "free": 150})()
-            with patch("disk_guard.shutil.disk_usage", return_value=usage), \
-                    patch("disk_guard.memory_snapshot", return_value={"alert_level": "normal", "available_percent": 50, "swap_used_percent": 0}), \
-                    patch("disk_guard.docker_runtime_snapshot", return_value={"available": True, "logs": [], "volumes": []}), \
-                    patch("disk_guard.run_prune", return_value={"ok": True, "reclaimed": "16.67GB"}) as prune:
-                status = guard(config, directory)
-            prune.assert_called_once_with(7)
-            self.assertEqual(status["alert_level"], "warning")
-            self.assertEqual(status["usage_percent"], 85.0)
-            self.assertEqual(json.loads((state / "disk-status.json").read_text())["prune"]["reclaimed"], "16.67GB")
-            self.assertFalse((root / "postgres_data").exists())
+    def check(self, pg_free=700):
+        def usage(path):
+            free = pg_free if path == "/pg" else 700
+            return SimpleNamespace(total=1000, free=free, used=1000-free)
+        with patch("disk_guard.shutil.disk_usage", side_effect=usage), \
+             patch("disk_guard._read_meminfo", return_value={"MemTotal": 1000, "MemAvailable": 500}), \
+             patch("disk_guard.docker_runtime_snapshot", return_value=self.docker):
+            return guard(self.path)
 
-    def test_guard_skips_prune_while_updater_lock_is_held(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            state = root / "state"
-            state.mkdir()
-            config = root / "config.json"
-            atomic_json(config, {"state_dir": str(state)})
-            lock = (state / "agent.lock").open("a+")
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            try:
-                usage = type("Usage", (), {"total": 1000, "used": 950, "free": 50})()
-                with patch("disk_guard.shutil.disk_usage", return_value=usage), \
-                        patch("disk_guard.memory_snapshot", return_value={"alert_level": "normal", "available_percent": 50, "swap_used_percent": 0}), \
-                        patch("disk_guard.docker_runtime_snapshot", return_value={"available": True, "logs": [], "volumes": []}), \
-                        patch("disk_guard.run_prune") as prune:
-                    status = guard(config, directory)
-                prune.assert_not_called()
+    def test_idle_agent_does_not_block_cleanup_and_separate_database_can_alert(self):
+        with (self.state / "agent.lock").open("a") as lock, \
+             patch("disk_guard.run_prune", return_value={"ok": True, "removed": 2}) as prune:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            status = self.check(50)
+            prune.assert_called_once_with(self.config, 7)
+        self.assertEqual(status["alert_level"], "critical")
+        self.assertEqual(status["usage_percent"], 30.0)
+        self.assertIn("数据库分区已用 95.0%", status["summary"])
+        self.assertNotIn("/pg", status["summary"])
+        self.assertEqual(status["alerts"], {"database": "critical"})
+        self.assertEqual(read_json(self.state / "disk-status.json")["prune"]["removed"], 2)
+
+    def test_update_and_interrupted_recovery_skip_cleanup_but_still_monitor(self):
+        with patch("disk_guard.run_prune") as prune:
+            with (self.state / "maintenance.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                status = self.check(100)
                 self.assertTrue(status["prune"]["skipped"])
                 self.assertEqual(status["alert_level"], "critical")
-            finally:
-                fcntl.flock(lock, fcntl.LOCK_UN)
-                lock.close()
+            for journal in ("pending.json", "activation.json"):
+                (self.state / journal).touch()
+                self.assertTrue(self.check()["prune"]["skipped"])
+                (self.state / journal).unlink()
+            prune.assert_not_called()
+
+    def test_bind_and_named_database_mounts_include_wal_and_exclude_secrets(self):
+        for kind in ("bind", "volume"):
+            data = [{"Name": "/project-db", "State": {"Running": True},
+                     "Config": {"Env": ["PGDATA=/pg/18/data", "POSTGRES_PASSWORD=secret"]},
+                     "Mounts": [{"Type": kind, "Destination": "/pg", "Source": "/database"},
+                                {"Type": kind, "Destination": "/pg/18/data/pg_wal", "Source": "/wal"}]}]
+            with patch("disk_guard._docker_command", side_effect=[("/docker", ""), ("project-db", ""),
+                                                                 (json.dumps(data), "")]) as command, \
+                 patch("disk_guard._path_size", side_effect=[10, 20]):
+                result = docker_runtime_snapshot(self.config)
+            self.assertIn("label=com.docker.compose.project=project", command.call_args_list[1].args[0])
+            self.assertEqual([v["mountpoint"] for v in result["volumes"]], ["/database/18/data", "/wal"])
+            self.assertNotIn("secret", json.dumps(result))
+
+    def test_only_old_unreferenced_gangl_images_removed(self):
+        repo = self.config["image_repository"]
+        images = [{"Id": "sha256:" + str(i) * 64, "RepoDigests": [repo + "@sha256:" + str(i) * 64],
+                   "Created": "2025-01-01T00:00:00.123456789Z"} for i in range(7)]
+        images[0]["Created"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        images[1]["RepoTags"] = ["another/project:v1"]
+        images[2]["RepoDigests"] = []
+        atomic_json(self.state / "state.json", {"previous_image": images[3]["Id"],
+                                                 "image": images[4]["RepoDigests"][0]})
+        output = ["\n".join(i["Id"] for i in images), "stopped\n", images[5]["Id"], json.dumps(images), "ok"]
+        with patch("disk_guard._docker_command", side_effect=[(text, "") for text in output]) as cmd:
+            self.assertEqual(run_prune(self.config, 7)["removed"], 1)
+        self.assertIn("label=org.opencontainers.image.source=https://github.com/example/site",
+                      cmd.call_args_list[0].args[0])
+        self.assertEqual(cmd.call_args_list[-1].args[0], ["image", "rm", "--no-prune", images[6]["Id"]])
+
+    def test_webhook_does_not_repeat_on_every_check_and_reports_recovery(self):
+        os.environ["GANGL_DISK_ALERT_WEBHOOK_URL"] = "https://example.invalid"
+        with patch("disk_guard.run_prune", return_value={"ok": True}), patch("disk_guard.send_webhook") as send:
+            self.check()
+            send.assert_not_called()
+            for _ in range(4):
+                self.check(150)
+            self.assertEqual(send.call_count, 1)
+            self.check(50)
+            self.check()
+            self.assertEqual(send.call_count, 3)
 
     def test_memory_snapshot_marks_swap_pressure(self):
         with patch("disk_guard._read_meminfo", return_value={
-            "MemTotal": 1000, "MemAvailable": 50, "SwapTotal": 1000, "SwapFree": 100,
+            "MemTotal": 1000, "MemAvailable": 500, "SwapTotal": 1000, "SwapFree": 100,
         }):
             status = memory_snapshot()
         self.assertEqual(status["alert_level"], "critical")
-        self.assertEqual(status["available_percent"], 5.0)
+        self.assertEqual(status["available_percent"], 50.0)
         self.assertEqual(status["swap_used_percent"], 90.0)
-
-    def test_log_pruner_rejects_paths_outside_docker_container_logs(self):
-        result = prune_docker_logs([{"path": "/tmp/anything.log", "bytes": 200}], 100)
-        self.assertEqual(result["truncated"], 0)
-        self.assertEqual(len(result["errors"]), 1)
+        with patch("disk_guard._read_meminfo", return_value={}):
+            self.assertEqual(memory_snapshot()["alert_level"], "warning")
 
 
 if __name__ == "__main__":

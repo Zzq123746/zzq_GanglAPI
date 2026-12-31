@@ -30,11 +30,13 @@ func TestManagedUpdateUsesHostReleaseAndQueuesOnce(t *testing.T) {
 	svc := managedTestService(t)
 	writeManagedStatus(t, svc, ManagedUpdateStatus{
 		State: "idle", LatestVersion: "0.2.27", HasUpdate: true, UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		ResourceAlert: "VPS 预警 · 数据库分区已用 85%",
 	})
 	info, err := svc.CheckUpdate(context.Background(), true)
 	require.NoError(t, err)
 	require.True(t, info.HasUpdate)
 	require.Equal(t, "managed", info.UpdateMode)
+	require.Equal(t, "VPS 预警 · 数据库分区已用 85%", info.ManagedUpdate.ResourceAlert)
 	status, err := svc.RequestManagedUpdate(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, "queued", status.State)
