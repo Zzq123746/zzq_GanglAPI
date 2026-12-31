@@ -95,6 +95,8 @@ export interface CheckoutInfoResponse {
 // ==================== Orders ====================
 
 export interface PaymentOrder {
+  order_offer?: Required<import('@/types').PurchaseOffer> & { standard_rate: number; verified?: boolean }
+  needs_offer_review?: boolean
   pack_refundable?: boolean
   manual_payment?: boolean
   id: number
@@ -129,6 +131,7 @@ export interface PaymentOrder {
 // ==================== Plans & Channels ====================
 
 export interface SubscriptionPlan {
+  purchase_offer?: import('@/types').PurchaseOffer
   id: number
   group_id: number
   group_platform?: string

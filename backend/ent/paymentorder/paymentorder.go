@@ -52,6 +52,8 @@ const (
 	FieldSubscriptionGroupID = "subscription_group_id"
 	// FieldSubscriptionDays holds the string denoting the subscription_days field in the database.
 	FieldSubscriptionDays = "subscription_days"
+	// FieldOrderOffer holds the string denoting the order_offer field in the database.
+	FieldOrderOffer = "order_offer"
 	// FieldSubscriptionQuotaUsd holds the string denoting the subscription_quota_usd field in the database.
 	FieldSubscriptionQuotaUsd = "subscription_quota_usd"
 	// FieldProviderInstanceID holds the string denoting the provider_instance_id field in the database.
@@ -131,6 +133,7 @@ var Columns = []string{
 	FieldPlanID,
 	FieldSubscriptionGroupID,
 	FieldSubscriptionDays,
+	FieldOrderOffer,
 	FieldSubscriptionQuotaUsd,
 	FieldProviderInstanceID,
 	FieldProviderKey,

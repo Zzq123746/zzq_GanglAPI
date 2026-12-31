@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // UsageLogCreate is the builder for creating a UsageLog entity.
@@ -651,6 +652,12 @@ func (_c *UsageLogCreate) SetNillableCacheTTLOverridden(v *bool) *UsageLogCreate
 	return _c
 }
 
+// SetRateCharges sets the "rate_charges" field.
+func (_c *UsageLogCreate) SetRateCharges(v []domain.RateCharge) *UsageLogCreate {
+	_c.mutation.SetRateCharges(v)
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *UsageLogCreate) SetCreatedAt(v time.Time) *UsageLogCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -1180,6 +1187,10 @@ func (_c *UsageLogCreate) createSpec() (*UsageLog, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)
 		_node.CacheTTLOverridden = value
+	}
+	if value, ok := _c.mutation.RateCharges(); ok {
+		_spec.SetField(usagelog.FieldRateCharges, field.TypeJSON, value)
+		_node.RateCharges = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(usagelog.FieldCreatedAt, field.TypeTime, value)
@@ -2165,6 +2176,24 @@ func (u *UsageLogUpsert) SetCacheTTLOverridden(v bool) *UsageLogUpsert {
 // UpdateCacheTTLOverridden sets the "cache_ttl_overridden" field to the value that was provided on create.
 func (u *UsageLogUpsert) UpdateCacheTTLOverridden() *UsageLogUpsert {
 	u.SetExcluded(usagelog.FieldCacheTTLOverridden)
+	return u
+}
+
+// SetRateCharges sets the "rate_charges" field.
+func (u *UsageLogUpsert) SetRateCharges(v []domain.RateCharge) *UsageLogUpsert {
+	u.Set(usagelog.FieldRateCharges, v)
+	return u
+}
+
+// UpdateRateCharges sets the "rate_charges" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateRateCharges() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldRateCharges)
+	return u
+}
+
+// ClearRateCharges clears the value of the "rate_charges" field.
+func (u *UsageLogUpsert) ClearRateCharges() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldRateCharges)
 	return u
 }
 
@@ -3197,6 +3226,27 @@ func (u *UsageLogUpsertOne) SetCacheTTLOverridden(v bool) *UsageLogUpsertOne {
 func (u *UsageLogUpsertOne) UpdateCacheTTLOverridden() *UsageLogUpsertOne {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.UpdateCacheTTLOverridden()
+	})
+}
+
+// SetRateCharges sets the "rate_charges" field.
+func (u *UsageLogUpsertOne) SetRateCharges(v []domain.RateCharge) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetRateCharges(v)
+	})
+}
+
+// UpdateRateCharges sets the "rate_charges" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateRateCharges() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateRateCharges()
+	})
+}
+
+// ClearRateCharges clears the value of the "rate_charges" field.
+func (u *UsageLogUpsertOne) ClearRateCharges() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearRateCharges()
 	})
 }
 
@@ -4395,6 +4445,27 @@ func (u *UsageLogUpsertBulk) SetCacheTTLOverridden(v bool) *UsageLogUpsertBulk {
 func (u *UsageLogUpsertBulk) UpdateCacheTTLOverridden() *UsageLogUpsertBulk {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.UpdateCacheTTLOverridden()
+	})
+}
+
+// SetRateCharges sets the "rate_charges" field.
+func (u *UsageLogUpsertBulk) SetRateCharges(v []domain.RateCharge) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetRateCharges(v)
+	})
+}
+
+// UpdateRateCharges sets the "rate_charges" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateRateCharges() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateRateCharges()
+	})
+}
+
+// ClearRateCharges clears the value of the "rate_charges" field.
+func (u *UsageLogUpsertBulk) ClearRateCharges() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearRateCharges()
 	})
 }
 

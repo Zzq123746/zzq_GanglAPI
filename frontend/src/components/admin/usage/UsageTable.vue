@@ -518,6 +518,13 @@
               <span class="font-medium text-white">${{ tooltipData.cache_read_cost.toFixed(8) }}</span>
             </div>
           </div>
+          <div v-if="tooltipData?.rate_charges?.length" class="space-y-1 border-t border-gray-600 pt-2">
+            <span class="text-emerald-300">{{ t(tooltipData.rate_charges.length > 1 ? 'payment.offer.split' : 'payment.offer.discount') }}</span>
+            <div v-for="(part, index) in tooltipData.rate_charges" :key="index" class="flex justify-between gap-3 text-xs tabular-nums text-white">
+              <span>${{ part.base_usd.toFixed(8) }} × {{ formatMultiplier(part.rate) }}</span>
+              <span>${{ part.charged_usd.toFixed(8) }}</span>
+            </div>
+          </div>
           <!-- Rate and Summary -->
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.serviceTier') }}</span>

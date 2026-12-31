@@ -346,6 +346,17 @@ export default {
     reviewPaymentHint: '选择支付方式，确认本次充值。',
     selectAmountHint: '选择充值金额后，在这里查看支付明细。',
     choosePlanHint: '选择套餐，查看本次可用额度与有效期。',
+    offer: {
+      title: '限时购买优惠', active: '优惠进行中', zone: '北京时间',
+      start: '开始时间', end: '结束时间（含该分钟）', rate: '优惠费率倍数',
+      hint: '活动期间下单并在订单有效期内付款，该份套餐按优惠倍率计费，直至额度用完或套餐到期。',
+      invalid: '请填写完整时间段，优惠费率须大于零且低于常规费率。',
+      until: '北京时间 {end} 前下单，优惠倍率保留至本单到期或用完。',
+      discount: '限时优惠', review: '核验付款时间', pending: '已收款，待核验优惠',
+      reviewHelp: '请核对该订单的实际付款时间。订单截止于 {end}，确认后将按所选倍率开通套餐。',
+      onTime: '按时付款，保留 {rate}×', late: '逾期付款，按常规倍率开通',
+      split: '分段计费', standard: '常规倍率'
+    },
     packs: {
       available: '合计可用',
       remaining: '本单剩余 {amount}',

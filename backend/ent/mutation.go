@@ -22390,6 +22390,7 @@ type GroupMutation struct {
 	name                                    *string
 	description                             *string
 	i18n                                    *domain.GroupI18n
+	purchase_offer                          **domain.PurchaseOffer
 	rate_multiplier                         *float64
 	addrate_multiplier                      *float64
 	peak_rate_enabled                       *bool
@@ -22847,6 +22848,55 @@ func (m *GroupMutation) OldI18n(ctx context.Context) (v domain.GroupI18n, err er
 // ResetI18n resets all changes to the "i18n" field.
 func (m *GroupMutation) ResetI18n() {
 	m.i18n = nil
+}
+
+// SetPurchaseOffer sets the "purchase_offer" field.
+func (m *GroupMutation) SetPurchaseOffer(do *domain.PurchaseOffer) {
+	m.purchase_offer = &do
+}
+
+// PurchaseOffer returns the value of the "purchase_offer" field in the mutation.
+func (m *GroupMutation) PurchaseOffer() (r *domain.PurchaseOffer, exists bool) {
+	v := m.purchase_offer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPurchaseOffer returns the old "purchase_offer" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldPurchaseOffer(ctx context.Context) (v *domain.PurchaseOffer, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPurchaseOffer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPurchaseOffer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPurchaseOffer: %w", err)
+	}
+	return oldValue.PurchaseOffer, nil
+}
+
+// ClearPurchaseOffer clears the value of the "purchase_offer" field.
+func (m *GroupMutation) ClearPurchaseOffer() {
+	m.purchase_offer = nil
+	m.clearedFields[group.FieldPurchaseOffer] = struct{}{}
+}
+
+// PurchaseOfferCleared returns if the "purchase_offer" field was cleared in this mutation.
+func (m *GroupMutation) PurchaseOfferCleared() bool {
+	_, ok := m.clearedFields[group.FieldPurchaseOffer]
+	return ok
+}
+
+// ResetPurchaseOffer resets all changes to the "purchase_offer" field.
+func (m *GroupMutation) ResetPurchaseOffer() {
+	m.purchase_offer = nil
+	delete(m.clearedFields, group.FieldPurchaseOffer)
 }
 
 // SetRateMultiplier sets the "rate_multiplier" field.
@@ -26407,7 +26457,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 70)
+	fields := make([]string, 0, 71)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26425,6 +26475,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.i18n != nil {
 		fields = append(fields, group.FieldI18n)
+	}
+	if m.purchase_offer != nil {
+		fields = append(fields, group.FieldPurchaseOffer)
 	}
 	if m.rate_multiplier != nil {
 		fields = append(fields, group.FieldRateMultiplier)
@@ -26638,6 +26691,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.Description()
 	case group.FieldI18n:
 		return m.I18n()
+	case group.FieldPurchaseOffer:
+		return m.PurchaseOffer()
 	case group.FieldRateMultiplier:
 		return m.RateMultiplier()
 	case group.FieldPeakRateEnabled:
@@ -26787,6 +26842,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldDescription(ctx)
 	case group.FieldI18n:
 		return m.OldI18n(ctx)
+	case group.FieldPurchaseOffer:
+		return m.OldPurchaseOffer(ctx)
 	case group.FieldRateMultiplier:
 		return m.OldRateMultiplier(ctx)
 	case group.FieldPeakRateEnabled:
@@ -26965,6 +27022,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetI18n(v)
+		return nil
+	case group.FieldPurchaseOffer:
+		v, ok := value.(*domain.PurchaseOffer)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPurchaseOffer(v)
 		return nil
 	case group.FieldRateMultiplier:
 		v, ok := value.(float64)
@@ -27789,6 +27853,9 @@ func (m *GroupMutation) ClearedFields() []string {
 	if m.FieldCleared(group.FieldDescription) {
 		fields = append(fields, group.FieldDescription)
 	}
+	if m.FieldCleared(group.FieldPurchaseOffer) {
+		fields = append(fields, group.FieldPurchaseOffer)
+	}
 	if m.FieldCleared(group.FieldDuplicateOperationID) {
 		fields = append(fields, group.FieldDuplicateOperationID)
 	}
@@ -27871,6 +27938,9 @@ func (m *GroupMutation) ClearField(name string) error {
 		return nil
 	case group.FieldDescription:
 		m.ClearDescription()
+		return nil
+	case group.FieldPurchaseOffer:
+		m.ClearPurchaseOffer()
 		return nil
 	case group.FieldDuplicateOperationID:
 		m.ClearDuplicateOperationID()
@@ -27960,6 +28030,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldI18n:
 		m.ResetI18n()
+		return nil
+	case group.FieldPurchaseOffer:
+		m.ResetPurchaseOffer()
 		return nil
 	case group.FieldRateMultiplier:
 		m.ResetRateMultiplier()
@@ -30701,6 +30774,7 @@ type PaymentOrderMutation struct {
 	addsubscription_group_id  *int64
 	subscription_days         *int
 	addsubscription_days      *int
+	order_offer               **domain.OrderOffer
 	subscription_quota_usd    *float64
 	addsubscription_quota_usd *float64
 	provider_instance_id      *string
@@ -31747,6 +31821,55 @@ func (m *PaymentOrderMutation) ResetSubscriptionDays() {
 	m.subscription_days = nil
 	m.addsubscription_days = nil
 	delete(m.clearedFields, paymentorder.FieldSubscriptionDays)
+}
+
+// SetOrderOffer sets the "order_offer" field.
+func (m *PaymentOrderMutation) SetOrderOffer(do *domain.OrderOffer) {
+	m.order_offer = &do
+}
+
+// OrderOffer returns the value of the "order_offer" field in the mutation.
+func (m *PaymentOrderMutation) OrderOffer() (r *domain.OrderOffer, exists bool) {
+	v := m.order_offer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOrderOffer returns the old "order_offer" field's value of the PaymentOrder entity.
+// If the PaymentOrder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PaymentOrderMutation) OldOrderOffer(ctx context.Context) (v *domain.OrderOffer, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOrderOffer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOrderOffer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOrderOffer: %w", err)
+	}
+	return oldValue.OrderOffer, nil
+}
+
+// ClearOrderOffer clears the value of the "order_offer" field.
+func (m *PaymentOrderMutation) ClearOrderOffer() {
+	m.order_offer = nil
+	m.clearedFields[paymentorder.FieldOrderOffer] = struct{}{}
+}
+
+// OrderOfferCleared returns if the "order_offer" field was cleared in this mutation.
+func (m *PaymentOrderMutation) OrderOfferCleared() bool {
+	_, ok := m.clearedFields[paymentorder.FieldOrderOffer]
+	return ok
+}
+
+// ResetOrderOffer resets all changes to the "order_offer" field.
+func (m *PaymentOrderMutation) ResetOrderOffer() {
+	m.order_offer = nil
+	delete(m.clearedFields, paymentorder.FieldOrderOffer)
 }
 
 // SetSubscriptionQuotaUsd sets the "subscription_quota_usd" field.
@@ -32825,7 +32948,7 @@ func (m *PaymentOrderMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PaymentOrderMutation) Fields() []string {
-	fields := make([]string, 0, 41)
+	fields := make([]string, 0, 42)
 	if m.user != nil {
 		fields = append(fields, paymentorder.FieldUserID)
 	}
@@ -32882,6 +33005,9 @@ func (m *PaymentOrderMutation) Fields() []string {
 	}
 	if m.subscription_days != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
+	}
+	if m.order_offer != nil {
+		fields = append(fields, paymentorder.FieldOrderOffer)
 	}
 	if m.subscription_quota_usd != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionQuotaUsd)
@@ -32995,6 +33121,8 @@ func (m *PaymentOrderMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionGroupID()
 	case paymentorder.FieldSubscriptionDays:
 		return m.SubscriptionDays()
+	case paymentorder.FieldOrderOffer:
+		return m.OrderOffer()
 	case paymentorder.FieldSubscriptionQuotaUsd:
 		return m.SubscriptionQuotaUsd()
 	case paymentorder.FieldProviderInstanceID:
@@ -33086,6 +33214,8 @@ func (m *PaymentOrderMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldSubscriptionGroupID(ctx)
 	case paymentorder.FieldSubscriptionDays:
 		return m.OldSubscriptionDays(ctx)
+	case paymentorder.FieldOrderOffer:
+		return m.OldOrderOffer(ctx)
 	case paymentorder.FieldSubscriptionQuotaUsd:
 		return m.OldSubscriptionQuotaUsd(ctx)
 	case paymentorder.FieldProviderInstanceID:
@@ -33271,6 +33401,13 @@ func (m *PaymentOrderMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSubscriptionDays(v)
+		return nil
+	case paymentorder.FieldOrderOffer:
+		v, ok := value.(*domain.OrderOffer)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOrderOffer(v)
 		return nil
 	case paymentorder.FieldSubscriptionQuotaUsd:
 		v, ok := value.(float64)
@@ -33588,6 +33725,9 @@ func (m *PaymentOrderMutation) ClearedFields() []string {
 	if m.FieldCleared(paymentorder.FieldSubscriptionDays) {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
 	}
+	if m.FieldCleared(paymentorder.FieldOrderOffer) {
+		fields = append(fields, paymentorder.FieldOrderOffer)
+	}
 	if m.FieldCleared(paymentorder.FieldSubscriptionQuotaUsd) {
 		fields = append(fields, paymentorder.FieldSubscriptionQuotaUsd)
 	}
@@ -33664,6 +33804,9 @@ func (m *PaymentOrderMutation) ClearField(name string) error {
 		return nil
 	case paymentorder.FieldSubscriptionDays:
 		m.ClearSubscriptionDays()
+		return nil
+	case paymentorder.FieldOrderOffer:
+		m.ClearOrderOffer()
 		return nil
 	case paymentorder.FieldSubscriptionQuotaUsd:
 		m.ClearSubscriptionQuotaUsd()
@@ -33771,6 +33914,9 @@ func (m *PaymentOrderMutation) ResetField(name string) error {
 		return nil
 	case paymentorder.FieldSubscriptionDays:
 		m.ResetSubscriptionDays()
+		return nil
+	case paymentorder.FieldOrderOffer:
+		m.ResetOrderOffer()
 		return nil
 	case paymentorder.FieldSubscriptionQuotaUsd:
 		m.ResetSubscriptionQuotaUsd()
@@ -45362,6 +45508,8 @@ type UsageLogMutation struct {
 	video_duration_seconds       *int
 	addvideo_duration_seconds    *int
 	cache_ttl_overridden         *bool
+	rate_charges                 *[]domain.RateCharge
+	appendrate_charges           []domain.RateCharge
 	created_at                   *time.Time
 	clearedFields                map[string]struct{}
 	user                         *int64
@@ -47956,6 +48104,71 @@ func (m *UsageLogMutation) ResetCacheTTLOverridden() {
 	m.cache_ttl_overridden = nil
 }
 
+// SetRateCharges sets the "rate_charges" field.
+func (m *UsageLogMutation) SetRateCharges(dc []domain.RateCharge) {
+	m.rate_charges = &dc
+	m.appendrate_charges = nil
+}
+
+// RateCharges returns the value of the "rate_charges" field in the mutation.
+func (m *UsageLogMutation) RateCharges() (r []domain.RateCharge, exists bool) {
+	v := m.rate_charges
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRateCharges returns the old "rate_charges" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldRateCharges(ctx context.Context) (v []domain.RateCharge, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRateCharges is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRateCharges requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRateCharges: %w", err)
+	}
+	return oldValue.RateCharges, nil
+}
+
+// AppendRateCharges adds dc to the "rate_charges" field.
+func (m *UsageLogMutation) AppendRateCharges(dc []domain.RateCharge) {
+	m.appendrate_charges = append(m.appendrate_charges, dc...)
+}
+
+// AppendedRateCharges returns the list of values that were appended to the "rate_charges" field in this mutation.
+func (m *UsageLogMutation) AppendedRateCharges() ([]domain.RateCharge, bool) {
+	if len(m.appendrate_charges) == 0 {
+		return nil, false
+	}
+	return m.appendrate_charges, true
+}
+
+// ClearRateCharges clears the value of the "rate_charges" field.
+func (m *UsageLogMutation) ClearRateCharges() {
+	m.rate_charges = nil
+	m.appendrate_charges = nil
+	m.clearedFields[usagelog.FieldRateCharges] = struct{}{}
+}
+
+// RateChargesCleared returns if the "rate_charges" field was cleared in this mutation.
+func (m *UsageLogMutation) RateChargesCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldRateCharges]
+	return ok
+}
+
+// ResetRateCharges resets all changes to the "rate_charges" field.
+func (m *UsageLogMutation) ResetRateCharges() {
+	m.rate_charges = nil
+	m.appendrate_charges = nil
+	delete(m.clearedFields, usagelog.FieldRateCharges)
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *UsageLogMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -48161,7 +48374,7 @@ func (m *UsageLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageLogMutation) Fields() []string {
-	fields := make([]string, 0, 49)
+	fields := make([]string, 0, 50)
 	if m.user != nil {
 		fields = append(fields, usagelog.FieldUserID)
 	}
@@ -48306,6 +48519,9 @@ func (m *UsageLogMutation) Fields() []string {
 	if m.cache_ttl_overridden != nil {
 		fields = append(fields, usagelog.FieldCacheTTLOverridden)
 	}
+	if m.rate_charges != nil {
+		fields = append(fields, usagelog.FieldRateCharges)
+	}
 	if m.created_at != nil {
 		fields = append(fields, usagelog.FieldCreatedAt)
 	}
@@ -48413,6 +48629,8 @@ func (m *UsageLogMutation) Field(name string) (ent.Value, bool) {
 		return m.VideoDurationSeconds()
 	case usagelog.FieldCacheTTLOverridden:
 		return m.CacheTTLOverridden()
+	case usagelog.FieldRateCharges:
+		return m.RateCharges()
 	case usagelog.FieldCreatedAt:
 		return m.CreatedAt()
 	}
@@ -48520,6 +48738,8 @@ func (m *UsageLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldVideoDurationSeconds(ctx)
 	case usagelog.FieldCacheTTLOverridden:
 		return m.OldCacheTTLOverridden(ctx)
+	case usagelog.FieldRateCharges:
+		return m.OldRateCharges(ctx)
 	case usagelog.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	}
@@ -48866,6 +49086,13 @@ func (m *UsageLogMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCacheTTLOverridden(v)
+		return nil
+	case usagelog.FieldRateCharges:
+		v, ok := value.([]domain.RateCharge)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRateCharges(v)
 		return nil
 	case usagelog.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -49249,6 +49476,9 @@ func (m *UsageLogMutation) ClearedFields() []string {
 	if m.FieldCleared(usagelog.FieldVideoDurationSeconds) {
 		fields = append(fields, usagelog.FieldVideoDurationSeconds)
 	}
+	if m.FieldCleared(usagelog.FieldRateCharges) {
+		fields = append(fields, usagelog.FieldRateCharges)
+	}
 	return fields
 }
 
@@ -49328,6 +49558,9 @@ func (m *UsageLogMutation) ClearField(name string) error {
 		return nil
 	case usagelog.FieldVideoDurationSeconds:
 		m.ClearVideoDurationSeconds()
+		return nil
+	case usagelog.FieldRateCharges:
+		m.ClearRateCharges()
 		return nil
 	}
 	return fmt.Errorf("unknown UsageLog nullable field %s", name)
@@ -49480,6 +49713,9 @@ func (m *UsageLogMutation) ResetField(name string) error {
 		return nil
 	case usagelog.FieldCacheTTLOverridden:
 		m.ResetCacheTTLOverridden()
+		return nil
+	case usagelog.FieldRateCharges:
+		m.ResetRateCharges()
 		return nil
 	case usagelog.FieldCreatedAt:
 		m.ResetCreatedAt()
@@ -56323,6 +56559,8 @@ type UserSubscriptionMutation struct {
 	addweekly_usage_usd     *float64
 	monthly_usage_usd       *float64
 	addmonthly_usage_usd    *float64
+	rate_terms              *[]domain.RateTerm
+	appendrate_terms        []domain.RateTerm
 	quota_packs             *[]domain.SubscriptionQuotaPack
 	appendquota_packs       []domain.SubscriptionQuotaPack
 	assigned_at             *time.Time
@@ -57056,6 +57294,71 @@ func (m *UserSubscriptionMutation) ResetMonthlyUsageUsd() {
 	m.addmonthly_usage_usd = nil
 }
 
+// SetRateTerms sets the "rate_terms" field.
+func (m *UserSubscriptionMutation) SetRateTerms(dt []domain.RateTerm) {
+	m.rate_terms = &dt
+	m.appendrate_terms = nil
+}
+
+// RateTerms returns the value of the "rate_terms" field in the mutation.
+func (m *UserSubscriptionMutation) RateTerms() (r []domain.RateTerm, exists bool) {
+	v := m.rate_terms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRateTerms returns the old "rate_terms" field's value of the UserSubscription entity.
+// If the UserSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserSubscriptionMutation) OldRateTerms(ctx context.Context) (v []domain.RateTerm, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRateTerms is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRateTerms requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRateTerms: %w", err)
+	}
+	return oldValue.RateTerms, nil
+}
+
+// AppendRateTerms adds dt to the "rate_terms" field.
+func (m *UserSubscriptionMutation) AppendRateTerms(dt []domain.RateTerm) {
+	m.appendrate_terms = append(m.appendrate_terms, dt...)
+}
+
+// AppendedRateTerms returns the list of values that were appended to the "rate_terms" field in this mutation.
+func (m *UserSubscriptionMutation) AppendedRateTerms() ([]domain.RateTerm, bool) {
+	if len(m.appendrate_terms) == 0 {
+		return nil, false
+	}
+	return m.appendrate_terms, true
+}
+
+// ClearRateTerms clears the value of the "rate_terms" field.
+func (m *UserSubscriptionMutation) ClearRateTerms() {
+	m.rate_terms = nil
+	m.appendrate_terms = nil
+	m.clearedFields[usersubscription.FieldRateTerms] = struct{}{}
+}
+
+// RateTermsCleared returns if the "rate_terms" field was cleared in this mutation.
+func (m *UserSubscriptionMutation) RateTermsCleared() bool {
+	_, ok := m.clearedFields[usersubscription.FieldRateTerms]
+	return ok
+}
+
+// ResetRateTerms resets all changes to the "rate_terms" field.
+func (m *UserSubscriptionMutation) ResetRateTerms() {
+	m.rate_terms = nil
+	m.appendrate_terms = nil
+	delete(m.clearedFields, usersubscription.FieldRateTerms)
+}
+
 // SetQuotaPacks sets the "quota_packs" field.
 func (m *UserSubscriptionMutation) SetQuotaPacks(dqp []domain.SubscriptionQuotaPack) {
 	m.quota_packs = &dqp
@@ -57437,7 +57740,7 @@ func (m *UserSubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserSubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.created_at != nil {
 		fields = append(fields, usersubscription.FieldCreatedAt)
 	}
@@ -57479,6 +57782,9 @@ func (m *UserSubscriptionMutation) Fields() []string {
 	}
 	if m.monthly_usage_usd != nil {
 		fields = append(fields, usersubscription.FieldMonthlyUsageUsd)
+	}
+	if m.rate_terms != nil {
+		fields = append(fields, usersubscription.FieldRateTerms)
 	}
 	if m.quota_packs != nil {
 		fields = append(fields, usersubscription.FieldQuotaPacks)
@@ -57528,6 +57834,8 @@ func (m *UserSubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.WeeklyUsageUsd()
 	case usersubscription.FieldMonthlyUsageUsd:
 		return m.MonthlyUsageUsd()
+	case usersubscription.FieldRateTerms:
+		return m.RateTerms()
 	case usersubscription.FieldQuotaPacks:
 		return m.QuotaPacks()
 	case usersubscription.FieldAssignedBy:
@@ -57573,6 +57881,8 @@ func (m *UserSubscriptionMutation) OldField(ctx context.Context, name string) (e
 		return m.OldWeeklyUsageUsd(ctx)
 	case usersubscription.FieldMonthlyUsageUsd:
 		return m.OldMonthlyUsageUsd(ctx)
+	case usersubscription.FieldRateTerms:
+		return m.OldRateTerms(ctx)
 	case usersubscription.FieldQuotaPacks:
 		return m.OldQuotaPacks(ctx)
 	case usersubscription.FieldAssignedBy:
@@ -57688,6 +57998,13 @@ func (m *UserSubscriptionMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetMonthlyUsageUsd(v)
 		return nil
+	case usersubscription.FieldRateTerms:
+		v, ok := value.([]domain.RateTerm)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRateTerms(v)
+		return nil
 	case usersubscription.FieldQuotaPacks:
 		v, ok := value.([]domain.SubscriptionQuotaPack)
 		if !ok {
@@ -57797,6 +58114,9 @@ func (m *UserSubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(usersubscription.FieldMonthlyWindowStart) {
 		fields = append(fields, usersubscription.FieldMonthlyWindowStart)
 	}
+	if m.FieldCleared(usersubscription.FieldRateTerms) {
+		fields = append(fields, usersubscription.FieldRateTerms)
+	}
 	if m.FieldCleared(usersubscription.FieldQuotaPacks) {
 		fields = append(fields, usersubscription.FieldQuotaPacks)
 	}
@@ -57831,6 +58151,9 @@ func (m *UserSubscriptionMutation) ClearField(name string) error {
 		return nil
 	case usersubscription.FieldMonthlyWindowStart:
 		m.ClearMonthlyWindowStart()
+		return nil
+	case usersubscription.FieldRateTerms:
+		m.ClearRateTerms()
 		return nil
 	case usersubscription.FieldQuotaPacks:
 		m.ClearQuotaPacks()
@@ -57890,6 +58213,9 @@ func (m *UserSubscriptionMutation) ResetField(name string) error {
 		return nil
 	case usersubscription.FieldMonthlyUsageUsd:
 		m.ResetMonthlyUsageUsd()
+		return nil
+	case usersubscription.FieldRateTerms:
+		m.ResetRateTerms()
 		return nil
 	case usersubscription.FieldQuotaPacks:
 		m.ResetQuotaPacks()

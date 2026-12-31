@@ -172,8 +172,10 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 }
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
-	if cmd.SubscriptionCost > 0 && cmd.SubscriptionID != nil {
-		if err := incrementUsageBillingSubscription(ctx, tx, *cmd.SubscriptionID, cmd.SubscriptionCost); err != nil {
+	if cmd.SubscriptionID != nil && (cmd.SubscriptionCost > 0 || cmd.SubscriptionPricing != nil) {
+		copyCmd := *cmd
+		cmd = &copyCmd
+		if err := settleSubscription(ctx, tx, *cmd.SubscriptionID, []*service.UsageBillingCommand{cmd}, []*service.UsageBillingApplyResult{result}); err != nil {
 			return err
 		}
 	}

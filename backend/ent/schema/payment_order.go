@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"time"
 
 	"entgo.io/ent"
@@ -92,6 +93,7 @@ func (PaymentOrder) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 		// Capture the quota sold at checkout, independently of later group edits.
+		field.JSON("order_offer", &domain.OrderOffer{}).Optional(),
 		field.Float("subscription_quota_usd").
 			SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}).
 			Optional().

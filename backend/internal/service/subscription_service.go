@@ -201,6 +201,7 @@ type AssignSubscriptionInput struct {
 	orderID      int64
 	paidAt       *time.Time
 	quotaUSD     *float64
+	lockedRate   float64
 }
 
 // AssignSubscription 分配订阅给用户（不允许重复分配）
@@ -266,7 +267,7 @@ func (s *SubscriptionService) assignOrExtendSubscription(ctx context.Context, in
 
 	// 已有订阅，执行续期（在事务中完成所有更新）
 	if existingSub != nil {
-		if err := s.updateExistingSubscriptionTerm(ctx, existingSub.ID, validityDays, input.Notes, false, group.MonthlyLimitUSD, input.orderID); err != nil {
+		if err := s.updateExistingSubscriptionTerm(ctx, existingSub.ID, validityDays, input.Notes, false, group.MonthlyLimitUSD, input.orderID, input.lockedRate); err != nil {
 			return nil, false, err
 		}
 
@@ -314,7 +315,7 @@ func (s *SubscriptionService) updateExistingSubscriptionTerm(
 	validityDays int,
 	notes string,
 	assignmentSemantics bool,
-	monthlyLimit *float64, orderID int64,
+	monthlyLimit *float64, orderID int64, lockedRate float64,
 ) error {
 	return s.withSubscriptionUpdateTx(ctx, func(txCtx context.Context) error {
 		existingSub, err := s.userSubRepo.GetByIDForUpdate(txCtx, subscriptionID)
@@ -347,6 +348,7 @@ func (s *SubscriptionService) updateExistingSubscriptionTerm(
 
 		if isExpired {
 			renewed := renewedSubscriptionTerm(existingSub, notes, now, newExpiresAt)
+			renewed.addRateTerm(orderID, lockedRate, now, newExpiresAt)
 			if err := s.userSubRepo.Update(txCtx, renewed); err != nil {
 				return fmt.Errorf("renew expired subscription: %w", err)
 			}
@@ -356,7 +358,18 @@ func (s *SubscriptionService) updateExistingSubscriptionTerm(
 		// A different duration on a packed subscription keeps its time-based
 		// schedule, starting after the current term.
 		if len(existingSub.QuotaPacks) > 0 && monthlyLimit != nil && *monthlyLimit > 0 {
+			prev := len(existingSub.QuotaPacks)
 			existingSub.appendPeriods(existingSub.ExpiresAt, newExpiresAt, *monthlyLimit, 0, orderID)
+			if len(existingSub.QuotaPacks) > prev {
+				existingSub.QuotaPacks[prev].LockedRate = lockedRate
+			}
+			existingSub.ExpiresAt = newExpiresAt
+			existingSub.Status = SubscriptionStatusActive
+			existingSub.Notes = appendSubscriptionNotes(existingSub.Notes, notes)
+			return s.userSubRepo.Update(txCtx, existingSub)
+		}
+		if lockedRate > 0 {
+			existingSub.addRateTerm(orderID, lockedRate, existingSub.ExpiresAt, newExpiresAt)
 			existingSub.ExpiresAt = newExpiresAt
 			existingSub.Status = SubscriptionStatusActive
 			existingSub.Notes = appendSubscriptionNotes(existingSub.Notes, notes)
@@ -425,6 +438,7 @@ func renewedSubscriptionTerm(existingSub *UserSubscription, notes string, starts
 	renewed.WeeklyUsageUSD = 0
 	renewed.MonthlyUsageUSD = 0
 	renewed.QuotaPacks = nil
+	renewed.RateTerms = nil
 	renewed.Notes = appendSubscriptionNotes(existingSub.Notes, notes)
 	return &renewed
 }
@@ -466,6 +480,7 @@ func (s *SubscriptionService) createSubscription(ctx context.Context, input *Ass
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
+	sub.addRateTerm(input.orderID, input.lockedRate, now, expiresAt)
 	// 只有当 AssignedBy > 0 时才设置（0 表示系统分配，如兑换码）
 	if input.AssignedBy > 0 {
 		sub.AssignedBy = &input.AssignedBy
@@ -559,7 +574,7 @@ func (s *SubscriptionService) assignSubscriptionWithReuse(ctx context.Context, i
 		if sub.Status == SubscriptionStatusExpired ||
 			(sub.Status != SubscriptionStatusSuspended && !sub.ExpiresAt.After(now)) {
 			validityDays := normalizeAssignValidityDays(input.ValidityDays)
-			if err := s.updateExistingSubscriptionTerm(ctx, sub.ID, validityDays, input.Notes, true, nil, 0); err != nil {
+			if err := s.updateExistingSubscriptionTerm(ctx, sub.ID, validityDays, input.Notes, true, nil, 0, 0); err != nil {
 				return nil, false, err
 			}
 			s.maybeInvalidateAssignmentCaches(input.UserID, input.GroupID, false)

@@ -50,8 +50,11 @@
                   {{ subscription.group.description }}
                 </p>
                 <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-400 dark:text-gray-500">
-                  <span>{{ t('payment.planCard.rate') }}: ×{{ subscription.group?.rate_multiplier ?? 1 }}</span>
-                  <span v-if="subscriptionHasPeakRate(subscription)" class="text-amber-700 dark:text-amber-300">
+                  <span v-if="pageRate(subscription)" class="font-medium text-emerald-700 dark:text-emerald-300">
+                    {{ t('payment.offer.discount') }} · <s class="opacity-70">×{{ subscription.group?.rate_multiplier ?? 1 }}</s> ×{{ pageRate(subscription) }}
+                  </span>
+                  <span v-else>{{ t('payment.planCard.rate') }}: ×{{ subscription.group?.rate_multiplier ?? 1 }}</span>
+                  <span v-if="!pageRate(subscription) && subscriptionHasPeakRate(subscription)" class="text-amber-700 dark:text-amber-300">
                     {{ t('payment.planCard.peakRate') }}: {{ subscriptionPeakRateLabel(subscription) }}
                   </span>
                 </div>
@@ -252,6 +255,7 @@
 </template>
 
 <script setup lang="ts">
+import { useIntervalFn } from '@vueuse/core'
 import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -287,6 +291,10 @@ const router = useRouter()
 const appStore = useAppStore()
 
 const { pages, pageFor, packExpiry } = useSubscriptionPacks()
+function pageRate(sub: UserSubscription) {
+  return sub.pack_summary ? sub.pack_summary.packs[pageFor(sub)]?.locked_rate : sub.locked_rate
+}
+
 const subscriptions = ref<UserSubscription[]>([])
 const loading = ref(true)
 
@@ -298,13 +306,17 @@ function subscriptionPeakRateLabel(subscription: UserSubscription): string {
   return formatPeakRateWindow(subscription.group, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
 }
 
-async function loadSubscriptions() {
+useIntervalFn(() => {
+  if (!loading.value && !document.hidden) void loadSubscriptions(true)
+}, 30000)
+
+async function loadSubscriptions(background = false) {
   try {
-    loading.value = true
+    if (!background) loading.value = true
     subscriptions.value = await subscriptionsAPI.getMySubscriptions()
   } catch (error) {
     console.error('Failed to load subscriptions:', error)
-    appStore.showError(t('userSubscriptions.failedToLoad'))
+    if (!background) appStore.showError(t('userSubscriptions.failedToLoad'))
   } finally {
     loading.value = false
   }

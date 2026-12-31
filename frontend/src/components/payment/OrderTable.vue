@@ -26,8 +26,12 @@
     <template #cell-payment_type="{ value }">
       <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('payment.methods.' + value, value) }}</span>
     </template>
-    <template #cell-status="{ value }">
-      <OrderStatusBadge :status="value" />
+    <template #cell-status="{ value, row }">
+      <span v-if="row.needs_offer_review" class="text-xs text-amber-600 dark:text-amber-300">{{ t('payment.offer.pending') }}</span>
+      <OrderStatusBadge v-else :status="value" />
+      <div v-if="row.order_offer && row.order_offer.verified !== false && !row.needs_offer_review" class="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
+        {{ t('payment.offer.discount') }} ×{{ row.order_offer.rate }}
+      </div>
     </template>
     <template #cell-created_at="{ value }">
       <span class="text-xs text-gray-500 dark:text-gray-400">{{ formatDate(value) }}</span>

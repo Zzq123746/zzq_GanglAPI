@@ -725,6 +725,16 @@ func MonthlyUsageUsdLTE(v float64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldLTE(FieldMonthlyUsageUsd, v))
 }
 
+// RateTermsIsNil applies the IsNil predicate on the "rate_terms" field.
+func RateTermsIsNil() predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldIsNull(FieldRateTerms))
+}
+
+// RateTermsNotNil applies the NotNil predicate on the "rate_terms" field.
+func RateTermsNotNil() predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNotNull(FieldRateTerms))
+}
+
 // QuotaPacksIsNil applies the IsNil predicate on the "quota_packs" field.
 func QuotaPacksIsNil() predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldIsNull(FieldQuotaPacks))

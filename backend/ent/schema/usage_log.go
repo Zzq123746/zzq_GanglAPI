@@ -2,6 +2,7 @@
 package schema
 
 import (
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"time"
 
 	"entgo.io/ent"
@@ -186,6 +187,7 @@ func (UsageLog) Fields() []ent.Field {
 			Default(false),
 
 		// 时间戳（只有 created_at，日志不可修改）
+		field.JSON("rate_charges", []domain.RateCharge{}).Optional(),
 		field.Time("created_at").
 			Default(time.Now).
 			Immutable().

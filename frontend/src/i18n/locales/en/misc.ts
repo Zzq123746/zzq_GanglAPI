@@ -322,6 +322,17 @@ export default {
     reviewPaymentHint: 'Choose how to pay and review your top-up.',
     selectAmountHint: 'Choose an amount to see your payment details here.',
     choosePlanHint: 'Choose a plan to see the included credit and validity period.',
+    offer: {
+      title: 'Limited-time purchase rate', active: 'Offer active', zone: 'Beijing time',
+      start: 'Starts', end: 'Ends (inclusive minute)', rate: 'Offer multiplier',
+      hint: 'Order during the offer and pay before the order expires. The rate lasts until this plan expires or runs out.',
+      invalid: 'Enter a valid period and a positive multiplier below the regular rate.',
+      until: 'Order before {end} Beijing time to keep this rate until expiry or depletion.',
+      discount: 'Limited offer', review: 'Verify payment time', pending: 'Paid, awaiting offer review',
+      reviewHelp: 'Check the receipt against the order deadline of {end}. Your choice will activate this plan.',
+      onTime: 'Paid on time, keep {rate}×', late: 'Paid late, apply regular rate',
+      split: 'Split charge', standard: 'Regular rate'
+    },
     packs: {
       available: 'Total available',
       remaining: '{amount} left in this pack',

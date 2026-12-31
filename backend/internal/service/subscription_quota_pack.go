@@ -284,6 +284,13 @@ func (s *SubscriptionService) grantQuotaPack(ctx context.Context, existing *User
 			legacyAmount = *group.MonthlyLimitUSD
 		}
 		sub.addQuotaPack(now, purchased, amount, legacyAmount, input.orderID)
+		if input.lockedRate > 0 && input.orderID > 0 {
+			for i := range sub.QuotaPacks {
+				if sub.QuotaPacks[i].OrderID == input.orderID {
+					sub.QuotaPacks[i].LockedRate = input.lockedRate
+				}
+			}
+		}
 		if existing != nil {
 			return s.userSubRepo.Update(txCtx, sub)
 		}

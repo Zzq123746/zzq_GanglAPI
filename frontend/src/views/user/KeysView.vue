@@ -168,8 +168,8 @@
                   :platform="row.group.platform"
                   :subscription-type="row.group.subscription_type"
                   :rate-multiplier="row.group.rate_multiplier"
-                  :user-rate-multiplier="userGroupRates[row.group.id]"
-                  :peak-rate-enabled="row.group.peak_rate_enabled"
+                  :user-rate-multiplier="lockedRates.get(row.group.id) ?? userGroupRates[row.group.id]"
+                  :peak-rate-enabled="!lockedRates.has(row.group.id) && row.group.peak_rate_enabled"
                   :peak-start="row.group.peak_start"
                   :peak-end="row.group.peak_end"
                   :peak-rate-multiplier="row.group.peak_rate_multiplier"
@@ -1201,6 +1201,7 @@
 </template>
 
 <script setup lang="ts">
+import { useIntervalFn } from '@vueuse/core'
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
@@ -1535,14 +1536,17 @@ const onStatusFilterChange = (value: string | number | boolean | null) => {
 }
 
 // Convert groups to Select options format with rate multiplier and subscription type
+const lockedRates = computed(() => new Map(
+  groups.value.filter(g => g.locked_rate).map(g => [g.id, g.locked_rate])
+))
 const groupOptions = computed(() =>
   groups.value.map((group) => ({
     value: group.id,
     label: group.name,
     description: group.description,
     rate: group.rate_multiplier,
-    userRate: userGroupRates.value[group.id] ?? null,
-    peakRateEnabled: group.peak_rate_enabled,
+    userRate: group.locked_rate ?? userGroupRates.value[group.id] ?? null,
+    peakRateEnabled: !group.locked_rate && group.peak_rate_enabled,
     peakStart: group.peak_start,
     peakEnd: group.peak_end,
     peakRateMultiplier: group.peak_rate_multiplier,
@@ -1679,6 +1683,14 @@ const loadGroups = async () => {
     console.error('Failed to load groups:', error)
   }
 }
+
+useIntervalFn(() => {
+  if (!document.hidden && groups.value.some(group => group.subscription_type === 'subscription')) void loadGroups()
+}, 30000)
+
+watch([showCreateModal, showEditModal], ([creating, editing]) => {
+  if (creating || editing) void loadGroups()
+})
 
 const loadUserGroupRates = async () => {
   try {

@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // PaymentOrderCreate is the builder for creating a PaymentOrder entity.
@@ -222,6 +223,12 @@ func (_c *PaymentOrderCreate) SetNillableSubscriptionDays(v *int) *PaymentOrderC
 	if v != nil {
 		_c.SetSubscriptionDays(*v)
 	}
+	return _c
+}
+
+// SetOrderOffer sets the "order_offer" field.
+func (_c *PaymentOrderCreate) SetOrderOffer(v *domain.OrderOffer) *PaymentOrderCreate {
+	_c.mutation.SetOrderOffer(v)
 	return _c
 }
 
@@ -808,6 +815,10 @@ func (_c *PaymentOrderCreate) createSpec() (*PaymentOrder, *sqlgraph.CreateSpec)
 		_spec.SetField(paymentorder.FieldSubscriptionDays, field.TypeInt, value)
 		_node.SubscriptionDays = &value
 	}
+	if value, ok := _c.mutation.OrderOffer(); ok {
+		_spec.SetField(paymentorder.FieldOrderOffer, field.TypeJSON, value)
+		_node.OrderOffer = value
+	}
 	if value, ok := _c.mutation.SubscriptionQuotaUsd(); ok {
 		_spec.SetField(paymentorder.FieldSubscriptionQuotaUsd, field.TypeFloat64, value)
 		_node.SubscriptionQuotaUsd = &value
@@ -1274,6 +1285,24 @@ func (u *PaymentOrderUpsert) AddSubscriptionDays(v int) *PaymentOrderUpsert {
 // ClearSubscriptionDays clears the value of the "subscription_days" field.
 func (u *PaymentOrderUpsert) ClearSubscriptionDays() *PaymentOrderUpsert {
 	u.SetNull(paymentorder.FieldSubscriptionDays)
+	return u
+}
+
+// SetOrderOffer sets the "order_offer" field.
+func (u *PaymentOrderUpsert) SetOrderOffer(v *domain.OrderOffer) *PaymentOrderUpsert {
+	u.Set(paymentorder.FieldOrderOffer, v)
+	return u
+}
+
+// UpdateOrderOffer sets the "order_offer" field to the value that was provided on create.
+func (u *PaymentOrderUpsert) UpdateOrderOffer() *PaymentOrderUpsert {
+	u.SetExcluded(paymentorder.FieldOrderOffer)
+	return u
+}
+
+// ClearOrderOffer clears the value of the "order_offer" field.
+func (u *PaymentOrderUpsert) ClearOrderOffer() *PaymentOrderUpsert {
+	u.SetNull(paymentorder.FieldOrderOffer)
 	return u
 }
 
@@ -2031,6 +2060,27 @@ func (u *PaymentOrderUpsertOne) UpdateSubscriptionDays() *PaymentOrderUpsertOne 
 func (u *PaymentOrderUpsertOne) ClearSubscriptionDays() *PaymentOrderUpsertOne {
 	return u.Update(func(s *PaymentOrderUpsert) {
 		s.ClearSubscriptionDays()
+	})
+}
+
+// SetOrderOffer sets the "order_offer" field.
+func (u *PaymentOrderUpsertOne) SetOrderOffer(v *domain.OrderOffer) *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.SetOrderOffer(v)
+	})
+}
+
+// UpdateOrderOffer sets the "order_offer" field to the value that was provided on create.
+func (u *PaymentOrderUpsertOne) UpdateOrderOffer() *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.UpdateOrderOffer()
+	})
+}
+
+// ClearOrderOffer clears the value of the "order_offer" field.
+func (u *PaymentOrderUpsertOne) ClearOrderOffer() *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.ClearOrderOffer()
 	})
 }
 
@@ -3012,6 +3062,27 @@ func (u *PaymentOrderUpsertBulk) UpdateSubscriptionDays() *PaymentOrderUpsertBul
 func (u *PaymentOrderUpsertBulk) ClearSubscriptionDays() *PaymentOrderUpsertBulk {
 	return u.Update(func(s *PaymentOrderUpsert) {
 		s.ClearSubscriptionDays()
+	})
+}
+
+// SetOrderOffer sets the "order_offer" field.
+func (u *PaymentOrderUpsertBulk) SetOrderOffer(v *domain.OrderOffer) *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.SetOrderOffer(v)
+	})
+}
+
+// UpdateOrderOffer sets the "order_offer" field to the value that was provided on create.
+func (u *PaymentOrderUpsertBulk) UpdateOrderOffer() *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.UpdateOrderOffer()
+	})
+}
+
+// ClearOrderOffer clears the value of the "order_offer" field.
+func (u *PaymentOrderUpsertBulk) ClearOrderOffer() *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.ClearOrderOffer()
 	})
 }
 

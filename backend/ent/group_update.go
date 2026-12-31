@@ -103,6 +103,18 @@ func (_u *GroupUpdate) SetI18n(v domain.GroupI18n) *GroupUpdate {
 	return _u
 }
 
+// SetPurchaseOffer sets the "purchase_offer" field.
+func (_u *GroupUpdate) SetPurchaseOffer(v *domain.PurchaseOffer) *GroupUpdate {
+	_u.mutation.SetPurchaseOffer(v)
+	return _u
+}
+
+// ClearPurchaseOffer clears the value of the "purchase_offer" field.
+func (_u *GroupUpdate) ClearPurchaseOffer() *GroupUpdate {
+	_u.mutation.ClearPurchaseOffer()
+	return _u
+}
+
 // SetRateMultiplier sets the "rate_multiplier" field.
 func (_u *GroupUpdate) SetRateMultiplier(v float64) *GroupUpdate {
 	_u.mutation.ResetRateMultiplier()
@@ -1645,6 +1657,12 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.I18n(); ok {
 		_spec.SetField(group.FieldI18n, field.TypeJSON, value)
 	}
+	if value, ok := _u.mutation.PurchaseOffer(); ok {
+		_spec.SetField(group.FieldPurchaseOffer, field.TypeJSON, value)
+	}
+	if _u.mutation.PurchaseOfferCleared() {
+		_spec.ClearField(group.FieldPurchaseOffer, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.RateMultiplier(); ok {
 		_spec.SetField(group.FieldRateMultiplier, field.TypeFloat64, value)
 	}
@@ -2373,6 +2391,18 @@ func (_u *GroupUpdateOne) ClearDescription() *GroupUpdateOne {
 // SetI18n sets the "i18n" field.
 func (_u *GroupUpdateOne) SetI18n(v domain.GroupI18n) *GroupUpdateOne {
 	_u.mutation.SetI18n(v)
+	return _u
+}
+
+// SetPurchaseOffer sets the "purchase_offer" field.
+func (_u *GroupUpdateOne) SetPurchaseOffer(v *domain.PurchaseOffer) *GroupUpdateOne {
+	_u.mutation.SetPurchaseOffer(v)
+	return _u
+}
+
+// ClearPurchaseOffer clears the value of the "purchase_offer" field.
+func (_u *GroupUpdateOne) ClearPurchaseOffer() *GroupUpdateOne {
+	_u.mutation.ClearPurchaseOffer()
 	return _u
 }
 
@@ -3947,6 +3977,12 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.I18n(); ok {
 		_spec.SetField(group.FieldI18n, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.PurchaseOffer(); ok {
+		_spec.SetField(group.FieldPurchaseOffer, field.TypeJSON, value)
+	}
+	if _u.mutation.PurchaseOfferCleared() {
+		_spec.ClearField(group.FieldPurchaseOffer, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.RateMultiplier(); ok {
 		_spec.SetField(group.FieldRateMultiplier, field.TypeFloat64, value)

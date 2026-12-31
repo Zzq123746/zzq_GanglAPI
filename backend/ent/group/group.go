@@ -28,6 +28,8 @@ const (
 	FieldDescription = "description"
 	// FieldI18n holds the string denoting the i18n field in the database.
 	FieldI18n = "i18n"
+	// FieldPurchaseOffer holds the string denoting the purchase_offer field in the database.
+	FieldPurchaseOffer = "purchase_offer"
 	// FieldRateMultiplier holds the string denoting the rate_multiplier field in the database.
 	FieldRateMultiplier = "rate_multiplier"
 	// FieldPeakRateEnabled holds the string denoting the peak_rate_enabled field in the database.
@@ -237,6 +239,7 @@ var Columns = []string{
 	FieldName,
 	FieldDescription,
 	FieldI18n,
+	FieldPurchaseOffer,
 	FieldRateMultiplier,
 	FieldPeakRateEnabled,
 	FieldPeakStart,

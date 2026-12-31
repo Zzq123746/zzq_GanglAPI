@@ -1,5 +1,9 @@
 <template>
-  <span v-if="facts.length || scopes.length || features.length" class="plan-entitlements" :class="{ 'plan-entitlements-compact': compact }">
+  <span v-if="offer || facts.length || scopes.length || features.length" class="plan-entitlements" :class="{ 'plan-entitlements-compact': compact }">
+    <span v-if="offer" class="flex flex-col gap-1 text-xs leading-5 text-emerald-700 dark:text-emerald-300">
+      <strong>{{ t('payment.offer.discount') }} · <s class="font-normal opacity-70">×{{ plan.rate_multiplier }}</s> ×{{ offer.rate }}</strong>
+      <span v-if="!compact">{{ t('payment.offer.until', { end: beijingMinute(offer.ends_at, true).replace('T', ' ') }) }}</span>
+    </span>
     <span v-if="facts.length" class="plan-facts">
       <span v-for="fact in facts" :key="fact.label" class="plan-fact">
         <span>{{ t(fact.label) }}</span><strong>{{ fact.value }}</strong>
@@ -13,6 +17,8 @@
 </template>
 
 <script setup lang="ts">
+import { useTimestamp } from '@vueuse/core'
+import { isOfferActive, beijingMinute } from '@/utils/purchaseOffer'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SubscriptionPlan } from '@/types/payment'
@@ -27,6 +33,8 @@ import { subscriptionFeatures } from './subscriptionCredit'
 const props = defineProps<{ plan: SubscriptionPlan; compact?: boolean }>()
 const { t } = useI18n()
 const appStore = useAppStore()
+const now = useTimestamp({ interval: 1000 })
+const offer = computed(() => isOfferActive(props.plan.purchase_offer, now.value) ? props.plan.purchase_offer : undefined)
 const features = computed(() => subscriptionFeatures(props.plan))
 const scopeLabels: Record<string, string> = { claude: 'Claude', gemini_text: 'Gemini', gemini_image: 'Imagen' }
 const scopes = computed(() => props.plan.group_platform === 'antigravity'
@@ -46,10 +54,10 @@ const facts = computed(() => {
     const value = plan[key]
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) rows.push({ label, value: formatPaymentAmount(value, 'USD') })
   }
-  if (typeof plan.rate_multiplier === 'number' && Number.isFinite(plan.rate_multiplier) && plan.rate_multiplier >= 0 && plan.rate_multiplier !== 1) {
+  if (!offer.value && typeof plan.rate_multiplier === 'number' && Number.isFinite(plan.rate_multiplier) && plan.rate_multiplier >= 0 && plan.rate_multiplier !== 1) {
     rows.push({ label: 'payment.planCard.rate', value: `×${plan.rate_multiplier}` })
   }
-  if (hasPeakRate(plan)) rows.push({ label: 'payment.planCard.peakRate', value: formatPeakRateWindow(plan, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset)) })
+  if (!offer.value && hasPeakRate(plan)) rows.push({ label: 'payment.planCard.peakRate', value: formatPeakRateWindow(plan, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset)) })
   return rows
 })
 </script>

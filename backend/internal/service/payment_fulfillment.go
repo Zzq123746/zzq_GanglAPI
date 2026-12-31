@@ -600,6 +600,12 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 	if lease == nil {
 		return nil
 	}
+	if NeedsOfferReview(o) {
+		// The payment itself succeeded. Acknowledge the webhook, but do not
+		// grant credit until an administrator verifies the receipt.
+		s.markFailed(ctx, oid, lease, errors.New("purchase offer requires verification of the payment time"))
+		return nil
+	}
 	if err := s.doSub(ctx, o, lease); err != nil {
 		s.markFailed(ctx, oid, lease, err)
 		return err
@@ -663,6 +669,7 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 				orderID:      o.ID,
 				paidAt:       o.PaidAt,
 				quotaUSD:     o.SubscriptionQuotaUsd,
+				lockedRate:   orderLockedRate(o),
 			}, true); err != nil {
 				return fmt.Errorf("assign subscription: %w", err)
 			}
@@ -672,6 +679,7 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 			"groupID":           groupID,
 			"validityDays":      days,
 			"quotaUSD":          o.SubscriptionQuotaUsd,
+			"lockedRate":        orderLockedRate(o),
 			"recoveredFromNote": recoveredFromNote,
 		})
 		if _, err := txClient.PaymentAuditLog.Create().
@@ -964,6 +972,9 @@ func (s *PaymentService) RetryFulfillment(ctx context.Context, oid int64) error 
 	}
 	if !isSupportedPaymentOrderType(o.OrderType) {
 		return infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported order type")
+	}
+	if NeedsOfferReview(o) {
+		return infraerrors.Conflict("OFFER_REVIEW_REQUIRED", "verify the receipt before retrying")
 	}
 	s.writeAuditLog(ctx, oid, "RECHARGE_RETRY", "admin", map[string]any{"detail": "admin manual retry"})
 	return s.executeFulfillment(ctx, oid)

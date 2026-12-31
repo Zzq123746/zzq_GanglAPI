@@ -9,6 +9,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/Wei-Shaw/sub2api/ent/account"
 	"github.com/Wei-Shaw/sub2api/ent/apikey"
@@ -17,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // UsageLogUpdate is the builder for updating UsageLog entities.
@@ -989,6 +991,24 @@ func (_u *UsageLogUpdate) SetNillableCacheTTLOverridden(v *bool) *UsageLogUpdate
 	return _u
 }
 
+// SetRateCharges sets the "rate_charges" field.
+func (_u *UsageLogUpdate) SetRateCharges(v []domain.RateCharge) *UsageLogUpdate {
+	_u.mutation.SetRateCharges(v)
+	return _u
+}
+
+// AppendRateCharges appends value to the "rate_charges" field.
+func (_u *UsageLogUpdate) AppendRateCharges(v []domain.RateCharge) *UsageLogUpdate {
+	_u.mutation.AppendRateCharges(v)
+	return _u
+}
+
+// ClearRateCharges clears the value of the "rate_charges" field.
+func (_u *UsageLogUpdate) ClearRateCharges() *UsageLogUpdate {
+	_u.mutation.ClearRateCharges()
+	return _u
+}
+
 // SetUser sets the "user" edge to the User entity.
 func (_u *UsageLogUpdate) SetUser(v *User) *UsageLogUpdate {
 	return _u.SetUserID(v.ID)
@@ -1434,6 +1454,17 @@ func (_u *UsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.RateCharges(); ok {
+		_spec.SetField(usagelog.FieldRateCharges, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedRateCharges(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, usagelog.FieldRateCharges, value)
+		})
+	}
+	if _u.mutation.RateChargesCleared() {
+		_spec.ClearField(usagelog.FieldRateCharges, field.TypeJSON)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -2557,6 +2588,24 @@ func (_u *UsageLogUpdateOne) SetNillableCacheTTLOverridden(v *bool) *UsageLogUpd
 	return _u
 }
 
+// SetRateCharges sets the "rate_charges" field.
+func (_u *UsageLogUpdateOne) SetRateCharges(v []domain.RateCharge) *UsageLogUpdateOne {
+	_u.mutation.SetRateCharges(v)
+	return _u
+}
+
+// AppendRateCharges appends value to the "rate_charges" field.
+func (_u *UsageLogUpdateOne) AppendRateCharges(v []domain.RateCharge) *UsageLogUpdateOne {
+	_u.mutation.AppendRateCharges(v)
+	return _u
+}
+
+// ClearRateCharges clears the value of the "rate_charges" field.
+func (_u *UsageLogUpdateOne) ClearRateCharges() *UsageLogUpdateOne {
+	_u.mutation.ClearRateCharges()
+	return _u
+}
+
 // SetUser sets the "user" edge to the User entity.
 func (_u *UsageLogUpdateOne) SetUser(v *User) *UsageLogUpdateOne {
 	return _u.SetUserID(v.ID)
@@ -3032,6 +3081,17 @@ func (_u *UsageLogUpdateOne) sqlSave(ctx context.Context) (_node *UsageLog, err 
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.RateCharges(); ok {
+		_spec.SetField(usagelog.FieldRateCharges, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedRateCharges(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, usagelog.FieldRateCharges, value)
+		})
+	}
+	if _u.mutation.RateChargesCleared() {
+		_spec.ClearField(usagelog.FieldRateCharges, field.TypeJSON)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -252,6 +252,24 @@ func (_u *UserSubscriptionUpdate) AddMonthlyUsageUsd(v float64) *UserSubscriptio
 	return _u
 }
 
+// SetRateTerms sets the "rate_terms" field.
+func (_u *UserSubscriptionUpdate) SetRateTerms(v []domain.RateTerm) *UserSubscriptionUpdate {
+	_u.mutation.SetRateTerms(v)
+	return _u
+}
+
+// AppendRateTerms appends value to the "rate_terms" field.
+func (_u *UserSubscriptionUpdate) AppendRateTerms(v []domain.RateTerm) *UserSubscriptionUpdate {
+	_u.mutation.AppendRateTerms(v)
+	return _u
+}
+
+// ClearRateTerms clears the value of the "rate_terms" field.
+func (_u *UserSubscriptionUpdate) ClearRateTerms() *UserSubscriptionUpdate {
+	_u.mutation.ClearRateTerms()
+	return _u
+}
+
 // SetQuotaPacks sets the "quota_packs" field.
 func (_u *UserSubscriptionUpdate) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpdate {
 	_u.mutation.SetQuotaPacks(v)
@@ -535,6 +553,17 @@ func (_u *UserSubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err e
 	}
 	if value, ok := _u.mutation.AddedMonthlyUsageUsd(); ok {
 		_spec.AddField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.RateTerms(); ok {
+		_spec.SetField(usersubscription.FieldRateTerms, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedRateTerms(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, usersubscription.FieldRateTerms, value)
+		})
+	}
+	if _u.mutation.RateTermsCleared() {
+		_spec.ClearField(usersubscription.FieldRateTerms, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.QuotaPacks(); ok {
 		_spec.SetField(usersubscription.FieldQuotaPacks, field.TypeJSON, value)
@@ -927,6 +956,24 @@ func (_u *UserSubscriptionUpdateOne) AddMonthlyUsageUsd(v float64) *UserSubscrip
 	return _u
 }
 
+// SetRateTerms sets the "rate_terms" field.
+func (_u *UserSubscriptionUpdateOne) SetRateTerms(v []domain.RateTerm) *UserSubscriptionUpdateOne {
+	_u.mutation.SetRateTerms(v)
+	return _u
+}
+
+// AppendRateTerms appends value to the "rate_terms" field.
+func (_u *UserSubscriptionUpdateOne) AppendRateTerms(v []domain.RateTerm) *UserSubscriptionUpdateOne {
+	_u.mutation.AppendRateTerms(v)
+	return _u
+}
+
+// ClearRateTerms clears the value of the "rate_terms" field.
+func (_u *UserSubscriptionUpdateOne) ClearRateTerms() *UserSubscriptionUpdateOne {
+	_u.mutation.ClearRateTerms()
+	return _u
+}
+
 // SetQuotaPacks sets the "quota_packs" field.
 func (_u *UserSubscriptionUpdateOne) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionUpdateOne {
 	_u.mutation.SetQuotaPacks(v)
@@ -1240,6 +1287,17 @@ func (_u *UserSubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *UserSu
 	}
 	if value, ok := _u.mutation.AddedMonthlyUsageUsd(); ok {
 		_spec.AddField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.RateTerms(); ok {
+		_spec.SetField(usersubscription.FieldRateTerms, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedRateTerms(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, usersubscription.FieldRateTerms, value)
+		})
+	}
+	if _u.mutation.RateTermsCleared() {
+		_spec.ClearField(usersubscription.FieldRateTerms, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.QuotaPacks(); ok {
 		_spec.SetField(usersubscription.FieldQuotaPacks, field.TypeJSON, value)

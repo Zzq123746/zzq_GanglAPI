@@ -125,6 +125,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 }
 
 type validatedSubscriptionPlan struct {
+	group    *Group
 	plan     *dbent.SubscriptionPlan
 	quotaUSD *float64
 }
@@ -166,7 +167,7 @@ func (s *PaymentService) validateSubOrder(ctx context.Context, req CreateOrderRe
 	if !group.IsSubscriptionType() {
 		return nil, infraerrors.BadRequest("GROUP_TYPE_MISMATCH", "group is not a subscription type")
 	}
-	validated := &validatedSubscriptionPlan{plan: plan}
+	validated := &validatedSubscriptionPlan{plan: plan, group: group}
 	if psComputeValidityDays(plan.ValidityDays, plan.ValidityUnit) == 30 && group.HasMonthlyLimit() {
 		validated.quotaUSD = group.MonthlyLimitUSD
 	}
@@ -189,7 +190,8 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	if tm <= 0 {
 		tm = defaultOrderTimeoutMin
 	}
-	exp := time.Now().Add(time.Duration(tm) * time.Minute)
+	created := time.Now()
+	exp := created.Add(time.Duration(tm) * time.Minute)
 	outTradeNo, err := s.allocateOutTradeNo(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -202,6 +204,7 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		selectedProviderKey = strings.TrimSpace(sel.ProviderKey)
 	}
 	b := tx.PaymentOrder.Create().
+		SetCreatedAt(created).
 		SetUserID(req.UserID).
 		SetUserEmail(user.Email).
 		SetUserName(user.Username).
@@ -233,6 +236,9 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	}
 	if validated != nil {
 		plan := validated.plan
+		if g := validated.group; g != nil && g.PurchaseOffer.Active(created) {
+			b.SetOrderOffer(&OrderOffer{PurchaseOffer: *g.PurchaseOffer, StandardRate: g.RateMultiplier})
+		}
 		b.SetNillableSubscriptionQuotaUsd(validated.quotaUSD).SetPlanID(plan.ID).SetSubscriptionGroupID(plan.GroupID).SetSubscriptionDays(psComputeValidityDays(plan.ValidityDays, plan.ValidityUnit))
 	}
 	order, err := b.Save(ctx)

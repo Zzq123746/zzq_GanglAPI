@@ -148,6 +148,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		return nil
 	}
 	out := &AdminGroup{
+		PurchaseOffer:               g.PurchaseOffer,
 		Group:                       groupFromServiceBase(g),
 		ForceOpenAIFast:             g.ForceOpenAIFast,
 		ForceOpenAIUltrafast:        g.ForceOpenAIUltrafast,
@@ -187,6 +188,7 @@ func groupFromServiceBase(g *service.Group) Group {
 		I18n:                            g.I18n,
 		Platform:                        g.Platform,
 		RateMultiplier:                  g.RateMultiplier,
+		LockedRate:                      g.LockedRate,
 		IsExclusive:                     g.IsExclusive,
 		Status:                          g.Status,
 		SubscriptionType:                g.SubscriptionType,
@@ -749,6 +751,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		ImageOutputCost:           l.ImageOutputCost,
 		ImageSizeSource:           l.ImageSizeSource,
 		ImageSizeBreakdown:        l.ImageSizeBreakdown,
+		RateCharges:               l.RateCharges,
 		MediaType:                 l.MediaType,
 		UserAgent:                 l.UserAgent,
 		IPAddress:                 l.IPAddress,
@@ -928,6 +931,7 @@ func UserSubscriptionFromServiceAdmin(sub *service.UserSubscription) *AdminUserS
 
 func userSubscriptionFromServiceBase(sub *service.UserSubscription, admin bool) UserSubscription {
 	out := UserSubscription{
+		LockedRate:         sub.CurrentLockedRate(time.Now()),
 		ID:                 sub.ID,
 		UserID:             sub.UserID,
 		GroupID:            sub.GroupID,
@@ -959,7 +963,7 @@ func userSubscriptionFromServiceBase(sub *service.UserSubscription, admin bool) 
 		if p.Refunded || !now.Before(p.ExpiresAt) || !now.Before(sub.ExpiresAt) {
 			continue
 		}
-		pack := SubscriptionQuotaPack{StartsAt: p.StartsAt, ExpiresAt: p.ExpiresAt, AmountUSD: p.AmountUSD, UsedUSD: p.UsedUSD}
+		pack := SubscriptionQuotaPack{LockedRate: p.LockedRate, StartsAt: p.StartsAt, ExpiresAt: p.ExpiresAt, AmountUSD: p.AmountUSD, UsedUSD: p.UsedUSD}
 		if admin {
 			pack.PackKey = service.SubscriptionPackKey(sub.ID, grant)
 		}

@@ -40,6 +40,9 @@ func (r *userSubscriptionRepository) Create(ctx context.Context, sub *service.Us
 		SetMonthlyUsageUsd(sub.MonthlyUsageUSD).
 		SetNillableAssignedBy(sub.AssignedBy)
 
+	if sub.RateTerms != nil {
+		builder.SetRateTerms(sub.RateTerms)
+	}
 	if sub.QuotaPacks != nil {
 		builder.SetQuotaPacks(sub.QuotaPacks)
 	}
@@ -156,6 +159,11 @@ func (r *userSubscriptionRepository) Update(ctx context.Context, sub *service.Us
 		SetAssignedAt(sub.AssignedAt).
 		SetNotes(sub.Notes)
 
+	if sub.RateTerms != nil {
+		builder.SetRateTerms(sub.RateTerms)
+	} else {
+		builder.ClearRateTerms()
+	}
 	if sub.QuotaPacks == nil {
 		builder.ClearQuotaPacks()
 	} else {
@@ -663,6 +671,7 @@ func userSubscriptionEntityToServiceWithStatusMapping(m *dbent.UserSubscription,
 		WeeklyUsageUSD:     m.WeeklyUsageUsd,
 		MonthlyUsageUSD:    m.MonthlyUsageUsd,
 		QuotaPacks:         m.QuotaPacks,
+		RateTerms:          m.RateTerms,
 		AssignedBy:         m.AssignedBy,
 		AssignedAt:         m.AssignedAt,
 		Notes:              derefString(m.Notes),

@@ -32,9 +32,9 @@
               <Icon name="x" size="sm" />
               {{ t('payment.orders.cancel') }}
             </button>
-            <button v-if="row.status === 'FAILED' || (row.manual_payment && ['PAID', 'RECHARGING'].includes(row.status))" @click="handleRetryOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20">
+            <button v-if="row.needs_offer_review || row.status === 'FAILED' || (row.manual_payment && ['PAID', 'RECHARGING'].includes(row.status))" @click="handleRetryOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20">
               <Icon name="refresh" size="sm" />
-              {{ t('payment.admin.retry') }}
+              {{ t(row.needs_offer_review ? 'payment.offer.review' : 'payment.admin.retry') }}
             </button>
             <template v-if="row.status === 'REFUND_REQUESTED'">
               <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ creditedAmountSymbol }}{{ row.refund_amount.toFixed(2) }}</span>
@@ -77,6 +77,11 @@
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.feeRate') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.fee_rate }}%</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.createdAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.created_at) }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.expiresAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.expires_at) }}</p></div>
+          <div v-if="selectedOrder.order_offer" class="col-span-2 space-y-1 text-sm">
+            <p>{{ t('payment.offer.discount') }} · {{ selectedOrder.order_offer.standard_rate }}× → {{ selectedOrder.order_offer.rate }}×</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ formatDateTime(selectedOrder.order_offer.starts_at) }} – {{ formatDateTime(selectedOrder.order_offer.ends_at) }}</p>
+            <p v-if="selectedOrder.order_offer.verified === false">{{ t('payment.offer.standard') }}</p>
+          </div>
           <div v-if="selectedOrder.paid_at"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.paidAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.paid_at) }}</p></div>
           <div v-if="selectedOrder.refund_amount"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundAmount') }}</p><p class="text-sm font-medium text-red-600 dark:text-red-400">{{ creditedAmountSymbol }}{{ selectedOrder.refund_amount.toFixed(2) }}</p></div>
           <div v-if="selectedOrder.refund_reason" class="col-span-2"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundReason') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.refund_reason }}</p></div>
@@ -125,6 +130,16 @@
       </template>
     </BaseDialog>
 
+    <BaseDialog :show="!!reviewOrder" :title="t('payment.offer.review')" @close="reviewOrder = null">
+      <div v-if="reviewOrder" class="space-y-4 text-sm">
+        <p class="font-mono">{{ reviewOrder.out_trade_no }} · {{ paymentAmountSymbol(reviewOrder) }}{{ reviewOrder.pay_amount.toFixed(2) }}</p>
+        <p>{{ t('payment.offer.reviewHelp', { end: formatDateTime(reviewOrder.expires_at) }) }}</p>
+        <div class="flex flex-wrap gap-3">
+          <button class="btn btn-primary" :disabled="reviewing" @click="handleRetryOrder(reviewOrder, true)">{{ t('payment.offer.onTime', { rate: reviewOrder.order_offer?.rate }) }}</button>
+          <button class="btn btn-secondary" :disabled="reviewing" @click="handleRetryOrder(reviewOrder, false)">{{ t('payment.offer.late') }}</button>
+        </div>
+      </div>
+    </BaseDialog>
     <BaseDialog :show="!!manualOrder" :title="t('manualPayment.confirmTitle')" @close="manualOrder = null">
       <form v-if="manualOrder" class="space-y-4" @submit.prevent="confirmManualReceipt">
         <p class="text-sm text-gray-500 dark:text-gray-300">{{ t('manualPayment.confirmHelp') }}</p>
@@ -337,9 +352,25 @@ async function handleCancelOrder(order: PaymentOrder) {
   catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
 }
 
-async function handleRetryOrder(order: PaymentOrder) {
-  try { await adminPaymentAPI.retryRecharge(order.id); appStore.showSuccess(t('payment.admin.retrySuccess')); loadOrders() }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
+const reviewOrder = ref<PaymentOrder | null>(null)
+const reviewing = ref(false)
+async function handleRetryOrder(order: PaymentOrder, paidOnTime?: boolean) {
+  if (order.needs_offer_review && paidOnTime === undefined) {
+    reviewOrder.value = order
+    return
+  }
+  if (reviewing.value) return
+  reviewing.value = true
+  try {
+    await adminPaymentAPI.retryRecharge(order.id, paidOnTime)
+    appStore.showSuccess(t('payment.admin.retrySuccess'))
+  } catch (err: unknown) {
+    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  } finally {
+    reviewOrder.value = null
+    reviewing.value = false
+    await loadOrders()
+  }
 }
 
 function openRefundDialog(order: PaymentOrder) {

@@ -51,26 +51,27 @@ func (h *PaymentHandler) GetPlans(c *gin.Context) {
 	}
 	// Enrich plans with group platform for frontend color coding
 	type planWithPlatform struct {
-		ID                 int64    `json:"id"`
-		GroupID            int64    `json:"group_id"`
-		GroupPlatform      string   `json:"group_platform"`
-		GroupName          string   `json:"group_name"`
-		RateMultiplier     float64  `json:"rate_multiplier"`
-		PeakRateEnabled    bool     `json:"peak_rate_enabled"`
-		PeakStart          string   `json:"peak_start"`
-		PeakEnd            string   `json:"peak_end"`
-		PeakRateMultiplier float64  `json:"peak_rate_multiplier"`
-		Name               string   `json:"name"`
-		Description        string   `json:"description"`
-		Price              float64  `json:"price"`
-		OriginalPrice      *float64 `json:"original_price,omitempty"`
-		Currency           string   `json:"currency,omitempty"`
-		ValidityDays       int      `json:"validity_days"`
-		ValidityUnit       string   `json:"validity_unit"`
-		Features           string   `json:"features"`
-		ProductName        string   `json:"product_name"`
-		ForSale            bool     `json:"for_sale"`
-		SortOrder          int      `json:"sort_order"`
+		PurchaseOffer      *service.PurchaseOffer `json:"purchase_offer,omitempty"`
+		ID                 int64                  `json:"id"`
+		GroupID            int64                  `json:"group_id"`
+		GroupPlatform      string                 `json:"group_platform"`
+		GroupName          string                 `json:"group_name"`
+		RateMultiplier     float64                `json:"rate_multiplier"`
+		PeakRateEnabled    bool                   `json:"peak_rate_enabled"`
+		PeakStart          string                 `json:"peak_start"`
+		PeakEnd            string                 `json:"peak_end"`
+		PeakRateMultiplier float64                `json:"peak_rate_multiplier"`
+		Name               string                 `json:"name"`
+		Description        string                 `json:"description"`
+		Price              float64                `json:"price"`
+		OriginalPrice      *float64               `json:"original_price,omitempty"`
+		Currency           string                 `json:"currency,omitempty"`
+		ValidityDays       int                    `json:"validity_days"`
+		ValidityUnit       string                 `json:"validity_unit"`
+		Features           string                 `json:"features"`
+		ProductName        string                 `json:"product_name"`
+		ForSale            bool                   `json:"for_sale"`
+		SortOrder          int                    `json:"sort_order"`
 	}
 	groupInfo := h.configService.GetGroupInfoMap(c.Request.Context(), plans)
 	result := make([]planWithPlatform, 0, len(plans))
@@ -78,7 +79,7 @@ func (h *PaymentHandler) GetPlans(c *gin.Context) {
 		gi := groupInfo[p.GroupID]
 		result = append(result, planWithPlatform{
 			ID: int64(p.ID), GroupID: p.GroupID,
-			GroupPlatform: gi.Platform, GroupName: gi.I18n.LocalizeName(c.GetHeader("Accept-Language"), gi.Name),
+			PurchaseOffer: gi.PurchaseOffer, GroupPlatform: gi.Platform, GroupName: gi.I18n.LocalizeName(c.GetHeader("Accept-Language"), gi.Name),
 			RateMultiplier: gi.RateMultiplier, PeakRateEnabled: gi.PeakRateEnabled,
 			PeakStart: gi.PeakStart, PeakEnd: gi.PeakEnd, PeakRateMultiplier: gi.PeakRateMultiplier,
 			Name: p.Name, Description: p.Description, Price: p.Price, OriginalPrice: p.OriginalPrice,
@@ -126,7 +127,7 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 		gi := groupInfo[p.GroupID]
 		planList = append(planList, checkoutPlan{
 			ID: int64(p.ID), GroupID: p.GroupID,
-			GroupPlatform: gi.Platform, GroupName: gi.I18n.LocalizeName(c.GetHeader("Accept-Language"), gi.Name),
+			PurchaseOffer: gi.PurchaseOffer, GroupPlatform: gi.Platform, GroupName: gi.I18n.LocalizeName(c.GetHeader("Accept-Language"), gi.Name),
 			RateMultiplier:  gi.RateMultiplier,
 			PeakRateEnabled: gi.PeakRateEnabled, PeakStart: gi.PeakStart,
 			PeakEnd: gi.PeakEnd, PeakRateMultiplier: gi.PeakRateMultiplier,
@@ -180,28 +181,29 @@ type checkoutInfoResponse struct {
 }
 
 type checkoutPlan struct {
-	ID                 int64    `json:"id"`
-	GroupID            int64    `json:"group_id"`
-	GroupPlatform      string   `json:"group_platform"`
-	GroupName          string   `json:"group_name"`
-	RateMultiplier     float64  `json:"rate_multiplier"`
-	PeakRateEnabled    bool     `json:"peak_rate_enabled"`
-	PeakStart          string   `json:"peak_start"`
-	PeakEnd            string   `json:"peak_end"`
-	PeakRateMultiplier float64  `json:"peak_rate_multiplier"`
-	DailyLimitUSD      *float64 `json:"daily_limit_usd"`
-	WeeklyLimitUSD     *float64 `json:"weekly_limit_usd"`
-	MonthlyLimitUSD    *float64 `json:"monthly_limit_usd"`
-	ModelScopes        []string `json:"supported_model_scopes"`
-	Name               string   `json:"name"`
-	Description        string   `json:"description"`
-	Price              float64  `json:"price"`
-	OriginalPrice      *float64 `json:"original_price,omitempty"`
-	Currency           string   `json:"currency,omitempty"`
-	ValidityDays       int      `json:"validity_days"`
-	ValidityUnit       string   `json:"validity_unit"`
-	Features           []string `json:"features"`
-	ProductName        string   `json:"product_name"`
+	PurchaseOffer      *service.PurchaseOffer `json:"purchase_offer,omitempty"`
+	ID                 int64                  `json:"id"`
+	GroupID            int64                  `json:"group_id"`
+	GroupPlatform      string                 `json:"group_platform"`
+	GroupName          string                 `json:"group_name"`
+	RateMultiplier     float64                `json:"rate_multiplier"`
+	PeakRateEnabled    bool                   `json:"peak_rate_enabled"`
+	PeakStart          string                 `json:"peak_start"`
+	PeakEnd            string                 `json:"peak_end"`
+	PeakRateMultiplier float64                `json:"peak_rate_multiplier"`
+	DailyLimitUSD      *float64               `json:"daily_limit_usd"`
+	WeeklyLimitUSD     *float64               `json:"weekly_limit_usd"`
+	MonthlyLimitUSD    *float64               `json:"monthly_limit_usd"`
+	ModelScopes        []string               `json:"supported_model_scopes"`
+	Name               string                 `json:"name"`
+	Description        string                 `json:"description"`
+	Price              float64                `json:"price"`
+	OriginalPrice      *float64               `json:"original_price,omitempty"`
+	Currency           string                 `json:"currency,omitempty"`
+	ValidityDays       int                    `json:"validity_days"`
+	ValidityUnit       string                 `json:"validity_unit"`
+	Features           []string               `json:"features"`
+	ProductName        string                 `json:"product_name"`
 }
 
 // parseFeatures splits a newline-separated features string into a string slice.
@@ -662,30 +664,32 @@ func isMobile(c *gin.Context) bool {
 }
 
 type PaymentOrderResult struct {
-	PackRefundable      bool       `json:"pack_refundable,omitempty"`
-	ManualPayment       bool       `json:"manual_payment,omitempty"`
-	ID                  int64      `json:"id"`
-	UserID              int64      `json:"user_id"`
-	Amount              float64    `json:"amount"`
-	PayAmount           float64    `json:"pay_amount"`
-	FeeRate             float64    `json:"fee_rate"`
-	BonusAmount         float64    `json:"bonus_amount"`
-	Currency            string     `json:"currency"`
-	PaymentType         string     `json:"payment_type"`
-	OutTradeNo          string     `json:"out_trade_no"`
-	Status              string     `json:"status"`
-	OrderType           string     `json:"order_type"`
-	CreatedAt           time.Time  `json:"created_at"`
-	ExpiresAt           time.Time  `json:"expires_at"`
-	PaidAt              *time.Time `json:"paid_at,omitempty"`
-	CompletedAt         *time.Time `json:"completed_at,omitempty"`
-	RefundAmount        float64    `json:"refund_amount"`
-	RefundReason        *string    `json:"refund_reason,omitempty"`
-	RefundRequestedAt   *time.Time `json:"refund_requested_at,omitempty"`
-	RefundRequestedBy   *string    `json:"refund_requested_by,omitempty"`
-	RefundRequestReason *string    `json:"refund_request_reason,omitempty"`
-	PlanID              *int64     `json:"plan_id,omitempty"`
-	ProviderInstanceID  *string    `json:"provider_instance_id,omitempty"`
+	OrderOffer          *service.OrderOffer `json:"order_offer,omitempty"`
+	NeedsOfferReview    bool                `json:"needs_offer_review,omitempty"`
+	PackRefundable      bool                `json:"pack_refundable,omitempty"`
+	ManualPayment       bool                `json:"manual_payment,omitempty"`
+	ID                  int64               `json:"id"`
+	UserID              int64               `json:"user_id"`
+	Amount              float64             `json:"amount"`
+	PayAmount           float64             `json:"pay_amount"`
+	FeeRate             float64             `json:"fee_rate"`
+	BonusAmount         float64             `json:"bonus_amount"`
+	Currency            string              `json:"currency"`
+	PaymentType         string              `json:"payment_type"`
+	OutTradeNo          string              `json:"out_trade_no"`
+	Status              string              `json:"status"`
+	OrderType           string              `json:"order_type"`
+	CreatedAt           time.Time           `json:"created_at"`
+	ExpiresAt           time.Time           `json:"expires_at"`
+	PaidAt              *time.Time          `json:"paid_at,omitempty"`
+	CompletedAt         *time.Time          `json:"completed_at,omitempty"`
+	RefundAmount        float64             `json:"refund_amount"`
+	RefundReason        *string             `json:"refund_reason,omitempty"`
+	RefundRequestedAt   *time.Time          `json:"refund_requested_at,omitempty"`
+	RefundRequestedBy   *string             `json:"refund_requested_by,omitempty"`
+	RefundRequestReason *string             `json:"refund_request_reason,omitempty"`
+	PlanID              *int64              `json:"plan_id,omitempty"`
+	ProviderInstanceID  *string             `json:"provider_instance_id,omitempty"`
 }
 
 func sanitizePaymentOrdersForResponse(orders []*dbent.PaymentOrder) []PaymentOrderResult {
@@ -703,6 +707,7 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
 		return nil
 	}
 	return &PaymentOrderResult{
+		OrderOffer: order.OrderOffer, NeedsOfferReview: service.NeedsOfferReview(order),
 		ManualPayment:       service.IsManualPaymentOrder(order),
 		ID:                  order.ID,
 		UserID:              order.UserID,

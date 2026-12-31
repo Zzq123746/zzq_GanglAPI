@@ -1104,15 +1104,19 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	}
 
 	// 构建订阅分组 ID 集合
+	lockedRates := make(map[int64]float64)
+	now := time.Now()
 	subscribedGroupIDs := make(map[int64]bool)
 	for _, sub := range activeSubscriptions {
 		subscribedGroupIDs[sub.GroupID] = true
+		lockedRates[sub.GroupID] = sub.CurrentLockedRate(now)
 	}
 
 	// 过滤出用户有权限的分组
 	availableGroups := make([]Group, 0)
 	for _, group := range allGroups {
 		if s.canUserBindGroupInternal(user, &group, subscribedGroupIDs) {
+			group.LockedRate = lockedRates[group.ID]
 			availableGroups = append(availableGroups, group)
 		}
 	}
@@ -1144,6 +1148,11 @@ func (s *APIKeyService) SearchAPIKeys(ctx context.Context, userID int64, keyword
 // 与 GetAvailableGroups 的区别：这里保留普通授权分组的「橱窗」语义，不检查
 // 分组是否活跃；有效订阅也授予对应分组的可见性。返回值恒非 nil。
 func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64) (map[int64]struct{}, bool, error) {
+	return s.GroupVisibilityWithRates(ctx, userID, nil)
+}
+
+// GroupVisibilityWithRates also derives current offers from the same subscription read.
+func (s *APIKeyService) GroupVisibilityWithRates(ctx context.Context, userID int64, locked map[int64]float64) (map[int64]struct{}, bool, error) {
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		return nil, false, fmt.Errorf("get user: %w", err)
@@ -1158,6 +1167,9 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 	}
 	for _, sub := range subscriptions {
 		allowed[sub.GroupID] = struct{}{}
+		if rate := sub.CurrentLockedRate(time.Now()); locked != nil && rate > 0 {
+			locked[sub.GroupID] = rate
+		}
 	}
 	return allowed, user.RestrictPublicGroups, nil
 }

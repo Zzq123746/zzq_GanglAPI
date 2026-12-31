@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
 	"github.com/Wei-Shaw/sub2api/ent/predicate"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // PaymentOrderUpdate is the builder for updating PaymentOrder entities.
@@ -383,6 +384,18 @@ func (_u *PaymentOrderUpdate) AddSubscriptionDays(v int) *PaymentOrderUpdate {
 // ClearSubscriptionDays clears the value of the "subscription_days" field.
 func (_u *PaymentOrderUpdate) ClearSubscriptionDays() *PaymentOrderUpdate {
 	_u.mutation.ClearSubscriptionDays()
+	return _u
+}
+
+// SetOrderOffer sets the "order_offer" field.
+func (_u *PaymentOrderUpdate) SetOrderOffer(v *domain.OrderOffer) *PaymentOrderUpdate {
+	_u.mutation.SetOrderOffer(v)
+	return _u
+}
+
+// ClearOrderOffer clears the value of the "order_offer" field.
+func (_u *PaymentOrderUpdate) ClearOrderOffer() *PaymentOrderUpdate {
+	_u.mutation.ClearOrderOffer()
 	return _u
 }
 
@@ -995,6 +1008,12 @@ func (_u *PaymentOrderUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if _u.mutation.SubscriptionDaysCleared() {
 		_spec.ClearField(paymentorder.FieldSubscriptionDays, field.TypeInt)
 	}
+	if value, ok := _u.mutation.OrderOffer(); ok {
+		_spec.SetField(paymentorder.FieldOrderOffer, field.TypeJSON, value)
+	}
+	if _u.mutation.OrderOfferCleared() {
+		_spec.ClearField(paymentorder.FieldOrderOffer, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.SubscriptionQuotaUsd(); ok {
 		_spec.SetField(paymentorder.FieldSubscriptionQuotaUsd, field.TypeFloat64, value)
 	}
@@ -1509,6 +1528,18 @@ func (_u *PaymentOrderUpdateOne) AddSubscriptionDays(v int) *PaymentOrderUpdateO
 // ClearSubscriptionDays clears the value of the "subscription_days" field.
 func (_u *PaymentOrderUpdateOne) ClearSubscriptionDays() *PaymentOrderUpdateOne {
 	_u.mutation.ClearSubscriptionDays()
+	return _u
+}
+
+// SetOrderOffer sets the "order_offer" field.
+func (_u *PaymentOrderUpdateOne) SetOrderOffer(v *domain.OrderOffer) *PaymentOrderUpdateOne {
+	_u.mutation.SetOrderOffer(v)
+	return _u
+}
+
+// ClearOrderOffer clears the value of the "order_offer" field.
+func (_u *PaymentOrderUpdateOne) ClearOrderOffer() *PaymentOrderUpdateOne {
+	_u.mutation.ClearOrderOffer()
 	return _u
 }
 
@@ -2150,6 +2181,12 @@ func (_u *PaymentOrderUpdateOne) sqlSave(ctx context.Context) (_node *PaymentOrd
 	}
 	if _u.mutation.SubscriptionDaysCleared() {
 		_spec.ClearField(paymentorder.FieldSubscriptionDays, field.TypeInt)
+	}
+	if value, ok := _u.mutation.OrderOffer(); ok {
+		_spec.SetField(paymentorder.FieldOrderOffer, field.TypeJSON, value)
+	}
+	if _u.mutation.OrderOfferCleared() {
+		_spec.ClearField(paymentorder.FieldOrderOffer, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.SubscriptionQuotaUsd(); ok {
 		_spec.SetField(paymentorder.FieldSubscriptionQuotaUsd, field.TypeFloat64, value)

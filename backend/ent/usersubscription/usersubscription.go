@@ -43,6 +43,8 @@ const (
 	FieldWeeklyUsageUsd = "weekly_usage_usd"
 	// FieldMonthlyUsageUsd holds the string denoting the monthly_usage_usd field in the database.
 	FieldMonthlyUsageUsd = "monthly_usage_usd"
+	// FieldRateTerms holds the string denoting the rate_terms field in the database.
+	FieldRateTerms = "rate_terms"
 	// FieldQuotaPacks holds the string denoting the quota_packs field in the database.
 	FieldQuotaPacks = "quota_packs"
 	// FieldAssignedBy holds the string denoting the assigned_by field in the database.
@@ -108,6 +110,7 @@ var Columns = []string{
 	FieldDailyUsageUsd,
 	FieldWeeklyUsageUsd,
 	FieldMonthlyUsageUsd,
+	FieldRateTerms,
 	FieldQuotaPacks,
 	FieldAssignedBy,
 	FieldAssignedAt,

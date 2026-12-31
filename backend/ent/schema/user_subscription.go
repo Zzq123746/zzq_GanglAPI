@@ -69,6 +69,7 @@ func (UserSubscription) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}).
 			Default(0),
 		// NULL retains the rolling monthly limit for time-based subscriptions.
+		field.JSON("rate_terms", []domain.RateTerm{}).Optional(),
 		field.JSON("quota_packs", []domain.SubscriptionQuotaPack{}).Optional(),
 
 		field.Int64("assigned_by").

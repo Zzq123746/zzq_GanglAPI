@@ -630,6 +630,16 @@ func DescriptionContainsFold(v string) predicate.Group {
 	return predicate.Group(sql.FieldContainsFold(FieldDescription, v))
 }
 
+// PurchaseOfferIsNil applies the IsNil predicate on the "purchase_offer" field.
+func PurchaseOfferIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldPurchaseOffer))
+}
+
+// PurchaseOfferNotNil applies the NotNil predicate on the "purchase_offer" field.
+func PurchaseOfferNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldPurchaseOffer))
+}
+
 // RateMultiplierEQ applies the EQ predicate on the "rate_multiplier" field.
 func RateMultiplierEQ(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldRateMultiplier, v))

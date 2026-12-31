@@ -116,8 +116,9 @@ export const adminPaymentAPI = {
   },
 
   /** Retry recharge for a failed order */
-  retryRecharge(id: number) {
-    return apiClient.post(`/admin/payment/orders/${id}/retry`)
+  retryRecharge(id: number, paidOnTime?: boolean) {
+    const url = `/admin/payment/orders/${id}/retry`
+    return apiClient.post(paidOnTime === undefined ? url : `${url}?paid_on_time=${paidOnTime}`)
   },
 
   resolvePackRefund(id: number, action: 'reject' | 'offline', receipt: string) {

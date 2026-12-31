@@ -412,6 +412,8 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	if p.IsSubscriptionBill && p.Subscription != nil && p.Cost.TotalCost > 0 {
 		cmd.SubscriptionID = &p.Subscription.ID
 		cmd.SubscriptionCost = p.Cost.ActualCost
+		cmd.SubscriptionPricing = &SubscriptionPricing{Base: p.Cost.TotalCost, Normal: p.Cost.ActualCost,
+			KeyQuota: p.APIKey.Quota > 0 && p.APIKeyService != nil, KeyWindow: p.APIKey.HasRateLimits() && p.APIKeyService != nil}
 	} else if p.Cost.ActualCost > 0 {
 		cmd.BalanceCost = p.Cost.ActualCost
 	}
@@ -447,6 +449,12 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		}
 		// The legacy path is only a fallback for standard billing. Simple mode
 		// must retain request-id deduplication and never bill other balances.
+		if cmd != nil && cmd.SubscriptionPricing != nil && p.Subscription != nil {
+			spend, parts := p.Subscription.NewMeter(time.Now()).Charge(cmd.SubscriptionPricing.Base, cmd.SubscriptionPricing.Normal)
+			if len(parts) > 0 {
+				applyRateCharges(usageLog, p.Cost, spend, parts)
+			}
+		}
 		postUsageBilling(ctx, p, deps)
 		return true, nil
 	}
@@ -463,6 +471,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, nil
 	}
 
+	if len(result.RateCharges) > 0 {
+		applyRateCharges(usageLog, p.Cost, result.SubscriptionCharged, result.RateCharges)
+	}
 	// Apply 可能在按用户合并的结算通道中排队，结算后的缓存同步使用独立的超时。
 	billingCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
@@ -475,6 +486,19 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 
 	finalizePostUsageBilling(billingCtx, p, deps, result)
 	return true, nil
+}
+
+func applyRateCharges(log *UsageLog, cost *CostBreakdown, charged float64, parts []RateCharge) {
+	cost.ActualCost = charged
+	if log != nil {
+		log.RateCharges = parts
+		log.ActualCost = charged
+		if len(parts) == 1 {
+			log.RateMultiplier = parts[0].Rate
+		} else if cost.TotalCost > 0 {
+			log.RateMultiplier = charged / cost.TotalCost
+		}
+	}
 }
 
 func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *billingDeps, result *UsageBillingApplyResult) {

@@ -585,6 +585,7 @@ export type GroupI18n = Record<string, GroupLocaleText>
 
 // 用户侧接口返回的 name / description 已由后端按请求语言（Accept-Language）选好
 export interface Group {
+  locked_rate?: number
   id: number
   name: string
   description: string | null
@@ -648,7 +649,15 @@ export interface Group {
   updated_at: string
 }
 
+export interface PurchaseOffer {
+  enabled: boolean
+  starts_at?: string
+  ends_at?: string
+  rate?: number
+}
+
 export interface AdminGroup extends Group {
+  purchase_offer?: PurchaseOffer
   // 管理端的 name / description 始终是原字段，各语言译文另放在 i18n 里
   i18n?: GroupI18n
   force_openai_fast: boolean
@@ -819,6 +828,7 @@ export interface UpdateApiKeyRequest {
 }
 
 export interface CreateGroupRequest {
+  purchase_offer?: PurchaseOffer
   name: string
   description?: string | null
   i18n?: GroupI18n
@@ -888,6 +898,7 @@ export interface CreateGroupRequest {
 }
 
 export interface UpdateGroupRequest {
+  purchase_offer?: PurchaseOffer
   name?: string
   description?: string | null
   i18n?: GroupI18n
@@ -1854,6 +1865,7 @@ export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
 export interface UsageLog {
+  rate_charges?: Array<{ order_id?: number; rate: number; base_usd: number; charged_usd: number }>
   id: number
   user_id: number
   api_key_id: number
@@ -2218,6 +2230,7 @@ export interface ChangePasswordRequest {
 // ==================== User Subscription Types ====================
 
 export interface SubscriptionQuotaPack {
+  locked_rate?: number
   pack_key?: string
   starts_at: string
   expires_at: string
@@ -2227,6 +2240,7 @@ export interface SubscriptionQuotaPack {
 }
 
 export interface UserSubscription {
+  locked_rate?: number
   pack_summary?: {
     amount_usd: number
     remaining_usd: number

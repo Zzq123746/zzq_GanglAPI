@@ -49,6 +49,8 @@ type UserSubscription struct {
 	WeeklyUsageUsd float64 `json:"weekly_usage_usd,omitempty"`
 	// MonthlyUsageUsd holds the value of the "monthly_usage_usd" field.
 	MonthlyUsageUsd float64 `json:"monthly_usage_usd,omitempty"`
+	// RateTerms holds the value of the "rate_terms" field.
+	RateTerms []domain.RateTerm `json:"rate_terms,omitempty"`
 	// QuotaPacks holds the value of the "quota_packs" field.
 	QuotaPacks []domain.SubscriptionQuotaPack `json:"quota_packs,omitempty"`
 	// AssignedBy holds the value of the "assigned_by" field.
@@ -125,7 +127,7 @@ func (*UserSubscription) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case usersubscription.FieldQuotaPacks:
+		case usersubscription.FieldRateTerms, usersubscription.FieldQuotaPacks:
 			values[i] = new([]byte)
 		case usersubscription.FieldDailyUsageUsd, usersubscription.FieldWeeklyUsageUsd, usersubscription.FieldMonthlyUsageUsd:
 			values[i] = new(sql.NullFloat64)
@@ -243,6 +245,14 @@ func (_m *UserSubscription) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field monthly_usage_usd", values[i])
 			} else if value.Valid {
 				_m.MonthlyUsageUsd = value.Float64
+			}
+		case usersubscription.FieldRateTerms:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field rate_terms", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.RateTerms); err != nil {
+					return fmt.Errorf("unmarshal field rate_terms: %w", err)
+				}
 			}
 		case usersubscription.FieldQuotaPacks:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -377,6 +387,9 @@ func (_m *UserSubscription) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("monthly_usage_usd=")
 	builder.WriteString(fmt.Sprintf("%v", _m.MonthlyUsageUsd))
+	builder.WriteString(", ")
+	builder.WriteString("rate_terms=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RateTerms))
 	builder.WriteString(", ")
 	builder.WriteString("quota_packs=")
 	builder.WriteString(fmt.Sprintf("%v", _m.QuotaPacks))

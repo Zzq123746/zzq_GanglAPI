@@ -15,12 +15,19 @@ import (
 var ErrUsageBillingRequestIDRequired = errors.New("usage billing request_id is required")
 var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerprint conflict")
 
+// SubscriptionPricing keeps unrounded amounts for per-grant settlement.
+type SubscriptionPricing struct {
+	Base, Normal        float64
+	KeyQuota, KeyWindow bool
+}
+
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
-	RequestID          string
-	APIKeyID           int64
-	RequestFingerprint string
-	RequestPayloadHash string
+	SubscriptionPricing *SubscriptionPricing
+	RequestID           string
+	APIKeyID            int64
+	RequestFingerprint  string
+	RequestPayloadHash  string
 
 	UserID              int64
 	AccountID           int64
@@ -168,6 +175,8 @@ type AccountQuotaState struct {
 }
 
 type UsageBillingApplyResult struct {
+	RateCharges          []RateCharge
+	SubscriptionCharged  float64
 	Applied              bool
 	APIKeyQuotaExhausted bool
 	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)

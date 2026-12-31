@@ -91,6 +91,7 @@ type APIKey struct {
 }
 
 type Group struct {
+	LockedRate     float64 `json:"locked_rate,omitempty"`
 	ID             int64   `json:"id"`
 	Name           string  `json:"name"`
 	Description    string  `json:"description"`
@@ -171,6 +172,7 @@ type Group struct {
 // AdminGroup 是管理员接口使用的 group DTO（包含敏感/内部字段）。
 // 注意：普通用户接口不得返回 model_routing/account_count/account_groups 等内部信息。
 type AdminGroup struct {
+	PurchaseOffer *domain.PurchaseOffer `json:"purchase_offer,omitempty"`
 	Group
 	// ForceOpenAIFast 是管理端请求策略，用户侧分组 DTO 无需暴露。
 	ForceOpenAIFast      bool `json:"force_openai_fast"`
@@ -603,12 +605,13 @@ type BatchUpdateRedeemCodesRequest struct {
 
 // UsageLog 是普通用户接口使用的 usage log DTO（不包含管理员字段）。
 type UsageLog struct {
-	ID        int64  `json:"id"`
-	UserID    int64  `json:"user_id"`
-	APIKeyID  int64  `json:"api_key_id"`
-	AccountID int64  `json:"account_id"`
-	RequestID string `json:"request_id"`
-	Model     string `json:"model"`
+	RateCharges []service.RateCharge `json:"rate_charges,omitempty"`
+	ID          int64                `json:"id"`
+	UserID      int64                `json:"user_id"`
+	APIKeyID    int64                `json:"api_key_id"`
+	AccountID   int64                `json:"account_id"`
+	RequestID   string               `json:"request_id"`
+	Model       string               `json:"model"`
 	// ResponseModel is the final model that actually answered the request. It is
 	// only populated for regular users when the record's channel enables
 	// features_config.expose_response_model and it differs from Model. The
@@ -773,12 +776,13 @@ type Setting struct {
 // Only grant amounts and dates are visible to subscribers. Order identifiers,
 // refund state and payment details stay internal.
 type SubscriptionQuotaPack struct {
-	PackKey   string     `json:"pack_key,omitempty"` // Admin only
-	StartsAt  time.Time  `json:"starts_at"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	ResetsAt  *time.Time `json:"resets_at,omitempty"`
-	AmountUSD float64    `json:"amount_usd"`
-	UsedUSD   float64    `json:"used_usd"`
+	LockedRate float64    `json:"locked_rate,omitempty"`
+	PackKey    string     `json:"pack_key,omitempty"` // Admin only
+	StartsAt   time.Time  `json:"starts_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	ResetsAt   *time.Time `json:"resets_at,omitempty"`
+	AmountUSD  float64    `json:"amount_usd"`
+	UsedUSD    float64    `json:"used_usd"`
 }
 
 type SubscriptionPackSummary struct {
@@ -788,6 +792,7 @@ type SubscriptionPackSummary struct {
 }
 
 type UserSubscription struct {
+	LockedRate  float64                  `json:"locked_rate,omitempty"`
 	PackSummary *SubscriptionPackSummary `json:"pack_summary,omitempty"`
 	ID          int64                    `json:"id"`
 	UserID      int64                    `json:"user_id"`

@@ -616,6 +616,11 @@
           />
           <p class="input-hint">{{ t("admin.groups.rateMultiplierHint") }}</p>
         </div>
+        <PurchaseOfferFields
+          v-if="createForm.subscription_type === 'subscription'"
+          v-model="createForm.purchase_offer"
+          :normal-rate="Number(createForm.rate_multiplier)"
+        />
         <div>
           <label class="input-label">{{ t("admin.groups.form.rpmLimit") }}</label>
           <input
@@ -2221,6 +2226,11 @@
             data-tour="group-form-multiplier"
           />
         </div>
+        <PurchaseOfferFields
+          v-if="editForm.subscription_type === 'subscription'"
+          v-model="editForm.purchase_offer"
+          :normal-rate="Number(editForm.rate_multiplier)"
+        />
         <div>
           <label class="input-label">{{ t("admin.groups.form.rpmLimit") }}</label>
           <input
@@ -4214,6 +4224,8 @@
 </template>
 
 <script setup lang="ts">
+import PurchaseOfferFields from "@/components/admin/group/PurchaseOfferFields.vue";
+import type { PurchaseOffer } from "@/types";
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "@/stores/app";
@@ -4937,6 +4949,7 @@ const createForm = reactive({
   audio_tts_price_per_million_chars: null as number | null,
   audio_stt_price_per_hour: null as number | null,
   // 高峰时段倍率配置
+  purchase_offer: undefined as PurchaseOffer | undefined,
   peak_rate_enabled: false,
   peak_start: "",
   peak_end: "",
@@ -5306,6 +5319,7 @@ const editForm = reactive({
   audio_tts_price_per_million_chars: null as number | null,
   audio_stt_price_per_hour: null as number | null,
   // 高峰时段倍率配置
+  purchase_offer: undefined as PurchaseOffer | undefined,
   peak_rate_enabled: false,
   peak_start: "",
   peak_end: "",
@@ -5788,6 +5802,7 @@ const closeCreateModal = () => {
   createForm.audio_tts_price_per_million_chars = null;
   createForm.audio_stt_price_per_hour = null;
   createForm.peak_rate_enabled = false;
+  createForm.purchase_offer = undefined;
   createForm.peak_start = "";
   createForm.peak_end = "";
   createForm.peak_rate_multiplier = 1.0;
@@ -6051,6 +6066,7 @@ const handleEdit = async (group: AdminGroup) => {
   );
   editForm.platform = group.platform;
   editForm.rate_multiplier = group.rate_multiplier;
+  editForm.purchase_offer = group.purchase_offer ? { ...group.purchase_offer } : undefined;
   editForm.is_exclusive = group.is_exclusive;
   editForm.status = group.status;
   editForm.subscription_type = group.subscription_type || "standard";

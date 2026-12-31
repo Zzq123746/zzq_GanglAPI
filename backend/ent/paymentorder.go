@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // PaymentOrder is the model entity for the PaymentOrder schema.
@@ -57,6 +58,8 @@ type PaymentOrder struct {
 	SubscriptionGroupID *int64 `json:"subscription_group_id,omitempty"`
 	// SubscriptionDays holds the value of the "subscription_days" field.
 	SubscriptionDays *int `json:"subscription_days,omitempty"`
+	// OrderOffer holds the value of the "order_offer" field.
+	OrderOffer *domain.OrderOffer `json:"order_offer,omitempty"`
 	// SubscriptionQuotaUsd holds the value of the "subscription_quota_usd" field.
 	SubscriptionQuotaUsd *float64 `json:"subscription_quota_usd,omitempty"`
 	// ProviderInstanceID holds the value of the "provider_instance_id" field.
@@ -132,7 +135,7 @@ func (*PaymentOrder) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case paymentorder.FieldProviderSnapshot:
+		case paymentorder.FieldOrderOffer, paymentorder.FieldProviderSnapshot:
 			values[i] = new([]byte)
 		case paymentorder.FieldForceRefund:
 			values[i] = new(sql.NullBool)
@@ -285,6 +288,14 @@ func (_m *PaymentOrder) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.SubscriptionDays = new(int)
 				*_m.SubscriptionDays = int(value.Int64)
+			}
+		case paymentorder.FieldOrderOffer:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field order_offer", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.OrderOffer); err != nil {
+					return fmt.Errorf("unmarshal field order_offer: %w", err)
+				}
 			}
 		case paymentorder.FieldSubscriptionQuotaUsd:
 			if value, ok := values[i].(*sql.NullFloat64); !ok {
@@ -544,6 +555,9 @@ func (_m *PaymentOrder) String() string {
 		builder.WriteString("subscription_days=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("order_offer=")
+	builder.WriteString(fmt.Sprintf("%v", _m.OrderOffer))
 	builder.WriteString(", ")
 	if v := _m.SubscriptionQuotaUsd; v != nil {
 		builder.WriteString("subscription_quota_usd=")

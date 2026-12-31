@@ -154,9 +154,10 @@ func (h *ModelPlazaHandler) visibleGroups(c *gin.Context) ([]modelPlazaGroup, er
 	// allowedGroups == nil 表示匿名；登录用户恒为非 nil（可能为空集合）。
 	var allowedGroups map[int64]struct{}
 	var restrictPublicGroups bool
+	locked := make(map[int64]float64)
 	var userRates map[int64]float64
 	if authed {
-		allowedGroups, restrictPublicGroups, err = h.apiKeyService.GetUserGroupVisibility(c.Request.Context(), subject.UserID)
+		allowedGroups, restrictPublicGroups, err = h.apiKeyService.GroupVisibilityWithRates(c.Request.Context(), subject.UserID, locked)
 		if err != nil {
 			// 可见性数据拿不到时不能静默降级成匿名视图（会错漏专属分组），直接报错。
 			return nil, err
@@ -170,6 +171,16 @@ func (h *ModelPlazaHandler) visibleGroups(c *gin.Context) ([]modelPlazaGroup, er
 	}
 
 	visible := filterPlazaVisibleGroups(groups, allowedGroups, restrictPublicGroups)
+	for i := range visible {
+		if rate := locked[visible[i].ID]; rate > 0 {
+			g := &visible[i]
+			g.RateMultiplier = rate
+			g.PeakRateEnabled = false
+			g.ImageRateIndependent = false
+			g.VideoRateIndependent = false
+			delete(userRates, g.ID)
+		}
+	}
 
 	// 广场可匿名访问，分组文案随请求语言变化，提示中间缓存按语言区分。
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。

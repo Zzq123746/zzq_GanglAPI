@@ -15,7 +15,13 @@ type OpenAIMessagesDispatchModelConfig = domain.OpenAIMessagesDispatchModelConfi
 type GroupCodexModelsManifestConfig = domain.GroupCodexModelsManifestConfig
 type ReasoningEffortMapping = domain.ReasoningEffortMapping
 
+type PurchaseOffer = domain.PurchaseOffer
+type OrderOffer = domain.OrderOffer
+
 type Group struct {
+	LockedRate float64 // User-facing projection only, never stored on the group.
+
+	PurchaseOffer  *domain.PurchaseOffer
 	ID             int64
 	Name           string
 	Description    string

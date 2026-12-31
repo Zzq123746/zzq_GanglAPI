@@ -190,6 +190,12 @@ func (_c *UserSubscriptionCreate) SetNillableMonthlyUsageUsd(v *float64) *UserSu
 	return _c
 }
 
+// SetRateTerms sets the "rate_terms" field.
+func (_c *UserSubscriptionCreate) SetRateTerms(v []domain.RateTerm) *UserSubscriptionCreate {
+	_c.mutation.SetRateTerms(v)
+	return _c
+}
+
 // SetQuotaPacks sets the "quota_packs" field.
 func (_c *UserSubscriptionCreate) SetQuotaPacks(v []domain.SubscriptionQuotaPack) *UserSubscriptionCreate {
 	_c.mutation.SetQuotaPacks(v)
@@ -479,6 +485,10 @@ func (_c *UserSubscriptionCreate) createSpec() (*UserSubscription, *sqlgraph.Cre
 	if value, ok := _c.mutation.MonthlyUsageUsd(); ok {
 		_spec.SetField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
 		_node.MonthlyUsageUsd = value
+	}
+	if value, ok := _c.mutation.RateTerms(); ok {
+		_spec.SetField(usersubscription.FieldRateTerms, field.TypeJSON, value)
+		_node.RateTerms = value
 	}
 	if value, ok := _c.mutation.QuotaPacks(); ok {
 		_spec.SetField(usersubscription.FieldQuotaPacks, field.TypeJSON, value)
@@ -806,6 +816,24 @@ func (u *UserSubscriptionUpsert) UpdateMonthlyUsageUsd() *UserSubscriptionUpsert
 // AddMonthlyUsageUsd adds v to the "monthly_usage_usd" field.
 func (u *UserSubscriptionUpsert) AddMonthlyUsageUsd(v float64) *UserSubscriptionUpsert {
 	u.Add(usersubscription.FieldMonthlyUsageUsd, v)
+	return u
+}
+
+// SetRateTerms sets the "rate_terms" field.
+func (u *UserSubscriptionUpsert) SetRateTerms(v []domain.RateTerm) *UserSubscriptionUpsert {
+	u.Set(usersubscription.FieldRateTerms, v)
+	return u
+}
+
+// UpdateRateTerms sets the "rate_terms" field to the value that was provided on create.
+func (u *UserSubscriptionUpsert) UpdateRateTerms() *UserSubscriptionUpsert {
+	u.SetExcluded(usersubscription.FieldRateTerms)
+	return u
+}
+
+// ClearRateTerms clears the value of the "rate_terms" field.
+func (u *UserSubscriptionUpsert) ClearRateTerms() *UserSubscriptionUpsert {
+	u.SetNull(usersubscription.FieldRateTerms)
 	return u
 }
 
@@ -1148,6 +1176,27 @@ func (u *UserSubscriptionUpsertOne) AddMonthlyUsageUsd(v float64) *UserSubscript
 func (u *UserSubscriptionUpsertOne) UpdateMonthlyUsageUsd() *UserSubscriptionUpsertOne {
 	return u.Update(func(s *UserSubscriptionUpsert) {
 		s.UpdateMonthlyUsageUsd()
+	})
+}
+
+// SetRateTerms sets the "rate_terms" field.
+func (u *UserSubscriptionUpsertOne) SetRateTerms(v []domain.RateTerm) *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.SetRateTerms(v)
+	})
+}
+
+// UpdateRateTerms sets the "rate_terms" field to the value that was provided on create.
+func (u *UserSubscriptionUpsertOne) UpdateRateTerms() *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.UpdateRateTerms()
+	})
+}
+
+// ClearRateTerms clears the value of the "rate_terms" field.
+func (u *UserSubscriptionUpsertOne) ClearRateTerms() *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.ClearRateTerms()
 	})
 }
 
@@ -1667,6 +1716,27 @@ func (u *UserSubscriptionUpsertBulk) AddMonthlyUsageUsd(v float64) *UserSubscrip
 func (u *UserSubscriptionUpsertBulk) UpdateMonthlyUsageUsd() *UserSubscriptionUpsertBulk {
 	return u.Update(func(s *UserSubscriptionUpsert) {
 		s.UpdateMonthlyUsageUsd()
+	})
+}
+
+// SetRateTerms sets the "rate_terms" field.
+func (u *UserSubscriptionUpsertBulk) SetRateTerms(v []domain.RateTerm) *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.SetRateTerms(v)
+	})
+}
+
+// UpdateRateTerms sets the "rate_terms" field to the value that was provided on create.
+func (u *UserSubscriptionUpsertBulk) UpdateRateTerms() *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.UpdateRateTerms()
+	})
+}
+
+// ClearRateTerms clears the value of the "rate_terms" field.
+func (u *UserSubscriptionUpsertBulk) ClearRateTerms() *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.ClearRateTerms()
 	})
 }
 

@@ -77,7 +77,9 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		}
 	}
 
-	if err := applyUsageBillingBatchSubscriptions(ctx, tx, cmds, applied); err != nil {
+	// Never mutate caller commands. A failed batch can be retried one by one.
+	cmds = append([]*service.UsageBillingCommand(nil), cmds...)
+	if err := applyUsageBillingBatchSubscriptions(ctx, tx, cmds, applied, outcomes); err != nil {
 		return nil, err
 	}
 	if err := applyUsageBillingBatchBalance(ctx, tx, userID, cmds, applied, outcomes); err != nil {
@@ -324,15 +326,26 @@ func groupUsageBillingAmounts(cmds []*service.UsageBillingCommand, applied []boo
 	return groups, ids
 }
 
-func applyUsageBillingBatchSubscriptions(ctx context.Context, tx *sql.Tx, cmds []*service.UsageBillingCommand, applied []bool) error {
+func applyUsageBillingBatchSubscriptions(ctx context.Context, tx *sql.Tx, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {
 	groups, ids := groupUsageBillingAmounts(cmds, applied, func(cmd *service.UsageBillingCommand) (int64, float64, bool) {
 		if cmd.SubscriptionID == nil {
 			return 0, 0, false
 		}
+		if cmd.SubscriptionPricing != nil {
+			return *cmd.SubscriptionID, cmd.SubscriptionPricing.Base, true
+		}
 		return *cmd.SubscriptionID, cmd.SubscriptionCost, true
 	})
 	for _, id := range ids {
-		if err := incrementUsageBillingSubscription(ctx, tx, id, groups[id].sum.InexactFloat64()); err != nil {
+		var batch []*service.UsageBillingCommand
+		var results []*service.UsageBillingApplyResult
+		for _, idx := range groups[id].indexes {
+			c := *cmds[idx]
+			cmds[idx] = &c
+			batch = append(batch, &c)
+			results = append(results, outcomes[idx].Result)
+		}
+		if err := settleSubscription(ctx, tx, id, batch, results); err != nil {
 			return err
 		}
 	}

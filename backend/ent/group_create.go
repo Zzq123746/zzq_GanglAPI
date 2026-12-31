@@ -98,6 +98,12 @@ func (_c *GroupCreate) SetI18n(v domain.GroupI18n) *GroupCreate {
 	return _c
 }
 
+// SetPurchaseOffer sets the "purchase_offer" field.
+func (_c *GroupCreate) SetPurchaseOffer(v *domain.PurchaseOffer) *GroupCreate {
+	_c.mutation.SetPurchaseOffer(v)
+	return _c
+}
+
 // SetRateMultiplier sets the "rate_multiplier" field.
 func (_c *GroupCreate) SetRateMultiplier(v float64) *GroupCreate {
 	_c.mutation.SetRateMultiplier(v)
@@ -1538,6 +1544,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldI18n, field.TypeJSON, value)
 		_node.I18n = value
 	}
+	if value, ok := _c.mutation.PurchaseOffer(); ok {
+		_spec.SetField(group.FieldPurchaseOffer, field.TypeJSON, value)
+		_node.PurchaseOffer = value
+	}
 	if value, ok := _c.mutation.RateMultiplier(); ok {
 		_spec.SetField(group.FieldRateMultiplier, field.TypeFloat64, value)
 		_node.RateMultiplier = value
@@ -2019,6 +2029,24 @@ func (u *GroupUpsert) SetI18n(v domain.GroupI18n) *GroupUpsert {
 // UpdateI18n sets the "i18n" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateI18n() *GroupUpsert {
 	u.SetExcluded(group.FieldI18n)
+	return u
+}
+
+// SetPurchaseOffer sets the "purchase_offer" field.
+func (u *GroupUpsert) SetPurchaseOffer(v *domain.PurchaseOffer) *GroupUpsert {
+	u.Set(group.FieldPurchaseOffer, v)
+	return u
+}
+
+// UpdatePurchaseOffer sets the "purchase_offer" field to the value that was provided on create.
+func (u *GroupUpsert) UpdatePurchaseOffer() *GroupUpsert {
+	u.SetExcluded(group.FieldPurchaseOffer)
+	return u
+}
+
+// ClearPurchaseOffer clears the value of the "purchase_offer" field.
+func (u *GroupUpsert) ClearPurchaseOffer() *GroupUpsert {
+	u.SetNull(group.FieldPurchaseOffer)
 	return u
 }
 
@@ -3195,6 +3223,27 @@ func (u *GroupUpsertOne) SetI18n(v domain.GroupI18n) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateI18n() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateI18n()
+	})
+}
+
+// SetPurchaseOffer sets the "purchase_offer" field.
+func (u *GroupUpsertOne) SetPurchaseOffer(v *domain.PurchaseOffer) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetPurchaseOffer(v)
+	})
+}
+
+// UpdatePurchaseOffer sets the "purchase_offer" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdatePurchaseOffer() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdatePurchaseOffer()
+	})
+}
+
+// ClearPurchaseOffer clears the value of the "purchase_offer" field.
+func (u *GroupUpsertOne) ClearPurchaseOffer() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearPurchaseOffer()
 	})
 }
 
@@ -4711,6 +4760,27 @@ func (u *GroupUpsertBulk) SetI18n(v domain.GroupI18n) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateI18n() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateI18n()
+	})
+}
+
+// SetPurchaseOffer sets the "purchase_offer" field.
+func (u *GroupUpsertBulk) SetPurchaseOffer(v *domain.PurchaseOffer) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetPurchaseOffer(v)
+	})
+}
+
+// UpdatePurchaseOffer sets the "purchase_offer" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdatePurchaseOffer() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdatePurchaseOffer()
+	})
+}
+
+// ClearPurchaseOffer clears the value of the "purchase_offer" field.
+func (u *GroupUpsertBulk) ClearPurchaseOffer() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearPurchaseOffer()
 	})
 }
 
