@@ -20,4 +20,11 @@ if [ "${1#-}" != "$1" ]; then
     set -- /app/sub2api "$@"
 fi
 
+# Chromium and FFmpeg can outlive the render worker. Reap orphaned
+# descendants without competing with the Go supervisor for its workers.
+# With Docker's --init, PID 1 already performs this job.
+if [ "$$" -eq 1 ]; then
+    exec /sbin/tini -- "$@"
+fi
+
 exec "$@"

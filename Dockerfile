@@ -121,6 +121,7 @@ RUN apk add --no-cache \
     ca-certificates \
     tzdata \
     chromium ffmpeg nodejs font-noto-cjk \
+    tini \
     su-exec \
     libpq \
     zstd-libs \

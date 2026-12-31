@@ -83,6 +83,10 @@ sudo journalctl -u gangl-updater -n 100 --no-pager
 
 已有站点需要同时升级应用和宿主机更新服务。使用同一发布页中的 `gangl-updater.tar.gz` 和 `gangl-updater.sha256`，在空目录校验并解压后执行 `python3 install.py`。安装器保留原有设置并启动一次资源检查。若面板没有数据，先核对下方定时器和服务日志。
 
+旧版守护脚本即使定时器正常，也可能只写入宿主机的 `disk-status.json`。升级后可用 `docker exec sub2api ls -l /run/gangl-updater/resources.json` 在应用容器内检查采集文件。宿主机上的对应目录由 `/etc/gangl-updater/config.json` 的 `bridge` 字段指定。
+
+鹈鹕渲染结束后，应用镜像会通过 Tini 回收失去父进程的 Chromium 和 FFmpeg 子进程。已有 Docker init 的容器继续使用原有配置。更新应用镜像并替换容器后，执行 `docker exec sub2api cat /proc/1/comm` 可以看到 `tini` 或 `docker-init`。安装宿主机更新服务不会替换正在运行的旧应用镜像。
+
 #### 保护措施
 
 - 宿主机每 5 分钟检查系统、Docker、备份、PostgreSQL、WAL、应用和 Redis 所在文件系统。按实际挂载位置识别目录及命名卷。使用率达到 80% 预警，达到 90% 严重告警。数据库容器停止会触发严重告警，读不到数据目录会提示检查。
