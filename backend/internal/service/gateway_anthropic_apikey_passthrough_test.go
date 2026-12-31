@@ -1647,19 +1647,23 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_StreamingTimeoutAfterClientDi
 		Body:       pr,
 	}
 
+	// Leave the upstream open until the handler times out. Its first tick can
+	// arrive less than one full interval after the scanner read the first line.
+	// Close only as a failsafe if the timeout stops working.
+	failsafe := time.AfterFunc(5*time.Second, func() { _ = pw.Close() })
+	defer failsafe.Stop()
+	defer func() { _ = pw.Close() }()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		_, _ = pw.Write([]byte(`data: {"type":"message_start","message":{"usage":{"input_tokens":9}}}` + "\n"))
-		// 保持上游连接静默，触发数据间隔超时分支。
-		time.Sleep(1500 * time.Millisecond)
-		_ = pw.Close()
 	}()
 
 	result, err := svc.handleStreamingResponseAnthropicAPIKeyPassthrough(context.Background(), resp, c, &Account{ID: 7}, time.Now(), "claude-3-7-sonnet-20250219")
 	_ = pr.Close()
 	<-done
 
+	require.True(t, failsafe.Stop(), "handler must time out before upstream closes")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "stream usage incomplete after timeout")
 	require.NotNil(t, result)

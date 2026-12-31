@@ -1303,10 +1303,10 @@ func TestShouldAutoPauseGrokAccountByQuota(t *testing.T) {
 		},
 	}
 
+	// Run immediately after constructing the snapshots so waiting for a
+	// parallel test slot cannot expire the 30-second retry window.
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 			account := &Account{
 				Platform: PlatformGrok,
 				Type:     AccountTypeOAuth,
