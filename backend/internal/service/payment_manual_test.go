@@ -149,7 +149,7 @@ func TestManualCheckoutUsesCollectionInsteadOfExistingGateway(t *testing.T) {
 	for _, method := range []string{payment.TypeAlipay, payment.TypeWxpay} {
 		result, err := svc.CreateOrder(ctx, CreateOrderRequest{UserID: user.ID, Amount: 50, PaymentType: method, OrderType: payment.OrderTypeBalance, SrcHost: "example.test", IsMobile: true})
 		require.NoError(t, err)
-		require.Regexp(t, `^ganglapi_[0-9]{8}[A-Za-z0-9]{8}$`, result.OutTradeNo)
+		require.Regexp(t, `^GGA[0-9]{6}[A-Za-z0-9]{8}$`, result.OutTradeNo)
 		require.Equal(t, "manual", result.PaymentMode)
 		require.Empty(t, result.PayURL)
 		require.Equal(t, 50.0, result.PayAmount)
