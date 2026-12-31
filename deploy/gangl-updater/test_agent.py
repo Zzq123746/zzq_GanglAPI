@@ -236,7 +236,7 @@ class AgentTests(unittest.TestCase):
     def test_failed_first_install_still_starts_service_for_retry(self):
         config_path = self.agent.state_dir / "config.json"
         atomic_json(config_path, self.config)
-        with patch("install.Updater") as constructor, patch("install.subprocess.run") as command:
+        with patch("install.Updater") as constructor, patch("install.install_units"), patch("install.subprocess.run") as command:
             constructor.return_value.state_dir = self.agent.state_dir
             constructor.return_value.status = {"state": "failed", "message": "Registry unavailable"}
             with self.assertRaisesRegex(SystemExit, "Registry unavailable"):

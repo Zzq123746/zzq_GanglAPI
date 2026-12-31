@@ -1,0 +1,12 @@
+[Unit]
+Description=GanglAPI VPS resource monitor and Docker cleanup
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+TimeoutStartSec=5min
+EnvironmentFile=-/etc/gangl-updater/environment
+ExecStart=/usr/bin/python3 /opt/gangl-updater/disk_guard.py --config /etc/gangl-updater/config.json

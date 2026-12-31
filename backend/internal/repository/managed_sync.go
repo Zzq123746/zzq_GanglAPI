@@ -32,8 +32,9 @@ func (c *githubReleaseClient) ManagedSyncInterval() time.Duration {
 	if c.updateGitHubToken != "" {
 		return time.Minute
 	}
-	// Up to 3 requests per snapshot. Reserve capacity for the host agent.
-	return 7 * time.Minute
+	// Up to 3 requests per snapshot. The host agent also checks GitHub every
+	// five minutes, so keep anonymous app polling below the API rate limit.
+	return 15 * time.Minute
 }
 
 func (c *githubReleaseClient) readCloud(ctx context.Context, path string, target any) error {

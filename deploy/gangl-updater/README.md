@@ -41,7 +41,7 @@ sudo python3 deploy/gangl-updater/install.py --container sub2api --postgres-cont
 
 GHCR 首次创建的镜像可能为私有。可在 GitHub 个人主页 → Packages → ganglapi → Package settings 将镜像设为 Public；若保留私有，则在 VPS 用 root 运行 docker login ghcr.io，配置具有 read:packages 权限的令牌。源码仓库若为私有，还需为安装器提供具有该仓库 Contents 读取权限的 GANGL_GITHUB_TOKEN。长期使用时在 /etc/gangl-updater/environment 设置该变量，文件权限保持 600。令牌不应进入源码、聊天或截图。
 
-安装完成后，在网站管理员版本菜单刷新。更新来源显示为 GanglAPI 发布版本时，即可使用按钮。
+安装完成后，在网站管理员版本菜单刷新。更新来源显示为 GanglAPI 发布版本时，即可使用按钮。安装器同时启用 `gangl-disk-guard.timer`，每小时检查 VPS 磁盘、内存和 Swap，限制 Docker 日志，并清理超过 7 天且没有被任何容器引用的旧 Docker 镜像和构建缓存。
 
 首次安装如果下载失败，完成网络或镜像权限配置后，可以重新执行同一安装命令。已有部署设置会保留。
 
@@ -51,6 +51,8 @@ GHCR 首次创建的镜像可能为私有。可在 GitHub 个人主页 → Packa
 - 新的官方版本能够自动合并且通过测试时会生成本站版本。
 - 同一个 Sub2API 版本下的定制改动也会形成新发布，使用镜像摘要和递增发布编号区分。
 - VPS 每五分钟检查本站的新发布；更新面板每两秒同步安装进度。
+- `gangl-disk-guard.timer` 每小时运行一次。磁盘使用率达到 80% 写入 warning，达到 90% 写入 critical，内存剩余低于 10% 或 Swap 使用率达到 70% 写入 warning。状态变化或重复告警周期到达时记录一次通知。Docker 清理只处理未被任何容器引用且超过保留期限的镜像和构建缓存，不删除 PostgreSQL、Redis 或应用数据卷。
+- 单个 Docker 容器日志默认超过 100 MiB 时自动截断，防止日志持续占满磁盘。数据库卷会在磁盘或内存告警时记录体积，数据库内容不会被自动删除。
 - 更新中页面可能短暂断开，更新面板会重新连接。浏览器关闭不会取消 VPS 更新。
 - 使用 root 拥有的 systemd 服务操作 Docker。应用容器仅挂载通信目录，不能访问 Docker socket。
 
@@ -67,13 +69,33 @@ sudo journalctl -u gangl-updater -n 100 --no-pager
 
 ## 更新中心与备用检测
 
-在管理员版本菜单查看已安装的镜像版本、Sub2API 官方正式版和 VPS 最近确认的 GanglAPI 发布包。镜像从本版起带有 `-r` 发布编号。旧镜像没有编号时只显示基础版本。应用在管理员访问时读取 GitHub 云端运行记录，匿名访问缓存 7 分钟，配置可读取 Actions 的 `UPDATE_GITHUB_TOKEN` 后缓存 1 分钟。云端状态仅供查看，安装资格由宿主服务确认。云端任务失败、检测延迟、冲突草稿和接口异常会在管理员页面提示。页面关闭时不会发出站内弹窗。
+在管理员版本菜单查看已安装的镜像版本、Sub2API 官方正式版和 VPS 最近确认的 GanglAPI 发布包。镜像从本版起带有 `-r` 发布编号。旧镜像没有编号时只显示基础版本。应用在管理员访问时读取 GitHub 云端运行记录，匿名访问缓存 15 分钟，配置可读取 Actions 的 `UPDATE_GITHUB_TOKEN` 后缓存 1 分钟。云端状态仅供查看，安装资格由宿主服务确认。云端任务失败、检测延迟、冲突草稿和接口异常会在管理员页面提示。页面关闭时不会发出站内弹窗。
 
 每次 main 发布成功后还会复查官方版本。验证期间 main 有新提交时，机器人将新提交合并回自己的升级分支，重新验证新的提交。互不重叠的相邻替换可包含新增行。冲突涉及同一段逻辑时会停止自动合并，保留分支供检查。
 
 ### 升级现有 VPS 服务
 
 网页更新只替换应用镜像。独立检测和数据库恢复命令由宿主服务提供。已有部署请在空闲时按上方下载步骤校验并解包，在解包目录以 root 运行 `python3 install.py`，省略 `--update-now`。安装器保留已有配置并重启服务。无需重复安装应用。
+
+磁盘保护默认保留 7 天的旧镜像，阈值和检查路径可以写入 `/etc/gangl-updater/environment`，然后重新安装更新服务或重启定时器。
+
+```sh
+GANGL_DISK_WARN_PERCENT=80
+GANGL_DISK_CRITICAL_PERCENT=90
+GANGL_DISK_IMAGE_RETENTION_DAYS=7
+GANGL_DOCKER_LOG_MAX_MB=100
+# 可选。每次告警状态变化时向 HTTP(S) 地址发送 JSON。
+# GANGL_DISK_ALERT_WEBHOOK_URL=https://example.invalid/disk-alert
+```
+
+查看状态和日志：
+
+```sh
+systemctl status gangl-disk-guard.timer
+systemctl start gangl-disk-guard.service
+journalctl -u gangl-disk-guard.service -n 100 --no-pager
+cat /var/lib/gangl-updater/disk-status.json
+```
 
 升级服务每 15 分钟独立检查一次官方正式版。若需要在 GitHub 调度延迟时自动补触发，请在 VPS 的 `/etc/gangl-updater/environment` 中单独配置 `GANGL_SYNC_DISPATCH_TOKEN`，文件限 root 读取。使用仅限本仓库的细粒度令牌，授予 [Actions 写权限](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)。保持原有只读令牌不变。不要把此令牌放到应用容器或浏览器。配置完成后在无更新任务时运行 `systemctl restart gangl-updater`。
 

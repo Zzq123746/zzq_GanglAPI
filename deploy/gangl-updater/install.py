@@ -18,14 +18,21 @@ def run(args):
 
 
 def install_programs(directory):
-    for name in ("agent.py", "install.py"):
+    for name in ("agent.py", "install.py", "disk_guard.py", "gangl-disk-guard.service", "gangl-disk-guard.timer"):
         target = directory / name
         staged = directory / (name + ".new")
         shutil.copy2(Path(__file__).with_name(name), staged)
         os.replace(staged, target)
 
 
+def install_units():
+    root = Path(__file__).resolve().parent
+    shutil.copy2(root / "gangl-disk-guard.service", "/etc/systemd/system/gangl-disk-guard.service")
+    shutil.copy2(root / "gangl-disk-guard.timer", "/etc/systemd/system/gangl-disk-guard.timer")
+
+
 def enable_service(config_path, update_now):
+    install_units()
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     try:
         if update_now:
@@ -47,6 +54,8 @@ def enable_service(config_path, update_now):
                     raise SystemExit(updater.status["message"])
     finally:
         # A failed bootstrap remains retryable and does not leave the worker off.
+        subprocess.run(["systemctl", "enable", "--now", "gangl-disk-guard.timer"], check=True)
+        subprocess.run(["systemctl", "start", "gangl-disk-guard.service"], check=False)
         subprocess.run(["systemctl", "enable", "--now", "gangl-updater"], check=True)
 
 

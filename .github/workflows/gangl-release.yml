@@ -122,7 +122,7 @@ jobs:
               "image_digest": os.environ["IMAGE_DIGEST"],
           }, indent=2) + "\n")
           PY
-          tar -czf gangl-updater.tar.gz -C deploy/gangl-updater agent.py install.py README.md
+          tar -czf gangl-updater.tar.gz -C deploy/gangl-updater agent.py install.py disk_guard.py gangl-disk-guard.service gangl-disk-guard.timer README.md
           sha256sum gangl-updater.tar.gz > gangl-updater.sha256
           git archive --format=zip --output=gangl-pool-monitor.zip HEAD:extensions/pool-monitor
           gh release create "$RELEASE_TAG" gangl-update.json gangl-updater.tar.gz gangl-updater.sha256 gangl-pool-monitor.zip --target "$GITHUB_SHA" --title "GanglAPI v$RELEASE_VERSION-r$GITHUB_RUN_NUMBER" --generate-notes
