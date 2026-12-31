@@ -21,6 +21,20 @@ func TestPurchaseOfferSettlement(t *testing.T) {
 	g := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformOpenAI, SubscriptionType: service.SubscriptionTypeSubscription, RateMultiplier: 1})
 	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, GroupID: &g.ID, Key: "sk-" + uuid.NewString(), Name: "offer", Quota: 100})
 	sub := mustCreateSubscription(t, client, &service.UserSubscription{UserID: user.ID, GroupID: g.ID})
+	t.Cleanup(func() {
+		for _, row := range []struct {
+			query string
+			id    int64
+		}{
+			{`DELETE FROM user_subscriptions WHERE id=$1`, sub.ID},
+			{`DELETE FROM api_keys WHERE id=$1`, key.ID},
+			{`DELETE FROM groups WHERE id=$1`, g.ID},
+			{`DELETE FROM users WHERE id=$1`, user.ID},
+		} {
+			_, err := integrationDB.ExecContext(ctx, row.query, row.id)
+			require.NoError(t, err)
+		}
+	})
 	now := time.Now().UTC()
 	setPacks := func() {
 		err := client.UserSubscription.UpdateOneID(sub.ID).SetQuotaPacks([]service.SubscriptionQuotaPack{
@@ -74,8 +88,26 @@ func TestPurchaseOfferStorageAndReview(t *testing.T) {
 	ctx := context.Background()
 	client := testEntClient(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	var userID, orderID, keyID, accountID, usageLogID int64
 	offer := service.PurchaseOffer{Enabled: true, Rate: .8, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour)}
 	group := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformOpenAI, SubscriptionType: service.SubscriptionTypeSubscription, RateMultiplier: 1})
+	t.Cleanup(func() {
+		for _, row := range []struct {
+			query string
+			id    int64
+		}{
+			{`DELETE FROM usage_logs WHERE id=$1`, usageLogID},
+			{`DELETE FROM payment_audit_logs WHERE order_id=$1::text`, orderID},
+			{`DELETE FROM payment_orders WHERE id=$1`, orderID},
+			{`DELETE FROM api_keys WHERE id=$1`, keyID},
+			{`DELETE FROM accounts WHERE id=$1`, accountID},
+			{`DELETE FROM groups WHERE id=$1`, group.ID},
+			{`DELETE FROM users WHERE id=$1`, userID},
+		} {
+			_, err := integrationDB.ExecContext(ctx, row.query, row.id)
+			require.NoError(t, err)
+		}
+	})
 	groups := NewGroupRepository(client, integrationDB)
 	stored, err := groups.GetByID(ctx, group.ID)
 	require.NoError(t, err)
@@ -85,12 +117,14 @@ func TestPurchaseOfferStorageAndReview(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &offer, stored.PurchaseOffer)
 	user := mustCreateUser(t, client, &service.User{Email: uuid.NewString() + "@example.test", PasswordHash: "test"})
+	userID = user.ID
 	o, err := client.PaymentOrder.Create().SetUserID(user.ID).SetUserEmail(user.Email).SetUserName("test").
 		SetPaymentType("alipay").SetPaymentTradeNo(uuid.NewString()).SetOutTradeNo(uuid.NewString()).SetRechargeCode(uuid.NewString()).
 		SetAmount(50).SetPayAmount(50).SetPaidAt(now).SetExpiresAt(now.Add(-time.Minute)).SetStatus(service.OrderStatusFailed).
 		SetOrderType("subscription").SetSubscriptionDays(30).SetSubscriptionGroupID(group.ID).SetClientIP("127.0.0.1").SetSrcHost("example.test").
 		SetOrderOffer(&service.OrderOffer{PurchaseOffer: offer, StandardRate: 1}).Save(ctx)
 	require.NoError(t, err)
+	orderID = o.ID
 	require.True(t, service.NeedsOfferReview(o))
 	svc := service.NewPaymentService(client, nil, nil, nil, nil, nil, nil, groups, nil)
 	require.NoError(t, svc.ReviewOrderOffer(ctx, o.ID, true, "admin"))
@@ -101,11 +135,14 @@ func TestPurchaseOfferStorageAndReview(t *testing.T) {
 	require.True(t, *reviewed.OrderOffer.Verified)
 	logs := newUsageLogRepositoryWithSQL(client, integrationDB)
 	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, GroupID: &group.ID, Key: "sk-" + uuid.NewString(), Name: "offer"})
+	keyID = key.ID
 	acct := mustCreateAccount(t, client, &service.Account{Name: uuid.NewString()})
+	accountID = acct.ID
 	log := &service.UsageLog{UserID: user.ID, APIKeyID: key.ID, AccountID: acct.ID, Model: "test", RequestID: uuid.NewString(), TotalCost: 10, ActualCost: 9, CreatedAt: now, RateMultiplier: .9,
 		RateCharges: []service.RateCharge{{OrderID: o.ID, Rate: .8, BaseUSD: 5, ChargedUSD: 4}, {Rate: 1, BaseUSD: 5, ChargedUSD: 5}}}
 	_, err = logs.Create(ctx, log)
 	require.NoError(t, err)
+	usageLogID = log.ID
 	saved, err := logs.GetByID(ctx, log.ID)
 	require.NoError(t, err)
 	require.Equal(t, log.RateCharges, saved.RateCharges)
