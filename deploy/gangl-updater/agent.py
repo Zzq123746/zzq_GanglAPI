@@ -368,6 +368,9 @@ class Updater:
                 source = Path(mount["Source"])
                 with (destination / f"app-data-{index}.tar").open("xb") as out:
                     self.command(["tar", "-C", str(source), "-cf", "-", "."], timeout=600, stdout=out)
+        # Only complete sets may displace an older recovery point.
+        atomic_json(destination / "completed.json",
+                    {p.name: p.stat().st_size for p in destination.iterdir()})
         return destination
 
     def recovery_dir(self, operation):

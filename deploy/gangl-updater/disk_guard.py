@@ -15,11 +15,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from agent import atomic_json, read_json, utcnow
+from agent import atomic_json, digest, read_json, utcnow
 
 
 log = logging.getLogger("gangl.disk_guard")
@@ -236,6 +237,100 @@ def run_prune(config, retention_days):
     return result
 
 
+BACKUP_LIMIT = 3
+
+
+def backup_files(directory, service):
+    """Only recognize updater-owned backups. Never recursively delete a tree."""
+    allowed = r"database\.(dump|json)|compose-updater\.json|compose-\d+\.yaml|environment\.env|app-data-\d+\.tar|completed\.json"
+    files = {}
+    for path in directory.iterdir():
+        if (not re.fullmatch(allowed, path.name) or path.is_symlink()
+                or not path.is_file() or path.stat().st_nlink != 1 or path.is_mount()):
+            return None
+        files[path.name] = path.stat().st_size
+    if not (files.get("database.dump", 0) >= 32 and files.get("database.json")
+            and files.get("compose-updater.json") and files.get("compose-0.yaml")):
+        return None
+    if "completed.json" in files:
+        if read_json(directory / "completed.json") != {k: v for k, v in files.items() if k != "completed.json"}:
+            return None
+    else:
+        # Older updaters wrote the data archive last. Without it there is
+        # no reliable way to distinguish a complete set from an interrupted one.
+        archives = [directory / name for name in files if name.endswith(".tar")]
+        if not archives:
+            return None
+        for archive in archives:
+            with archive.open("rb") as stream:
+                stream.seek(-1024, os.SEEK_END)
+                if stream.read() != bytes(1024):
+                    return None
+    if service not in read_json(directory / "compose-updater.json")["services"]:
+        return None
+    dump = directory / "database.dump"
+    with dump.open("rb") as stream:
+        if stream.read(5) != b"PGDMP":
+            return None
+    return files
+
+
+def rotate_backups(config):
+    state = Path(config["state_dir"])
+    root = state / "backups"
+    result = {"removed": 0, "failed": 0, "skipped": 0}
+    if not root.exists():
+        return result
+    if root.resolve() != root or not root.is_dir():
+        raise ValueError("unsafe backup path")
+    items = []
+    for directory in root.iterdir():
+        if not re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", directory.name):
+            continue
+        if directory.is_symlink() or not directory.is_dir() or directory.is_mount():
+            result["skipped"] += 1
+            continue
+        if any((directory / marker).exists() for marker in ("restored.json", "before-activation.json")):
+            result["skipped"] += 1
+            continue
+        items.append(directory)
+    # Ignore incomplete sets before deciding whether to hash multi-GiB
+    # dumps. Interrupted updates must not cause a full scan every 5 min.
+    candidates = []
+    for directory in sorted(items, key=lambda p: p.stat().st_mtime_ns, reverse=True):
+        try:
+            files = backup_files(directory, config["service"])
+            if files:
+                candidates.append((directory, files))
+            else:
+                result["skipped"] += 1
+        except (OSError, KeyError, ValueError, TypeError):
+            result["failed"] += 1
+    if len(candidates) <= BACKUP_LIMIT:
+        return result
+    current = read_json(state / "state.json").get("backup")
+    if not current or Path(current).parent != root or not Path(current).is_dir():
+        raise ValueError("cannot identify current rollback backup")
+    if all(directory == Path(current) for directory, _ in candidates[BACKUP_LIMIT:]):
+        return result
+    verified = 0
+    for directory, files in candidates:
+        try:
+            if digest(directory / "database.dump") != read_json(directory / "database.json")["sha256"]:
+                result["skipped"] += 1
+                continue
+            verified += 1
+            if verified <= BACKUP_LIMIT or directory == Path(current):
+                continue
+            for name in files:
+                (directory / name).unlink()
+            directory.rmdir()
+            result["removed"] += 1
+        except (OSError, KeyError, ValueError, TypeError):
+            result["failed"] += 1
+    return result
+
+
 def cleanup(config, retention):
     state = Path(config["state_dir"])
     busy = {"skipped": True, "reason": "更新或恢复操作尚未结束"}
@@ -247,10 +342,16 @@ def cleanup(config, retention):
         if any((state / name).exists() for name in ("pending.json", "activation.json")):
             return busy
         try:
-            return run_prune(config, retention)
+            result = run_prune(config, retention)
         except (OSError, RuntimeError, ValueError, KeyError) as error:
             log.warning("旧镜像清理失败 %s", error)
-            return {"ok": False, "reason": "旧镜像清理失败，请查看宿主机日志"}
+            result = {"ok": False, "reason": "旧镜像清理失败，请查看宿主机日志"}
+        try:
+            result["backups"] = rotate_backups(config)
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            log.warning("备份轮换失败 %s", error)
+            result["backups"] = {"failed": 1}
+        return result
 
 
 def send_webhook(url, snapshot, prune):
@@ -285,6 +386,7 @@ def alert_summary(snapshot):
     labels = {"system": "系统", "docker": "Docker", "database": "数据库", "wal": "WAL",
               "application": "应用", "redis": "Redis", "backups": "备份"}
     problems = {"postgres_stopped": "数据库容器已停止", "image_cleanup": "旧镜像清理失败",
+                "backup_cleanup": "备份轮换失败，已保留无法确认的备份",
                 "database_path_unknown": "未找到数据库数据目录"}
     filesystems = snapshot["filesystems"]
     groups = {}
@@ -317,6 +419,82 @@ def alert_summary(snapshot):
     return title + " · " + "。".join(details)
 
 
+def disk_protection(filesystems, previous, complete):
+    # Hysteresis across checks/reboots. A missing mount cannot certify recovery.
+    high = max((f["usage_percent"] for f in filesystems.values()), default=0)
+    if complete and high < 75:
+        return "normal"
+    if high >= 90 or previous == "paused":
+        return "paused"
+    if high >= 85 or previous == "pelican":
+        return "pelican"
+    return "normal"
+
+
+def image_footprint():
+    output, _ = _docker_command(["system", "df", "--format", "{{json .}}"], timeout=20)
+    for line in (output or "").splitlines():
+        try:
+            row = json.loads(line)
+            if row["Type"] == "Images" and re.fullmatch(r"[0-9.]+ ?[kKMGTPE]?B", row["Size"]):
+                return row["Size"]
+        except (TypeError, ValueError, KeyError):
+            continue
+    return None
+
+
+def public_snapshot(snapshot):
+    # Do not expose container names, paths, command output or backup identifiers.
+    disks = {}
+    for role, item in snapshot["filesystems"].items():
+        try:
+            device = os.stat(item["path"]).st_dev
+        except OSError:
+            device = role
+        entry = disks.setdefault(device, {"roles": [], **{
+            k: item[k] for k in ("free_bytes", "total_bytes", "usage_percent")
+        }})
+        entry["roles"].append(role)
+    docker = snapshot["docker"]
+    sizes = {v["role"]: v["bytes"] for v in docker["volumes"]}
+    logs = [entry["bytes"] for entry in docker.get("logs", [])]
+    if logs and None not in logs:
+        sizes["logs"] = sum(logs)
+    sizes["backups"] = snapshot["backup_bytes"]
+    prune = snapshot["prune"]
+    rotation = prune.get("backups", {})
+    return {
+        "schema": 1,
+        **{k: snapshot[k] for k in ("checked_at", "alert_level", "summary", "protection",
+                                   "image_retention_days", "memory", "last_cleanup")},
+        "disks": sorted(disks.values(), key=lambda d: -d["usage_percent"]),
+        "sizes": sizes, "postgres_running": docker.get("postgres_running"),
+        "images": snapshot["images"],
+        "cleanup": {
+            "skipped": prune.get("skipped", False), "reason": prune.get("reason", ""),
+            "image_error": prune.get("ok") is False,
+            "backup_error": bool(rotation.get("failed")),
+            "protected": rotation.get("skipped", 0),
+            "images": prune.get("removed", 0), "backups": rotation.get("removed", 0),
+            "backup_limit": BACKUP_LIMIT,
+        },
+    }
+
+
+def write_bridge(bridge, snapshot):
+    # The application owns this shared directory. Create a fresh inode as
+    # root, then rename, without opening an application-controlled file.
+    temporary = tempfile.NamedTemporaryFile(mode="w", dir=bridge, delete=False)
+    try:
+        with temporary as stream:
+            json.dump(public_snapshot(snapshot), stream, ensure_ascii=False)
+            os.fchmod(stream.fileno(), 0o644)
+        os.replace(temporary.name, Path(bridge) / "resources.json")
+    except OSError:
+        Path(temporary.name).unlink(missing_ok=True)
+        raise
+
+
 def guard(config_path, mount_path="/"):
     config = read_json(config_path)
     state_dir = Path(config["state_dir"])
@@ -329,6 +507,7 @@ def guard(config_path, mount_path="/"):
     repeat = integer_env("GANGL_DISK_ALERT_REPEAT_MINUTES", 360, 15, 10080)
     memory = memory_snapshot()
     docker = docker_runtime_snapshot(config)
+    prune = cleanup(config, retention) if docker["available"] else {"skipped": True, "reason": "Docker 状态未知"}
     backups = state_dir / "backups"
     backup_bytes = _path_size(backups) if backups.exists() else 0
     paths = {"system": mount_path, "backups": backups if backups.exists() else state_dir}
@@ -360,10 +539,28 @@ def guard(config_path, mount_path="/"):
             alerts[role] = disk["alert_level"]
     if memory["alert_level"] != "normal":
         alerts["memory"] = memory["alert_level"]
-    prune = cleanup(config, retention) if docker["available"] else {"skipped": True, "reason": "Docker 状态未知"}
     if prune.get("ok") is False:
         alerts["image_cleanup"] = "warning"
+    rotated = prune.get("backups", {})
+    if rotated.get("failed"):
+        alerts["backup_cleanup"] = "warning"
+    previous_roles = previous.get("filesystems", {}).keys()
+    complete = (len(filesystems) == len(paths) and {"system", "docker", "database"} <= filesystems.keys()
+                and previous_roles <= filesystems.keys())
+    # Keep the set of affected mounts until each has confirmed recovery.
+    required = set(previous.get("required_roles", [])) | previous_roles | filesystems.keys()
+    protection = disk_protection(filesystems, previous.get("protection"), complete and required <= filesystems.keys())
+    if protection != "normal":
+        for role in required - filesystems.keys():
+            if role != "database" or "database_path_unknown" not in alerts:
+                alerts[role + "_unavailable"] = "warning"
+    last = previous.get("last_cleanup")
+    if rotated.get("removed") or prune.get("removed"):
+        last = {"at": utcnow(), "images": prune.get("removed", 0), "backups": rotated.get("removed", 0)}
     snapshot = {
+        "images": image_footprint() if docker["available"] else None,
+        "last_cleanup": last, "protection": protection,
+        "required_roles": sorted(required) if protection != "normal" else [],
         **filesystems.get("system", {}), "checked_at": utcnow(),
         "warn_percent": warn, "critical_percent": critical, "image_retention_days": retention,
         "filesystems": filesystems, "backup_bytes": backup_bytes, "memory": memory,
@@ -372,6 +569,11 @@ def guard(config_path, mount_path="/"):
         "notified_at": previous.get("notified_at", ""),
     }
     snapshot["summary"] = alert_summary(snapshot)
+    if config.get("bridge"):
+        try:
+            write_bridge(config["bridge"], snapshot)
+        except OSError:
+            log.exception("无法更新 VPS 资源面板")
     if should_notify(previous, snapshot, repeat):
         snapshot["notified_at"] = utcnow()
         message = snapshot["summary"] or "VPS 资源恢复正常"

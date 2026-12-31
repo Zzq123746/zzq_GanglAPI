@@ -19,6 +19,10 @@ func (s *QualityService) repairGallery(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
+		if hostResources.pauseQuality(qualityArt) {
+			timer.Reset(time.Minute)
+			continue
+		}
 		var pending bool
 		err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM quality_works WHERE NOT native_playback AND expires_at>now())").Scan(&pending)
 		if err == nil && !pending {
@@ -51,6 +55,9 @@ func (s *QualityService) repairPublished(ctx context.Context, render qualityRend
 		for _, row := range rows {
 			if i >= len(row.Works) || row.Works[i].NativePlayback {
 				continue
+			}
+			if hostResources.pauseQuality(qualityArt) {
+				return nil
 			}
 			if !s.galleryEnabled(ctx) {
 				return ErrQualityGalleryDisabled

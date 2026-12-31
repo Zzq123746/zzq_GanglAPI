@@ -216,8 +216,13 @@ func (s *AuditLogService) runRetentionOnce() {
 	defer cancel()
 
 	days := 0
+	var failure error
+	defer func() { retentionChecks.audit.Store(retentionResult(days, failure)) }()
 	if s.settingService != nil {
-		days = s.settingService.GetAuditLogRetentionDays(ctx)
+		days, failure = s.settingService.auditRetentionDays(ctx)
+		if failure != nil {
+			return
+		}
 	}
 	if days <= 0 {
 		return // 0 或负值表示永久保留，仅支持手动清空
@@ -226,6 +231,7 @@ func (s *AuditLogService) runRetentionOnce() {
 	for {
 		deleted, err := s.repo.DeleteBefore(ctx, cutoff, auditRetentionBatchSize)
 		if err != nil {
+			failure = err
 			_, _ = fmt.Fprintf(os.Stderr, "time=%s level=WARN msg=\"audit log retention cleanup failed\" err=%v\n",
 				time.Now().Format(time.RFC3339Nano), err)
 			return

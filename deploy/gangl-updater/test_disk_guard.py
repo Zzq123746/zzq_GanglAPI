@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from agent import atomic_json, read_json
-from disk_guard import alert_level, docker_runtime_snapshot, guard, memory_snapshot, run_prune
+from agent import atomic_json, digest, read_json
+from disk_guard import alert_level, docker_runtime_snapshot, guard, memory_snapshot, run_prune, write_bridge
 
 
 class DiskGuardTests(unittest.TestCase):
@@ -39,6 +39,7 @@ class DiskGuardTests(unittest.TestCase):
             return SimpleNamespace(total=1000, free=free, used=1000-free)
         with patch("disk_guard.shutil.disk_usage", side_effect=usage), \
              patch("disk_guard._read_meminfo", return_value={"MemTotal": 1000, "MemAvailable": 500}), \
+             patch("disk_guard._docker_command", return_value=('{"Type":"Images","Size":"2.5GB"}', "")), \
              patch("disk_guard.docker_runtime_snapshot", return_value=self.docker):
             return guard(self.path)
 
@@ -109,6 +110,97 @@ class DiskGuardTests(unittest.TestCase):
             self.check(50)
             self.check()
             self.assertEqual(send.call_count, 3)
+
+    def test_bridge_pressure_recovery_and_last_removal(self):
+        self.config["bridge"] = str(self.state)
+        atomic_json(self.path, self.config)
+
+        def status(free):
+            self.check(free)
+            return read_json(self.state / "resources.json")
+
+        with patch("disk_guard.run_prune", return_value={"ok": True, "removed": 1}) as prune:
+            first = status(150)
+            self.assertEqual(first["protection"], "pelican")
+            self.assertNotIn("/pg", json.dumps(first))
+            self.assertNotIn("mountpoint", json.dumps(first))
+            self.assertEqual(first["disks"][0]["roles"], ["database"])
+            self.assertEqual(first["images"], "2.5GB")
+            prune.return_value = {"ok": True, "removed": 0}
+            self.assertEqual(status(100)["protection"], "paused")
+            self.assertEqual(status(250)["protection"], "paused")
+            volumes = self.docker["volumes"]
+            self.docker["volumes"] = []
+            self.assertEqual(status(500)["protection"], "paused")
+            self.docker["volumes"] = volumes
+            final = status(251)
+            self.assertEqual(final["protection"], "normal")
+            self.assertEqual(final["last_cleanup"], first["last_cleanup"])
+            self.assertEqual(final["cleanup"]["images"], 0)
+
+    def test_missing_wal_mount_blocks_recovery_across_checks(self):
+        wal = {"role": "wal", "mountpoint": "/wal", "bytes": 64}
+        with patch("disk_guard.run_prune", return_value={"ok": True}):
+            self.docker["volumes"].append(wal)
+            self.assertEqual(self.check(80)["protection"], "paused")
+            self.docker["volumes"].pop()
+            for _ in range(2):
+                snapshot = self.check()
+                self.assertEqual(snapshot["protection"], "paused")
+                self.assertIn("wal_unavailable", snapshot["alerts"])
+            self.docker["volumes"].append(wal)
+            self.assertEqual(self.check()["protection"], "normal")
+
+    def test_failed_report_write_retains_previous_without_temporary_files(self):
+        bridge = self.state / "bridge"
+        bridge.mkdir()
+        (bridge / "resources.json").write_text("previous")
+        with patch("disk_guard.public_snapshot", return_value={}), \
+             patch("disk_guard.os.replace", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            write_bridge(bridge, {})
+        self.assertEqual(list(bridge.iterdir()), [bridge / "resources.json"])
+        self.assertEqual((bridge / "resources.json").read_text(), "previous")
+
+    def test_backup_rotation_only_verified_sets(self):
+        root = self.state / "backups"
+
+        def create(number):
+            folder = root / f"aaaa0000-bbbb-cccc-dddd-{number:012d}"
+            folder.mkdir(parents=True)
+            (folder / "database.dump").write_bytes(b"PGDMP" + bytes(40))
+            (folder / "compose-0.yaml").write_bytes(b"project")
+            atomic_json(folder / "database.json", {"sha256": digest(folder / "database.dump")})
+            atomic_json(folder / "compose-updater.json", {"services": {"web": {}}})
+            atomic_json(folder / "completed.json", {f.name: f.stat().st_size for f in folder.iterdir()})
+            os.utime(folder, (number, number))
+            return folder
+
+        folders = [create(i) for i in range(10)]
+        atomic_json(self.state / "state.json", {"backup": str(folders[0])})
+        (folders[1] / "completed.json").unlink()
+        (folders[1] / "app-data-0.tar").write_bytes(bytes(10240))
+        os.utime(folders[1], (1, 1))
+        (folders[6] / "database.dump").write_bytes(b"PGDMP" + bytes([1]) * 40)
+        (folders[7] / "restored.json").touch()
+        (folders[8] / "private").touch()
+        (folders[9] / "database.dump").unlink()
+        (folders[9] / "database.dump").symlink_to(folders[0] / "database.dump")
+        (root / "archive").mkdir()
+        (root / "aaaa0000-bbbb-cccc-dddd-000000000010").symlink_to(folders[0])
+        with patch("disk_guard.run_prune", return_value={"ok": True}):
+            with (self.state / "maintenance.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.assertTrue(self.check()["prune"]["skipped"])
+                self.assertTrue(all(f.exists() for f in folders))
+            result = self.check()["prune"]["backups"]
+        self.assertEqual(result["removed"], 2)
+        self.assertEqual([i for i, f in enumerate(folders) if not f.exists()], [1, 2])
+        self.assertTrue((root / "archive").exists())
+        self.assertTrue((folders[0] / "database.dump").exists())
+        (folders[6] / "completed.json").write_text("{}")
+        with patch("disk_guard.run_prune", return_value={"ok": True}), patch("disk_guard.digest") as checksum:
+            self.assertEqual(self.check()["prune"]["backups"]["removed"], 0)
+            checksum.assert_not_called()
 
     def test_memory_snapshot_marks_swap_pressure(self):
         with patch("disk_guard._read_meminfo", return_value={

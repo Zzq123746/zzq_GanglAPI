@@ -177,7 +177,7 @@ func (s *OpsSystemLogSink) shouldIndex(event *logger.LogEvent) bool {
 		}
 	}
 	if strings.Contains(component, "http.access") {
-		return s.persistAccessLogs.Load()
+		return s.persistAccessLogs.Load() && !hostResources.paused()
 	}
 	if strings.Contains(component, "audit") {
 		return true

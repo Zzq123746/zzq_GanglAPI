@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 )
@@ -85,6 +84,13 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	if err != nil {
 		return out, err
 	}
+	if out.Config.Mode != "off" {
+		if hostResources.paused() {
+			out.Activity = "磁盘保护中，指纹和鹈鹕检测已暂停"
+		} else if hostResources.pauseQuality(qualityArt) {
+			out.Activity = "磁盘保护中，暂停鹈鹕检测，指纹检测照常运行"
+		}
+	}
 	if err = s.dashboardProgress(ctx, &out, accounts, states); err != nil {
 		return out, err
 	}
@@ -109,9 +115,8 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	if !slices.Contains([]int{1, 2, 7, 30}, days) {
-		days = 1
-	}
+	// Older clients can still request seven or thirty days.
+	days = min(max(1, days), qualityHistoryHours/24)
 	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	const where = ` WHERE r.created_at>=$1 AND ($2::bigint=0 OR r.account_id=$2) AND ($3='' OR r.model=$3) AND ($4='' OR kind=$4)`
 	records, err := s.db.QueryContext(ctx, `SELECT r.id,data,w.id IS NOT NULL,video IS NOT NULL,coalesce(w.published,false) AND e.id IS NOT NULL,coalesce(w.native_playback,false),CASE WHEN w.published AND e.id IS NULL THEN 'ineligible' ELSE coalesce(w.selection,'') END FROM quality_results r LEFT JOIN quality_works w ON r.id=w.id AND w.expires_at>now() LEFT JOIN quality_eligible_works e ON e.id=r.id`+where+` AND ($5::bigint=0 OR r.id<$5) ORDER BY r.id DESC LIMIT 100`, since, account, model, kind, before)
@@ -133,15 +138,11 @@ func (s *QualityService) Dashboard(ctx context.Context, days int, account, befor
 	if err = records.Err(); err != nil {
 		return out, err
 	}
-	granularity := "day"
-	if days <= 2 {
-		granularity = "hour"
-	}
-	trend, err := s.db.QueryContext(ctx, `SELECT date_trunc($5,created_at),count(*),count(*) FILTER(WHERE data->>'Verdict'='match'),
+	trend, err := s.db.QueryContext(ctx, `SELECT date_trunc('hour',created_at),count(*),count(*) FILTER(WHERE data->>'Verdict'='match'),
  count(*) FILTER(WHERE data->>'Verdict'='mismatch'),count(*) FILTER(WHERE data->>'Verdict'='graded'),
  count(*) FILTER(WHERE data->>'Verdict'='graded' AND (data->>'Score')::int<40),
  coalesce(avg((data->>'Score')::int) FILTER(WHERE data->>'Verdict'='graded'),0)
- FROM quality_results r`+where+" GROUP BY 1 ORDER BY 1", since, account, model, kind, granularity)
+ FROM quality_results r`+where+" GROUP BY 1 ORDER BY 1", since, account, model, kind)
 	if err != nil {
 		return out, err
 	}
@@ -249,6 +250,8 @@ func (s *QualityService) dashboardProgress(ctx context.Context, out *QualityDash
 			switch {
 			case out.Config.Mode == "off" || rule.Disabled:
 				v.Delay = "监测已关闭"
+			case hostResources.paused():
+				v.Delay = "磁盘保护中，等待空间恢复"
 			case running[k].After(v.Created):
 				v.Delay = "正在采样"
 				v.ProbingSince = running[k]

@@ -262,15 +262,28 @@ func (s *SettingService) IsStepUpEnabled(ctx context.Context) bool {
 }
 
 // defaultAuditLogRetentionDays 审计日志默认保留天数。
-const defaultAuditLogRetentionDays = 180
+const defaultAuditLogRetentionDays = 60
 
 // GetAuditLogRetentionDays 审计日志保留天数（<=0 表示永久保留，仅支持手动清空）。
 func (s *SettingService) GetAuditLogRetentionDays(ctx context.Context) int {
+	days, _ := s.auditRetentionDays(ctx)
+	return days
+}
+
+func (s *SettingService) auditRetentionDays(ctx context.Context) (int, error) {
 	value, err := s.settingRepo.GetValue(ctx, SettingKeyAuditLogRetentionDays)
-	if err != nil {
-		return defaultAuditLogRetentionDays
+	if errors.Is(err, ErrSettingNotFound) {
+		return defaultAuditLogRetentionDays, nil
 	}
-	return parseAuditLogRetentionDays(value)
+	if err != nil {
+		return defaultAuditLogRetentionDays, err
+	}
+	if strings.TrimSpace(value) != "" {
+		if _, err = strconv.Atoi(strings.TrimSpace(value)); err != nil {
+			return defaultAuditLogRetentionDays, err
+		}
+	}
+	return parseAuditLogRetentionDays(value), nil
 }
 
 // parseAuditLogRetentionDays 解析保留天数配置，空/非法值回退默认值。

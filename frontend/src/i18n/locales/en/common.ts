@@ -223,6 +223,7 @@ export default {
     channelPricing: 'Channel Pricing',
     channelMonitor: 'Channel Monitor',
     quality: 'Model quality',
+    vpsResources: 'VPS resources',
     qualityAdmin: 'Account quality',
     qualityNewest: 'Latest run first',
     qualityDone: 'Completed',

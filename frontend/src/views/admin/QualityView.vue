@@ -201,7 +201,7 @@
                     <small v-if="r.art?.GradeRetry">{{ r.art.GradeRetry }} · 重评 #{{ r.art.Judge }}</small>
                     <small
                       v-if="r.art?.Verdict === 'graded'"
-                      title="同模型同一版本，历史为个人此前 7 天均分，分组为同组其他账号最近一次评分的均值"
+                      title="同模型同一版本，历史为个人此前 72 小时均分，分组为同组其他账号最近一次评分的均值"
                       >历史 {{ r.art.Baseline?.toFixed(1) ?? '—' }} · 同组 {{ r.peer }}</small
                     >
                     <small>{{ time(r.art?.Created) }}</small>
@@ -258,12 +258,12 @@
             </div>
             <div class="actions">
               <button
-                v-for="d in tab === '鹈鹕作品' ? [1, 2] : [1, 7, 30]"
+                v-for="d in tab === '鹈鹕作品' ? [1, 2] : [1, 2, 3]"
                 :key="d"
                 :aria-pressed="filter.days === d"
                 @click="filter.days = d"
               >
-                {{ d <= 2 ? d * 24 + ' 小时' : d + ' 天' }}
+                {{ d * 24 }} 小时
               </button>
             </div>
           </div>
@@ -290,7 +290,7 @@
             </div>
             <p>
               检测 {{ totals.count }} 次 · 指纹不匹配 {{ totals.mismatch }} 次 · 明显错误
-              {{ totals.broken }} 次 · 鹈鹕均分 {{ totals.avg }}。红色表示不匹配或明显错误，悬停查看时段数据。
+              {{ totals.broken }} 次 · 鹈鹕均分 {{ totals.avg }}。红色表示不匹配或明显错误，悬停查看时段数据。检测记录保留 72 小时。
             </p>
             <div class="scroll">
               <table>
@@ -345,7 +345,7 @@
           </template>
           <template v-else>
             <p>
-              只对指纹有效的作品排名，分数不影响调度。作品存放在数据库，48 小时后自动删除，检测分数单独保留。当前占用
+              只对指纹有效的作品排名，分数不影响调度。作品存放在数据库，48 小时后自动删除，检测记录保留 72 小时。当前占用
               {{ (data.Bytes / 1048576).toFixed(1) }} MB。
             </p>
             <div class="previews">
@@ -698,7 +698,6 @@ async function load() {
   const version = ++seq
   const params = {
     ...filter,
-    days: tab.value === '鹈鹕作品' ? filter.days : filter.days,
     kind: tab.value === '鹈鹕作品' ? 'pelican' : filter.kind,
     before: pages.value[pages.value.length - 1] || 0
   }

@@ -60,7 +60,7 @@ func NewDashboardService(usageRepo UsageLogRepository, aggRepo DashboardAggregat
 	aggEnabled := true
 	aggInterval := time.Minute
 	aggLookback := 2 * time.Minute
-	aggUsageDays := 90
+	aggUsageDays := config.DefaultUsageLogsDays
 	if cfg != nil {
 		if !cfg.Dashboard.Enabled {
 			cache = nil

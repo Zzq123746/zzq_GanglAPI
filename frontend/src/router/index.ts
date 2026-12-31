@@ -552,6 +552,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: false, requiresQualityGallery: true, title: 'Model Quality', titleKey: 'nav.quality' }
   },
   {
+    path: '/admin/vps',
+    name: 'AdminVPSResources',
+    component: () => import('@/views/admin/VPSResourcesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'VPS Resources', titleKey: 'nav.vpsResources' }
+  },
+  {
     path: '/admin/quality',
     name: 'AdminQuality',
     component: () => import('@/views/admin/QualityView.vue'),

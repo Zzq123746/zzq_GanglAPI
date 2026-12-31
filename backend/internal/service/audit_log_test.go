@@ -185,8 +185,8 @@ func TestSessionBindingHash(t *testing.T) {
 
 func TestParseAuditLogRetentionDays(t *testing.T) {
 	cases := map[string]int{
-		"":       defaultAuditLogRetentionDays,
-		"abc":    defaultAuditLogRetentionDays,
+		"":       60,
+		"abc":    60,
 		"90":     90,
 		"0":      0,
 		"-1":     0,

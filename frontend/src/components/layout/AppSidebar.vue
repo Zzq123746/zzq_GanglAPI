@@ -470,6 +470,14 @@ const GlobeIcon = {
     )
 }
 
+const DiskIcon = {
+  render: () => h('svg', {
+    fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.6',
+    'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+  }, [h('path', { d: 'M2 14l3.3-9A1.6 1.6 0 0 1 7 4h10a1.6 1.6 0 0 1 1.7 1L22 14M6 16h.1M10 16h3' }),
+    h('rect', { x: 2, y: 12, width: 20, height: 8, rx: 2.5 })])
+}
+
 const ServerIcon = {
   render: () =>
     h(
@@ -815,6 +823,7 @@ const adminNavItems = computed((): NavItem[] => {
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
     { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
+    { path: '/admin/vps', label: t('nav.vpsResources'), icon: DiskIcon },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
     {

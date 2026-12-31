@@ -367,6 +367,7 @@ func (s *DashboardAggregationService) maybeCleanupRetention(ctx context.Context,
 
 	usageDays, err := s.requestRetentionDays(ctx)
 	if err != nil {
+		retentionChecks.requests.Store(retentionResult(0, err))
 		// Never fall back to a shorter window after a settings read failure.
 		logger.LegacyPrintf("service.dashboard_aggregation", "[DashboardAggregation] 读取日志保留设置失败，跳过清理: %v", err)
 		return
@@ -396,6 +397,7 @@ func (s *DashboardAggregationService) maybeCleanupRetention(ctx context.Context,
 	if usageDays > 0 {
 		usageErr = s.repo.CleanupUsageLogs(ctx, usageCutoff)
 	}
+	retentionChecks.requests.Store(retentionResult(usageDays, usageErr))
 	if usageErr != nil {
 		logger.LegacyPrintf("service.dashboard_aggregation", "[DashboardAggregation] usage_logs 保留清理失败: %v", usageErr)
 	}

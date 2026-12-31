@@ -342,7 +342,7 @@ func (b *qualityBatch) record(ctx context.Context, r QualityResult, interval int
 	old := b.get(r.QualityKey)
 	v := b.Config.transition(old, r, interval)
 	if r.Verdict == "graded" {
-		if err = tx.QueryRowContext(ctx, `SELECT avg((data->>'Score')::int) FROM quality_results WHERE account_id=$1 AND model=$2 AND kind='pelican' AND created_at>now()-interval '7 days' AND data->>'Verdict'='graded' AND data->>'Version'=$3 AND id<$4`, r.Account, r.Model, r.Version, id).Scan(&v.Baseline); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT avg((data->>'Score')::int) FROM quality_results WHERE account_id=$1 AND model=$2 AND kind='pelican' AND created_at>now()-$5*interval '1 hour' AND data->>'Verdict'='graded' AND data->>'Version'=$3 AND id<$4`, r.Account, r.Model, r.Version, id, qualityHistoryHours).Scan(&v.Baseline); err != nil {
 			return err
 		}
 	}

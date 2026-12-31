@@ -59,6 +59,12 @@ func NewSystemHandler(updateSvc systemUpdateService, lockSvc *service.SystemOper
 	}
 }
 
+// GetResources serves only local samples, independently of GitHub availability.
+func (h *SystemHandler) GetResources(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, service.CurrentVPSResources())
+}
+
 // GetVersion returns the current version
 // GET /api/v1/admin/system/version
 func (h *SystemHandler) GetVersion(c *gin.Context) {

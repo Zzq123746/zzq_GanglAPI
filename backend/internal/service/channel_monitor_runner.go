@@ -211,7 +211,9 @@ func (r *ChannelMonitorRunner) runSpeedLoop(speed interface{ RunDueSpeedTests(co
 		case <-r.parentCtx.Done():
 			return
 		case <-timer.C:
-			speed.RunDueSpeedTests(r.parentCtx)
+			if !hostResources.paused() {
+				speed.RunDueSpeedTests(r.parentCtx)
+			}
 			timer.Reset(time.Minute)
 		}
 	}
@@ -353,6 +355,9 @@ func (r *ChannelMonitorRunner) runScheduled(ctx context.Context, task *scheduled
 // fire 提交一次检测到 worker 池。功能开关关闭、已被其他实例认领（非 force）、
 // 池满或重复在飞时跳过本次。
 func (r *ChannelMonitorRunner) fire(ctx context.Context, task *scheduledMonitor, force bool) {
+	if hostResources.paused() {
+		return
+	}
 	if r.settingService != nil {
 		rt := r.settingService.GetChannelMonitorRuntime(ctx)
 		if !rt.ActiveProbesAllowed() {

@@ -8,6 +8,7 @@
     </dl>
     <p v-if="status?.resource_alert" role="alert" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
       {{ status.resource_alert }}
+      <a class="block font-medium underline" href="/admin/vps">{{ t('nav.vpsResources') }}</a>
     </p>
     <section v-if="sync" class="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs dark:border-dark-600 dark:bg-dark-900/60">
       <div class="flex items-center justify-between gap-2">

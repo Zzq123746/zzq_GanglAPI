@@ -402,6 +402,31 @@ func TestQualityPostgres(t *testing.T) {
 	states, err = s.states(ctx)
 	require.NoError(t, err)
 	require.Equal(t, graded.GradeRetry, states[graded.QualityKey].GradeRetry)
+
+	// Frequent checks must leave a new work and the live scheduling state alone.
+	_, err = db.ExecContext(ctx, `INSERT INTO quality_cycles (id,slot,revision,origin,roster) VALUES ('old-round','old-round',1,'scheduled','[]');
+    INSERT INTO quality_results(batch,account_id,model,kind,created_at,data) VALUES
+    ('expired',1,'test','fingerprint',now()-interval '73 hours','{"Verdict":"match"}'),
+    ('fresh',1,'test','fingerprint',now()-interval '71 hours','{"Verdict":"match"}'),
+    ('expired',1,'test','pelican',now()-interval '73 hours','{"Score":88}'),
+    ('old-round',1,'test','pelican',now()-interval '73 hours','{"Score":92}')`)
+	require.NoError(t, err)
+	out, err = s.Dashboard(ctx, 30, 1, 0, "test", "")
+	require.NoError(t, err)
+	require.Len(t, out.History, 1)
+	s.clean(ctx)
+	var n int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM quality_results WHERE model='test' AND (batch='expired' OR data='{}')`).Scan(&n))
+	require.Equal(t, 1, n)
+	_, err = db.ExecContext(ctx, "UPDATE quality_cycles SET closed_at=now() WHERE id='old-round'")
+	require.NoError(t, err)
+	s.clean(ctx)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM quality_results WHERE model='test'").Scan(&n))
+	require.Equal(t, 1, n)
+	out, err = s.Dashboard(ctx, 3, 1, 0, strong, qualityArt)
+	require.NoError(t, err)
+	require.True(t, out.History[0].HasWork)
+	require.Equal(t, 2, qualityRestriction(&Account{ID: 3}, weak))
 	require.NoError(t, ctx.Err())
 }
 

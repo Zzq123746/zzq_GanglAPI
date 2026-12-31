@@ -223,6 +223,7 @@ export default {
     channelPricing: '渠道定价',
     channelMonitor: '渠道监控',
     quality: '降智监测',
+    vpsResources: 'VPS 资源',
     qualityAdmin: '账号质量监测',
     qualityNewest: '最新批次在左侧',
     qualityDone: '已完成',

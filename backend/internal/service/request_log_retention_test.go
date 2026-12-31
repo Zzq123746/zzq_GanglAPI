@@ -22,6 +22,7 @@ func TestRequestLogRetention_RuntimePolicy(t *testing.T) {
 		wantCleanup bool
 	}{
 		{"legacy uses deployment", `{"retention_days":30}`, true, 90, true},
+		{"upgraded retention", `{"request_retention_days":60}`, true, 60, true},
 		{"short window", `{"request_retention_days":7}`, true, 7, true},
 		{"long window extends dedup", `{"request_retention_days":730}`, true, 730, true},
 		{"forever skips request and dedup deletion", `{"request_retention_days":0}`, true, 0, false},
@@ -111,7 +112,7 @@ func TestRuntimeLogConfig_RequestRetentionCompatibility(t *testing.T) {
 	}
 	reset, err := svc.ResetRuntimeLogConfig(context.Background(), 1)
 	require.NoError(t, err)
-	require.Equal(t, 90, *reset.RequestRetentionDays)
+	require.Equal(t, 60, *reset.RequestRetentionDays)
 }
 
 func TestRequestLogRetention_CutoffAlignsToConfiguredDayStart(t *testing.T) {

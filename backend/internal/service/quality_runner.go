@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -75,7 +76,7 @@ func (c QualityConfig) checkPool(ctx context.Context, accounts []Account) error 
 
 // Long generations can outlive a quota change or a manual suspension. Use
 // a fresh snapshot for the check without mutating accounts held by workers.
-func (b *qualityBatch) watchPool(ctx context.Context) {
+func (b *qualityBatch) watchPool(ctx context.Context, lane string) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
@@ -83,6 +84,10 @@ func (b *qualityBatch) watchPool(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			if hostResources.pauseQuality(lane) {
+				b.cancel(errVPSDiskPause)
+				return
+			}
 			accounts, err := b.s.tester.accountRepo.ListByPlatform(ctx, PlatformOpenAI)
 			if err == nil {
 				err = b.Config.checkPool(ctx, accounts)
@@ -100,6 +105,21 @@ func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyServ
 	s := &QualityService{db: db, tester: tester, slots: slots, site: site, cancel: cancel}
 	if err := s.refresh(ctx); err != nil {
 		slog.Warn("quality gate initialization failed", "error", err)
+	}
+	if dir := os.Getenv("GANGL_UPDATER_DIR"); dir != "" {
+		hostResources.refresh(dir, time.Now())
+		go func() {
+			timer := time.NewTicker(5 * time.Second)
+			defer timer.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case now := <-timer.C:
+					hostResources.refresh(dir, now)
+				}
+			}
+		}()
 	}
 	go s.repairGallery(ctx)
 	// Separate loops and database locks: a renderer (or its judge) cannot
@@ -140,9 +160,36 @@ func startQuality(db *sql.DB, tester *AccountTestService, slots *ConcurrencyServ
 	}()
 	return s
 }
+
+var errVPSDiskPause = errors.New("VPS disk protection")
+
+const qualityHistoryHours = 72
+
 func (s *QualityService) clean(ctx context.Context) {
-	for _, q := range []string{"DELETE FROM quality_works WHERE expires_at<=now()", "DELETE FROM quality_cycles WHERE closed_at<now()-interval '8 days'", "DELETE FROM quality_results WHERE created_at<now()-interval '31 days'"} {
+	var failure error
+	defer func() { retentionChecks.quality.Store(retentionResult(qualityHistoryHours/24, failure)) }()
+	// A scheduled slot may span a week. Keep the slot key until it can no
+	// longer be claimed again, but discard the roster after the cycle closes.
+	for _, q := range []string{
+		"DELETE FROM quality_works WHERE expires_at<=now()",
+		"DELETE FROM quality_cycles WHERE closed_at<now()-interval '8 days'",
+		"UPDATE quality_cycles SET roster='[]' WHERE closed_at IS NOT NULL AND roster<>'[]'::jsonb",
+	} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			failure = err
+			slog.Warn("quality cleanup will retry", "error", err)
+		}
+	}
+	// An interrupted round still needs its completed account/model pairs
+	// to avoid running them twice. Strip the payload until the round closes.
+	const pending = `r.kind='pelican' AND EXISTS (
+ SELECT FROM quality_cycles c WHERE c.id=r.batch AND c.closed_at IS NULL)`
+	for _, q := range []string{
+		`UPDATE quality_results r SET data='{}' WHERE created_at<=now()-$1*interval '1 hour' AND data<>'{}'::jsonb AND ` + pending,
+		`DELETE FROM quality_results r WHERE created_at<=now()-$1*interval '1 hour' AND NOT (` + pending + `)`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q, qualityHistoryHours); err != nil {
+			failure = err
 			slog.Warn("quality cleanup will retry", "error", err)
 		}
 	}
@@ -259,6 +306,9 @@ func (s *QualityService) tick(ctx context.Context, lane string) (err error) {
 			err = errors.New("quality task interrupted")
 		}
 	}()
+	if hostResources.pauseQuality(lane) {
+		return nil
+	}
 	cfg, err := s.settings(ctx)
 	if err != nil || cfg.Config.Mode == "off" {
 		return err
@@ -312,11 +362,15 @@ func (s *QualityService) tick(ctx context.Context, lane string) (err error) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		b.watchPool(ctx)
+		b.watchPool(ctx, lane)
 	}()
 	defer func() {
 		b.cancel(nil)
 		<-stopped
+		if errors.Is(context.Cause(ctx), errVPSDiskPause) {
+			err = nil
+			return
+		}
 		var pause qualityPoolPause
 		if errors.As(context.Cause(ctx), &pause) {
 			s.status(parent, pause.Error())
