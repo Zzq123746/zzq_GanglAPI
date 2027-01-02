@@ -191,7 +191,7 @@ func qualityValidateChain(raw json.RawMessage, chain []QualityChainFrame) error 
 	for i := range chain {
 		f := &chain[i]
 		if f.Frame != qualityChainFrames[i] {
-			return fmt.Errorf("Chain 帧号必须为 %v 且不能重复", qualityChainFrames)
+			return fmt.Errorf("链条证据 Chain 帧号必须为 %v 且不能重复", qualityChainFrames)
 		}
 		f.State = strings.ToLower(strings.TrimSpace(f.State))
 		switch f.State {
