@@ -53,6 +53,13 @@ var qualityRegions = [...]image.Rectangle{
 	image.Rect(300, 304, 660, 544),
 }
 
+// One-based sample numbers, shared by the contact sheet, prompt and validator.
+// Keep the full width so the crank and rear hub stay together in either direction.
+var qualityChainFrames = [...]int{1, 6, 12, 17}
+var qualityChainRegion = image.Rect(0, 224, 960, 640)
+
+const qualitySheetCount = len(qualityRegions) + 1
+
 func (v *qualityViews) build(ctx context.Context, dir string) error {
 	const cols, width, gap, caption = 6, 336, 3, 26
 	var sheets [len(qualityRegions)]*image.RGBA
@@ -60,6 +67,9 @@ func (v *qualityViews) build(ctx context.Context, dir string) error {
 		h := width*region.Dy()/region.Dx() + caption
 		sheets[i] = image.NewRGBA(image.Rect(0, 0, cols*(width+gap)-gap, 3*h))
 	}
+	cw, ch := qualityChainRegion.Dx(), qualityChainRegion.Dy()+caption
+	chain := image.NewRGBA(image.Rect(0, 0, 2*cw+gap, 2*ch))
+	chainIndex := 0
 	// Decode each original sample once. The numbered strip stays outside
 	// the picture so the label never obscures a wheel, pedal or foot.
 	for n, index := range qualityFrameIndices {
@@ -83,9 +93,16 @@ func (v *qualityViews) build(ctx context.Context, dir string) error {
 			draw.NearestNeighbor.Scale(dst, image.Rect(x, y, x+32, y+caption), label, label.Bounds(), draw.Src, nil)
 			draw.ApproxBiLinear.Scale(dst, image.Rect(x, y+caption, x+width, y+h), frame, qualityRegions[i], draw.Src, nil)
 		}
+		if chainIndex < len(qualityChainFrames) && n+1 == qualityChainFrames[chainIndex] {
+			x, y := chainIndex%2*(cw+gap), chainIndex/2*ch
+			draw.NearestNeighbor.Scale(chain, image.Rect(x, y, x+32, y+caption), label, label.Bounds(), draw.Src, nil)
+			// Thin chain strands can vanish when the wider wheel view is downscaled.
+			draw.Draw(chain, image.Rect(x, y+caption, x+cw, y+ch), frame, qualityChainRegion.Min, draw.Src)
+			chainIndex++
+		}
 	}
-	images := make([][]byte, len(sheets))
-	for i, sheet := range sheets {
+	images := make([][]byte, qualitySheetCount)
+	for i, sheet := range append(sheets[:], chain) {
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, sheet, &jpeg.Options{Quality: 90}); err != nil {
 			return err

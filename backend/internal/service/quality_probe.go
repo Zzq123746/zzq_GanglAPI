@@ -52,8 +52,8 @@ func applyQualityPrompt(c *gin.Context, payload map[string]any, chat bool) {
 			part["image_url"] = details
 		}
 		// Keep references at the default detail and request fine detail for
-		// the four numbered views, including the overview for off-centre art.
-		if i >= len(p.Images)-len(qualityRegions) {
+		// all numbered views, including the overview for off-centre art.
+		if i >= len(p.Images)-qualitySheetCount {
 			details["detail"] = "high"
 		}
 		parts = append(parts, part)

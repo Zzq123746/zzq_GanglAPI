@@ -100,7 +100,7 @@ func qualityGradingInput(r *QualityResult, sheets [][]byte, refs []qualityRefere
 		images = append(images, ref.Sheet)
 	}
 	start := len(images) + 1
-	fmt.Fprintf(&labels, "图%d至%d是同一份待评动画的整体、上方身体区、下方车轮车架区、中下方脚踏区。每图18帧，同号同一时刻。只对这最后四张图评分，证据只能引用待评帧号。严格比较结构、动作与完成度，允许介于各档之间，画风、配色、构图和装饰不同不扣分。", start, start+len(sheets)-1)
+	fmt.Fprintf(&labels, "图%d至%d是同一份待评动画的整体、上方身体区、下方车轮车架区、中下方脚踏区，每图18帧。图%d为同一动画的传动区域原尺寸特写，按顺序为采样帧%v。同号同一时刻。只对这最后五张图评分，证据只能引用待评帧号。严格比较结构、动作与完成度，允许介于各档之间，画风、配色、构图和装饰不同不扣分。", start, start+len(qualityRegions)-1, start+len(qualityRegions), qualityChainFrames)
 	if r.Static {
 		_, _ = labels.WriteString("录制的108帧逐帧完全相同，运动与整体完成度为零，请据实描述。")
 	}

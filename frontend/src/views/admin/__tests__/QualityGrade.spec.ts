@@ -1,11 +1,40 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
+import type { QualityResult } from '@/api/quality'
+import QualityGradeChecks from '../QualityGradeChecks.vue'
 import QualityView from '../QualityView.vue'
 
 const { get, request } = vi.hoisted(() => ({ get: vi.fn(), request: vi.fn() }))
 vi.mock('@/api/client', () => ({ default: { get, request } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({}) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+
+it('shows the chain evidence and seeks to the numbered sample, not its position in the close-ups', async () => {
+  const result = {
+    Score: 79, ScoreLimit: 79, Parts: [15, 8, 15, 20, 10, 10, 10, 5],
+    Checks: [{
+      Name: '自行车结构', Score: 8, Max: 15, Frames: [1, 4], Finding: '车架完好',
+      Chain: [
+        { Frame: 1, State: 'missing', Finding: '后轴与牙盘之间为空' },
+        { Frame: 6, State: 'unclear', Finding: '脚部遮挡' },
+        { Frame: 12, State: 'broken', Finding: '链条未接到飞轮' },
+        { Frame: 17, State: 'connected', Finding: '可见两段传动线' }
+      ]
+    }],
+    SampleMS: Array.from({ length: 18 }, (_, n) => n * 300 + 27)
+  } as QualityResult
+  const wrapper = mount(QualityGradeChecks, { props: { result, playable: true } })
+  expect(wrapper.text()).toContain('多帧显示链条缺失或断开')
+  expect(wrapper.text()).toContain('分项合计 93 分，最高计 79 分，最终 79 分')
+  expect(wrapper.text()).toContain('看不清')
+  expect(wrapper.text()).toContain('链条未接到飞轮')
+  await wrapper.get('button[aria-label="链条检查 · 查看第 12 帧"]').trigger('click')
+  expect(wrapper.emitted('seek')).toEqual([[3327]])
+  await wrapper.setProps({ playable: false })
+  expect(wrapper.find('button').exists()).toBe(false)
+  expect(wrapper.text()).toContain('第 12 帧')
+  wrapper.unmount()
+})
 
 it('skips a mismatched model, preserves the earlier score in history and marks only full runs for publication', async () => {
   const model = 'gpt-6.2-sol'

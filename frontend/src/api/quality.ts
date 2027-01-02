@@ -40,6 +40,12 @@ export interface QualityConfig {
   Critical: number
   Breaker: number
 }
+export interface QualityChainFrame {
+  Frame: number
+  State: 'connected' | 'missing' | 'broken' | 'unclear'
+  Finding: string
+}
+
 export interface QualityResult {
   Planned?: string
   Started?: string
@@ -62,7 +68,15 @@ export interface QualityResult {
   Valid: number
   Score: number
   Parts: number[] | null
-  Checks?: { Name: string; Score: number; Max: number; Frames: number[]; Finding: string; Critical?: boolean }[]
+  Checks?: {
+    Name: string
+    Score: number
+    Max: number
+    Frames: number[]
+    Finding: string
+    Critical?: boolean
+    Chain?: QualityChainFrame[]
+  }[]
   SampleMS?: number[]
   Static?: boolean
   ScoreLimit?: number

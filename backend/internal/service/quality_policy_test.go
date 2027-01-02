@@ -142,7 +142,7 @@ func TestQualityPayload(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(data), "data:image/jpeg;base64,AQID")
 		require.Contains(t, string(data), "自定义")
-		require.Equal(t, 4, strings.Count(string(data), `"detail":"high"`))
+		require.Equal(t, 5, strings.Count(string(data), `"detail":"high"`))
 		if chat {
 			require.NotContains(t, m, "instructions")
 			require.Contains(t, string(data), `"image_url":{"detail":"high","url":`)
@@ -404,6 +404,8 @@ func TestQualityReferenceScoring(t *testing.T) {
 		require.Equal(t, append([][]byte{[]byte("average"), []byte("extra"), []byte("error")}, qualityTestSheets...), input.Images)
 		require.Contains(t, input.Text, "图2为优秀参考")
 		require.Contains(t, input.Text, "图4至7")
+		require.Contains(t, input.Text, "图8为同一动画的传动区域原尺寸特写")
+		require.Contains(t, input.Text, "采样帧[1 6 12 17]")
 		require.NotContains(t, input.Text, "private name")
 		if calls == 1 {
 			return "{}", nil

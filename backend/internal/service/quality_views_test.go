@@ -40,9 +40,9 @@ func TestQualityViews(t *testing.T) {
 	}
 	var v qualityViews
 	require.NoError(t, v.build(context.Background(), dir))
-	require.Len(t, v.images, 4)
+	require.Len(t, v.images, 5)
 	require.False(t, v.static)
-	for i, raw := range v.images {
+	for i, raw := range v.images[:len(qualityRegions)] {
 		img, err := jpeg.Decode(bytes.NewReader(raw))
 		require.NoError(t, err)
 		h := img.Bounds().Dy() / 3
@@ -61,6 +61,17 @@ func TestQualityViews(t *testing.T) {
 			dark, _, _, _ := img.At(pos+25, line).RGBA()
 			require.Less(t, dark, uint32(12000))
 		}
+	}
+	chain, err := jpeg.Decode(bytes.NewReader(v.images[4]))
+	require.NoError(t, err)
+	require.Equal(t, image.Rect(0, 0, 1923, 884), chain.Bounds())
+	for i, n := range []int{1, 6, 12, 17} {
+		x := i%2*963 + 355 + (n-1)*14
+		y := i/2*442 + 26 + 410 - 224
+		bright, _, _, _ := chain.At(x, y).RGBA()
+		require.Greater(t, bright, uint32(52000), fmt.Sprint(n))
+		dark, _, _, _ := chain.At(x+25, y).RGBA()
+		require.Less(t, dark, uint32(12000))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "static"), []byte("1"), 0600))
 	require.NoError(t, v.build(context.Background(), dir))

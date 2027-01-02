@@ -150,12 +150,20 @@ type QualityResult struct {
 // QualityCheck keeps the evidence attached to the rubric item it supports.
 // A total score without this evidence is too coarse for small animation defects.
 type QualityCheck struct {
-	Name     string `json:"Name"`
-	Score    int    `json:"Score"`
-	Max      int    `json:"Max"`
-	Frames   []int  `json:"Frames"`
-	Finding  string `json:"Finding"`
-	Critical bool   `json:",omitempty"`
+	Name     string              `json:"Name"`
+	Score    int                 `json:"Score"`
+	Max      int                 `json:"Max"`
+	Frames   []int               `json:"Frames"`
+	Finding  string              `json:"Finding"`
+	Critical bool                `json:",omitempty"`
+	Chain    []QualityChainFrame `json:",omitempty"`
+}
+
+// Observations refer to the numbered samples, not frames of the encoded MP4.
+type QualityChainFrame struct {
+	Frame   int
+	State   string
+	Finding string
 }
 
 type QualityState struct {

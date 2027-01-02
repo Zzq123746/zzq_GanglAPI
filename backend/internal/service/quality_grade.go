@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +12,9 @@ import (
 )
 
 // Keep output formatting separate from the rubric and its historical baseline.
-const qualityGradeFormat = `只输出一个 JSON 对象，不要围栏、总分或额外说明。Parts 为上述顺序的八项整数分，不得超过各项满分。Checks 为同序八个对象，每项包含 Name（照抄项目名，不含序号及满分）、Frames（1 至 18 的帧号数组）、Finding（具体发现和扣分原因，最多120字）。动作项4、5、6、8和严重缺陷至少列出两个不同帧号。仅整项失效时附加 "Critical":true。Reason 写简短中文总结，Evidence 写关键帧变化，分别不超过200字。无法判读整份作品时只返回 {}。`
+const qualityGradeFormat = `只输出一个 JSON 对象，不要围栏、总分或额外说明。Parts 为上述顺序的八项整数分，不得超过各项满分。Checks 为同序八个对象，每项包含 Name（照抄项目名，不含序号及满分）、Frames（1 至 18 的帧号数组）、Finding（具体发现和扣分原因，最多120字）。动作项4、5、6、8和严重缺陷至少列出两个不同帧号。仅整项失效时附加 "Critical":true。
+仅第2项自行车结构的对象内必填 Chain 数组，对最后一张特写的四个帧号各写一个对象。每个对象包含 Frame（图中标注的采样帧号整数）、State（只能选 connected 连通、missing 缺失、broken 断开、unclear 看不清之一）、Finding（80字内说明前牙盘至后轮的可见路径、缺口或遮挡位置）。按帧独立观察，不得用整体印象补全细节。
+Reason 写简短中文总结，Evidence 写关键帧变化，分别不超过200字。无法判读整份作品时只返回 {}。`
 
 var errQualityAbstained = errors.New("评分账号返回空对象，无法判读画面")
 
@@ -114,8 +117,8 @@ func qualityParseGrade(raw string, r *QualityResult) error {
 		return errors.New("评分文本含无效字符")
 	}
 	r.Verdict, r.Parts, r.Checks = "graded", parts, checks
-	r.Score, r.ScoreLimit = qualityTotal(checks, parts, r.Static)
 	r.Reason, r.Evidence = reason, evidence
+	r.Score, r.ScoreLimit = qualityTotal(r)
 	if r.Static {
 		r.Reason = "整段录制画面静止，踩踏、车轮运动、流畅性及整体完成度均计零分。"
 		r.Evidence = "系统逐帧核对了 108 帧录制画面，所有帧均与首帧相同。"
@@ -163,18 +166,69 @@ func qualityChecks(raw json.RawMessage, parts []int) ([]QualityCheck, error) {
 		if c.Critical && c.Score != 0 {
 			return nil, fmt.Errorf("第 %d 项标记整项失效却未给零分", i+1)
 		}
+		if i == 1 {
+			if err := qualityValidateChain(fields["chain"], c.Chain); err != nil {
+				return nil, err
+			}
+		} else if len(c.Chain) > 0 {
+			return nil, errors.New("仅第 2 项自行车结构应填写 Chain")
+		}
 	}
 	return checks, nil
 }
 
+func qualityValidateChain(raw json.RawMessage, chain []QualityChainFrame) error {
+	var items []json.RawMessage
+	if len(chain) != len(qualityChainFrames) || json.Unmarshal(raw, &items) != nil {
+		return fmt.Errorf("第 2 项缺少链条证据，Chain 必须逐一包含采样帧 %v", qualityChainFrames)
+	}
+	for _, item := range items {
+		if _, err := qualityGradeFields(string(item)); err != nil {
+			return errors.New("链条证据格式无效或含重复字段")
+		}
+	}
+	slices.SortFunc(chain, func(a, b QualityChainFrame) int { return cmp.Compare(a.Frame, b.Frame) })
+	for i := range chain {
+		f := &chain[i]
+		if f.Frame != qualityChainFrames[i] {
+			return fmt.Errorf("Chain 帧号必须为 %v 且不能重复", qualityChainFrames)
+		}
+		f.State = strings.ToLower(strings.TrimSpace(f.State))
+		switch f.State {
+		case "connected", "missing", "broken", "unclear":
+		default:
+			return errors.New("链条 State 必须为 connected、missing、broken 或 unclear")
+		}
+		f.Finding = strings.TrimSpace(f.Finding)
+		if f.Finding == "" || utf8.RuneCountInString(f.Finding) > 80 || strings.ContainsRune(f.Finding, 0) {
+			return errors.New("链条 Finding 应为 1 到 80 字的具体发现")
+		}
+	}
+	return nil
+}
+
 // Only a confirmed failure limits the rating. Missing data never counts as
 // a zero. Preserve the part breakdown and expose the applied cap to admins.
-func qualityTotal(checks []QualityCheck, parts []int, static bool) (int, int) {
+func qualityTotal(r *QualityResult) (int, int) {
 	total, limit := 0, 100
-	for i := range checks {
-		c := &checks[i]
-		if static && (i == 3 || i == 4 || i == 5 || i == 7) {
-			c.Critical, c.Score, parts[i] = true, 0, 0
+	bike := &r.Checks[1]
+	defects := 0
+	for _, f := range bike.Chain {
+		if f.State == "missing" || f.State == "broken" {
+			defects++
+		}
+	}
+	if defects >= 2 {
+		// Preserve credit for the rest of the bicycle, never raise a lower grade.
+		bike.Score = min(bike.Score, 8)
+		r.Parts[1] = bike.Score
+		limit = 79
+		r.Reason = fmt.Sprintf("%d 帧显示链条缺失或断开，自行车结构最高计 8 分。", defects) + r.Reason
+	}
+	for i := range r.Checks {
+		c := &r.Checks[i]
+		if r.Static && (i == 3 || i == 4 || i == 5 || i == 7) {
+			c.Critical, c.Score, r.Parts[i] = true, 0, 0
 			c.Frames = []int{1, 18}
 			c.Finding = "系统逐帧核对，全部 108 帧完全相同，未发生运动。"
 		}

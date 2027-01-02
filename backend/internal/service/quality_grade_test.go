@@ -45,6 +45,14 @@ func TestQualityGradeRejectsAmbiguousOrMissingEvidence(t *testing.T) {
 		{strings.Replace(qualitySampleGrade, "嘴与头部相连，眼睛略有偏移", `\u0000`, 1), "Finding"},
 		{strings.Replace(qualitySampleGrade, "嘴与头部相连，眼睛略有偏移", strings.Repeat("字", 121), 1), "Finding"},
 		{strings.Replace(qualitySampleGrade, `"Name":`, `"Critical":true,"Name":`, 1), "未给零分"},
+		{strings.Replace(qualitySampleGrade, `"Chain"`, `"omitted"`, 1), "缺少链条证据"},
+		{qualityChainFixture(qualityCheckMaxima[:], "missing"), "缺少链条证据"},
+		{strings.Replace(qualitySampleGrade, `"Frame":6`, `"Frame":1`, 1), "Chain 帧号"},
+		{strings.Replace(qualitySampleGrade, `"Frame":6`, `"Frame":5`, 1), "Chain 帧号"},
+		{strings.Replace(qualitySampleGrade, `"State":`, `"state":"missing","State":`, 1), "重复字段"},
+		{strings.Replace(qualitySampleGrade, `"connected"`, `"invalid"`, 1), "链条 State"},
+		{strings.Replace(qualitySampleGrade, "牙盘到后轴有两条平行的传动线", " ", 1), "链条 Finding"},
+		{strings.Replace(qualitySampleGrade, "牙盘到后轴有两条平行的传动线", `\u0000`, 1), "链条 Finding"},
 		{qualitySampleGrade + qualitySampleGrade, "多个对象"},
 		{"[" + qualitySampleGrade + "]", "独立"},
 		{strings.Replace(qualitySampleGrade, `"Parts"`, `"parts":[],"Parts"`, 1), "重复"},
@@ -81,6 +89,7 @@ func TestQualityGradeRetry(t *testing.T) {
 	}{
 		{"valid", all, qualitySampleGrade, "", []int64{69}, ""},
 		{"alternate", all, `{"Parts":[9],"Reason":"private"}`, qualitySampleGrade, []int64{69, 127}, ""},
+		{"missing chain evidence", all, strings.Replace(qualitySampleGrade, `"Chain"`, `"omitted"`, 1), qualitySampleGrade, []int64{69, 127}, ""},
 		{"abstention", all, "{}", qualitySampleGrade, []int64{69, 127}, ""},
 		{"same judge corrects format", base, "private", qualitySampleGrade, []int64{69, 69}, ""},
 		{"no other judge", base, "{}", "", []int64{69}, "无法判读"},
@@ -129,6 +138,40 @@ func TestQualityGradeRetry(t *testing.T) {
 			require.False(t, state.Blocked || state.Reduced)
 			require.Zero(t, state.Bad)
 			require.False(t, cfg.transition(QualityState{Blocked: true}, r, 180).Blocked)
+		})
+	}
+}
+
+func TestQualityChainGrade(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		states             []string
+		parts              []int
+		static             bool
+		bike, score, limit int
+	}{
+		{"all missing", []string{"missing", "missing", "missing", "missing"}, qualityCheckMaxima[:], false, 8, 79, 79},
+		{"two distinct faults", []string{"unclear", "broken", "connected", "missing"}, qualityCheckMaxima[:], false, 8, 79, 79},
+		{"occlusion", []string{"unclear", "connected", "unclear", "connected"}, qualityCheckMaxima[:], false, 15, 100, 0},
+		{"one gap", []string{"broken", "connected", "unclear", "connected"}, qualityCheckMaxima[:], false, 15, 100, 0},
+		{"lower score stays", []string{"broken", "broken", "broken", "broken"}, []int{10, 5, 10, 10, 10, 10, 10, 5}, false, 5, 70, 79},
+		{"static cap wins", []string{"missing", "missing", "missing", "missing"}, qualityCheckMaxima[:], true, 8, 39, 39},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := qualityChainFixture(tc.parts, tc.states...)
+			for _, model := range []string{"gpt-6.2-sol", "gpt-6.3-astra"} {
+				r := QualityResult{QualityKey: QualityKey{112, model, qualityArt}, Static: tc.static}
+				require.NoError(t, qualityParseGrade(raw, &r))
+				require.Equal(t, tc.score, r.Score)
+				require.Equal(t, tc.limit, r.ScoreLimit)
+				require.Equal(t, tc.bike, r.Parts[1])
+				require.Equal(t, tc.bike, r.Checks[1].Score)
+				require.False(t, r.Checks[1].Critical)
+				require.Len(t, r.Checks[1].Chain, 4)
+				if tc.limit == 79 {
+					require.Contains(t, r.Reason, "链条缺失或断开")
+				}
+			}
 		})
 	}
 }

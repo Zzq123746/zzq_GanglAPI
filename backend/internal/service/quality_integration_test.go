@@ -537,7 +537,17 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 			require.NoError(t, batch.record(ctx, QualityResult{QualityKey: job.key, Verdict: "skipped"}, 180, nil))
 			continue
 		}
-		score := map[string][]int{a: {74, 87, 64, 98, 100}, b: {90, 90, -1, 99, 100}}[job.key.Model][job.key.Account-1]
+		if job.key.Model == b && job.key.Account == 3 {
+			// Even a perfect raw score cannot beat an intact 90-point bike
+			// when the judge reports two clear views with no chain.
+			result := QualityResult{QualityKey: job.key}
+			raw := qualityChainFixture(qualityCheckMaxima[:], "missing", "unclear", "missing", "unclear")
+			require.NoError(t, qualityParseGrade(raw, &result))
+			require.Equal(t, 79, result.Score)
+			require.NoError(t, batch.record(ctx, result, 180, &qualityWork{html: []byte("html"), video: []byte("video"), poster: []byte("poster")}))
+			continue
+		}
+		score := map[string][]int{a: {74, 87, -1, 98, 100}, b: {90, 90, 100, 99, 100}}[job.key.Model][job.key.Account-1]
 		id := save(job, score)
 		if i == 0 {
 			first = id
