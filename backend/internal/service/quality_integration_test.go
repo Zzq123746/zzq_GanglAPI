@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -537,9 +538,16 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 			require.NoError(t, batch.record(ctx, QualityResult{QualityKey: job.key, Verdict: "skipped"}, 180, nil))
 			continue
 		}
+		if job.key.Account == 2 && job.key.Model == a {
+			// Rank the capped score, even if the original subtotal was 100.
+			result := QualityResult{QualityKey: job.key}
+			raw := strings.Replace(qualityGradeFixture(qualityCheckMaxima[:]), "centered", "off_center", 2)
+			require.NoError(t, qualityParseGrade(raw, &result))
+			require.Equal(t, 89, result.Score)
+			require.NoError(t, batch.record(ctx, result, 180, &qualityWork{html: []byte("html"), video: []byte("video"), poster: []byte("poster")}))
+			continue
+		}
 		if job.key.Model == b && job.key.Account == 3 {
-			// Even a perfect raw score cannot beat an intact 90-point bike
-			// when the judge reports two clear views with no chain.
 			result := QualityResult{QualityKey: job.key}
 			raw := qualityChainFixture(qualityCheckMaxima[:], "missing", "unclear", "missing", "unclear")
 			require.NoError(t, qualityParseGrade(raw, &result))
@@ -547,17 +555,17 @@ func TestQualityPostgresGalleryRounds(t *testing.T) {
 			require.NoError(t, batch.record(ctx, result, 180, &qualityWork{html: []byte("html"), video: []byte("video"), poster: []byte("poster")}))
 			continue
 		}
-		score := map[string][]int{a: {74, 87, -1, 98, 100}, b: {90, 90, 100, 99, 100}}[job.key.Model][job.key.Account-1]
+		score := map[string][]int{a: {74, 100, -1, 90, 100}, b: {90, 90, 100, 99, 100}}[job.key.Model][job.key.Account-1]
 		id := save(job, score)
 		if i == 0 {
 			first = id
 			require.Error(t, batch.finishGallery(ctx, cycle))
 			require.Error(t, s.Action(ctx, QualityAction{Action: "publish", ID: first}))
 		}
-		if score == 98 {
+		if score == 90 && job.key.Model == a {
 			winnerA = id
 		}
-		if score == 90 && winnerB == 0 {
+		if score == 90 && job.key.Model == b && winnerB == 0 {
 			winnerB = id
 		}
 		gallery, e := s.Gallery(ctx)

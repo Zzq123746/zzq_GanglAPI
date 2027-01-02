@@ -90,6 +90,7 @@ func TestQualityGradeRetry(t *testing.T) {
 		{"valid", all, qualitySampleGrade, "", []int64{69}, ""},
 		{"alternate", all, `{"Parts":[9],"Reason":"private"}`, qualitySampleGrade, []int64{69, 127}, ""},
 		{"missing chain evidence", all, strings.Replace(qualitySampleGrade, `"Chain"`, `"omitted"`, 1), qualitySampleGrade, []int64{69, 127}, ""},
+		{"missing road evidence", all, strings.Replace(qualitySampleGrade, `"Road"`, `"omitted"`, 1), qualitySampleGrade, []int64{69, 127}, ""},
 		{"abstention", all, "{}", qualitySampleGrade, []int64{69, 127}, ""},
 		{"same judge corrects format", base, "private", qualitySampleGrade, []int64{69, 69}, ""},
 		{"no other judge", base, "{}", "", []int64{69}, "无法判读"},
@@ -220,4 +221,69 @@ func TestQualityDetailGrades(t *testing.T) {
 	require.True(t, r.Checks[3].Critical)
 	require.Contains(t, r.Checks[3].Finding, "108 帧")
 	require.Equal(t, []int{1, 18}, r.Checks[3].Frames)
+}
+
+func TestQualityRoadGrade(t *testing.T) {
+	full := qualityGradeFixture(qualityCheckMaxima[:])
+	for _, tc := range []struct {
+		name, raw   string
+		states      [3]string
+		static      bool
+		want, limit int
+	}{
+		{"no road", full, [3]string{"no_road", "no_road", "no_road"}, false, 100, 0},
+		{"normal riding", full, [3]string{"centered", "centered", "centered"}, false, 100, 0},
+		{"ambiguous edges", full, [3]string{"unclear", "no_road", "unclear"}, false, 100, 0},
+		{"one wobble", full, [3]string{"centered", "off_center", "unclear"}, false, 100, 0},
+		{"two clear offsets", full, [3]string{"off_center", "unclear", "off_center"}, false, 89, 89},
+		{"lower score stays", qualitySampleGrade, [3]string{"off_center", "off_center", "off_center"}, false, 85, 89},
+		{"chain cap wins", qualityChainFixture(qualityCheckMaxima[:], "missing", "broken", "connected", "connected"), [3]string{"off_center", "off_center", "centered"}, false, 79, 79},
+		{"static cap wins", full, [3]string{"off_center", "off_center", "off_center"}, true, 39, 39},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := tc.raw
+			for _, state := range tc.states {
+				raw = strings.Replace(raw, "centered", strings.ToUpper(state), 1)
+			}
+			for _, model := range []string{"gpt-6.2-sol", "gpt-6.3-astra"} {
+				r := QualityResult{QualityKey: QualityKey{112, model, qualityArt}, Static: tc.static}
+				require.NoError(t, qualityParseGrade(raw, &r))
+				require.Equal(t, tc.want, r.Score)
+				require.Equal(t, tc.limit, r.ScoreLimit)
+				require.Len(t, r.Checks[6].Road, 3)
+				for i, state := range tc.states {
+					require.Equal(t, state, r.Checks[6].Road[i].State)
+				}
+				if tc.limit == 89 {
+					require.Contains(t, r.Reason, "偏离道路中部")
+					require.False(t, r.Checks[6].Critical)
+				}
+			}
+		})
+	}
+}
+
+func TestQualityRoadEvidence(t *testing.T) {
+	for _, tc := range []struct{ old, replacement, problem string }{
+		{"\"Road\"", "\"omitted\"", "缺少骑行位置证据"},
+		{"\"Road\"", "\"road\":[],\"Road\"", "重复字段"},
+		{"\"Chain\"", "\"Road\":[],\"Chain\"", "仅第 7 项"},
+		{"\"Frame\":9,", "\"Frame\":3,", "Road 帧号"},
+		{"\"Frame\":9,", "\"Frame\":6,", "Road 帧号"},
+		{"\"Frame\":15,", "\"Frame\":19,", "Road 帧号"},
+		{"\"Frame\":3,", "\"Frame\":0,", "Road 帧号"},
+		{"\"Frame\":3,", "\"frame\":1,\"Frame\":3,", "重复字段"},
+		{"centered", "unknown", "骑行位置 State"},
+		{"车轮落在两侧路沿之间的中部", "  ", "骑行位置 Finding"},
+		{"车轮落在两侧路沿之间的中部", strings.Repeat("字", 81), "骑行位置 Finding"},
+	} {
+		var r QualityResult
+		require.ErrorContains(t, qualityParseGrade(strings.Replace(qualitySampleGrade, tc.old, tc.replacement, 1), &r), tc.problem)
+		require.Empty(t, r.Checks)
+	}
+	var r QualityResult
+	raw := strings.NewReplacer("\"Frame\":3,", "\"Frame\":18,", "\"Frame\":15,", "\"Frame\":1,").Replace(qualitySampleGrade)
+	require.NoError(t, qualityParseGrade(raw, &r))
+	require.Equal(t, 1, r.Checks[6].Road[0].Frame)
+	require.Equal(t, 18, r.Checks[6].Road[2].Frame)
 }

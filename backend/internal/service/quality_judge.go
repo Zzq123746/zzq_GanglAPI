@@ -23,6 +23,7 @@ const qualityMark = `请独立评估鹈鹕骑自行车动画，八项按以下�
 5 车轮旋转及协调(10) 分别追踪前后轮的辐条或标记、轮轴位置、旋向和滚动关系。
 6 动画流畅性(10) 检查相邻采样的跳变、断裂、穿模、闪烁、残影。采样间隔不等，不能只按位移判断卡顿。
 7 画面美观及细节(10) 检查轮廓、遮挡、裁切、黑屏、乱码和异常控件。正常的播放按钮不扣分。
+骑行位置单独记录在第7项 Road，不重复扣分或标记整项失效。查看待评作品全部18帧全图，按前、中、后三段分别找出最能说明位置的画面。先确认骑行所在的道路及两侧边界，再按近大远小、弯道和镜头角度判断前后轮触地点是否处于当地路宽的中间区域。侧视图看路面上下边界。居中指路面中部，不要求精确压中线，也不按画面中心或鹈鹕身体位置判断。明显偏向路边、贴着路沿或骑出路面才记偏离。没有道路（如纯背景、单条地面线）记无道路，不得要求添加马路。裁切、遮挡或边界不清时记看不清。无道路、看不清和轻微自然摆动不影响优秀资格。
 8 整体完成度(5) 对照开头、中段和结尾，判断主体在骑车还是仅背景移动或整图平移。
 局部图可能裁掉主体，必须结合全图复核。遮挡、无标记的对称轮或采样重影不足以证明缺陷，写明不确定处，不能编造。区分局部瑕疵和持续故障。只有多帧明确证实主体严重畸变、踩踏持续脱离、踏板或车轮完全不转、持续黑屏乱码等整项失效时，该项填 Critical 为 true 并给零分。第8项的 Critical 仅用于无骑行动画、无主体或全程黑屏。不能用美观弥补运动错误。`
 
@@ -111,7 +112,7 @@ func (pool qualityGraders) pick(target QualityKey) QualityKey {
 }
 
 func qualityArtVersion(prompt, effort string) string {
-	// Keep old grades out of the new seven-day baseline.
+	// Separate grading baselines when the rubric or evidence format changes.
 	version := sha256.Sum256([]byte(strings.Join([]string{prompt, effort, qualityScale, qualityMark, qualityGradeFormat, "detail-sheets-v2"}, "\x00")))
 	return fmt.Sprintf("%x", version[:6])
 }

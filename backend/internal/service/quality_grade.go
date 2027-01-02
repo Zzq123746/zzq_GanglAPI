@@ -14,6 +14,7 @@ import (
 // Keep output formatting separate from the rubric and its historical baseline.
 const qualityGradeFormat = `只输出一个 JSON 对象，不要围栏、总分或额外说明。Parts 为上述顺序的八项整数分，不得超过各项满分。Checks 为同序八个对象，每项包含 Name（照抄项目名，不含序号及满分）、Frames（1 至 18 的帧号数组）、Finding（具体发现和扣分原因，最多120字）。动作项4、5、6、8和严重缺陷至少列出两个不同帧号。仅整项失效时附加 "Critical":true。
 仅第2项自行车结构的对象内必填 Chain 数组，对最后一张特写的四个帧号各写一个对象。每个对象包含 Frame（图中标注的采样帧号整数）、State（只能选 connected 连通、missing 缺失、broken 断开、unclear 看不清之一）、Finding（80字内说明前牙盘至后轮的可见路径、缺口或遮挡位置）。按帧独立观察，不得用整体印象补全细节。
+仅第7项画面美观及细节的对象内必填 Road 数组，固定三个对象，从全图第1–6、7–12、13–18帧各选一帧。每个对象包含 Frame（采样帧号整数）、State（仅用 centered 居中、off_center 明显偏离、no_road 无道路、unclear 看不清）、Finding（80字内说明道路边界与车轮落点关系，或无道路、看不清的依据）。无道路也填写三段。
 Reason 写简短中文总结，Evidence 写关键帧变化，分别不超过200字。无法判读整份作品时只返回 {}。`
 
 var errQualityAbstained = errors.New("评分账号返回空对象，无法判读画面")
@@ -170,40 +171,72 @@ func qualityChecks(raw json.RawMessage, parts []int) ([]QualityCheck, error) {
 			if err := qualityValidateChain(fields["chain"], c.Chain); err != nil {
 				return nil, err
 			}
-		} else if len(c.Chain) > 0 {
+		} else if fields["chain"] != nil {
 			return nil, errors.New("仅第 2 项自行车结构应填写 Chain")
+		}
+		if i == 6 {
+			if err := qualityValidateRoad(fields["road"], c.Road); err != nil {
+				return nil, err
+			}
+		} else if fields["road"] != nil {
+			return nil, errors.New("仅第 7 项画面美观及细节应填写 Road")
 		}
 	}
 	return checks, nil
 }
 
-func qualityValidateChain(raw json.RawMessage, chain []QualityChainFrame) error {
-	var items []json.RawMessage
-	if len(chain) != len(qualityChainFrames) || json.Unmarshal(raw, &items) != nil {
+func qualityValidateChain(raw json.RawMessage, chain []QualityFrameObservation) error {
+	if len(chain) != len(qualityChainFrames) {
 		return fmt.Errorf("第 2 项缺少链条证据，Chain 必须逐一包含采样帧 %v", qualityChainFrames)
 	}
-	for _, item := range items {
-		if _, err := qualityGradeFields(string(item)); err != nil {
-			return errors.New("链条证据格式无效或含重复字段")
-		}
+	if err := qualityValidateObservations(raw, chain, "链条", "connected", "missing", "broken", "unclear"); err != nil {
+		return err
 	}
-	slices.SortFunc(chain, func(a, b QualityChainFrame) int { return cmp.Compare(a.Frame, b.Frame) })
-	for i := range chain {
-		f := &chain[i]
+	for i, f := range chain {
 		if f.Frame != qualityChainFrames[i] {
 			return fmt.Errorf("链条证据 Chain 帧号必须为 %v 且不能重复", qualityChainFrames)
 		}
+	}
+	return nil
+}
+
+func qualityValidateRoad(raw json.RawMessage, road []QualityFrameObservation) error {
+	if len(road) != 3 {
+		return errors.New("第 7 项缺少骑行位置证据，Road 必须包含前、中、后三段各一帧")
+	}
+	if err := qualityValidateObservations(raw, road, "骑行位置", "centered", "off_center", "no_road", "unclear"); err != nil {
+		return err
+	}
+	// Separate time windows keep neighbouring frames of a brief wobble from
+	// supplying all the evidence for a sustained offset.
+	for i, f := range road {
+		if f.Frame < i*6+1 || f.Frame > (i+1)*6 {
+			return errors.New("骑行位置 Road 帧号必须从 1–6、7–12、13–18 各选一帧")
+		}
+	}
+	return nil
+}
+
+func qualityValidateObservations(raw json.RawMessage, frames []QualityFrameObservation, label string, allowed ...string) error {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || len(items) != len(frames) {
+		return fmt.Errorf("%s证据格式无效", label)
+	}
+	for i, item := range items {
+		if _, err := qualityGradeFields(string(item)); err != nil {
+			return fmt.Errorf("%s证据格式无效或含重复字段", label)
+		}
+		f := &frames[i]
 		f.State = strings.ToLower(strings.TrimSpace(f.State))
-		switch f.State {
-		case "connected", "missing", "broken", "unclear":
-		default:
-			return errors.New("链条 State 必须为 connected、missing、broken 或 unclear")
+		if !slices.Contains(allowed, f.State) {
+			return fmt.Errorf("%s State 必须为 %s", label, strings.Join(allowed, "、"))
 		}
 		f.Finding = strings.TrimSpace(f.Finding)
 		if f.Finding == "" || utf8.RuneCountInString(f.Finding) > 80 || strings.ContainsRune(f.Finding, 0) {
-			return errors.New("链条 Finding 应为 1 到 80 字的具体发现")
+			return fmt.Errorf("%s Finding 应为 1 到 80 字的具体发现", label)
 		}
 	}
+	slices.SortFunc(frames, func(a, b QualityFrameObservation) int { return cmp.Compare(a.Frame, b.Frame) })
 	return nil
 }
 
@@ -211,6 +244,16 @@ func qualityValidateChain(raw json.RawMessage, chain []QualityChainFrame) error 
 // a zero. Preserve the part breakdown and expose the applied cap to admins.
 func qualityTotal(r *QualityResult) (int, int) {
 	total, limit := 0, 100
+	offset := 0
+	for _, f := range r.Checks[6].Road {
+		if f.State == "off_center" {
+			offset++
+		}
+	}
+	if offset >= 2 {
+		limit = 89
+		r.Reason = fmt.Sprintf("%d 段画面显示自行车明显偏离道路中部。", offset) + r.Reason
+	}
 	bike := &r.Checks[1]
 	defects := 0
 	for _, f := range bike.Chain {

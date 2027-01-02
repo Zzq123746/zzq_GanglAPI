@@ -46,6 +46,12 @@ export interface QualityChainFrame {
   Finding: string
 }
 
+export interface QualityRoadFrame {
+  Frame: number
+  State: 'centered' | 'off_center' | 'no_road' | 'unclear'
+  Finding: string
+}
+
 export interface QualityResult {
   Planned?: string
   Started?: string
@@ -76,6 +82,7 @@ export interface QualityResult {
     Finding: string
     Critical?: boolean
     Chain?: QualityChainFrame[]
+    Road?: QualityRoadFrame[]
   }[]
   SampleMS?: number[]
   Static?: boolean

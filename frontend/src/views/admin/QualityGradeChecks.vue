@@ -20,17 +20,22 @@
         >{{ n }}</button>
       </div>
       <small v-else>第 {{ check.Frames.join('、') }} 帧</small>
-      <div v-if="check.Chain?.length" class="chain">
-        <strong>链条检查</strong>
-        <div v-for="frame in check.Chain" :key="frame.Frame" class="observation">
+      <div v-if="check.Chain?.length || check.Road?.length" class="observations">
+        <strong>{{ check.Road?.length ? '骑行位置检查' : '链条检查' }}</strong>
+        <p v-if="check.Road?.length" class="hint">
+          {{ check.Road.every(f => f.State === 'no_road')
+            ? '画面没有道路，骑行位置不影响评分。'
+            : '按车轮在路面上的位置判断。前、中、后三段中至少两段明显偏离道路中部，最高计 89 分。' }}
+        </p>
+        <div v-for="frame in check.Road ?? check.Chain" :key="frame.Frame" class="observation">
           <button
             v-if="canSeek"
             type="button"
-            :aria-label="`链条检查 · 查看第 ${frame.Frame} 帧`"
+            :aria-label="`${check.Road?.length ? '骑行位置检查' : '链条检查'} · 查看第 ${frame.Frame} 帧`"
             @click="seek(frame.Frame)"
           >第 {{ frame.Frame }} 帧</button>
           <span v-else>第 {{ frame.Frame }} 帧</span>
-          <b :class="{ fault: frame.State === 'missing' || frame.State === 'broken' }">{{ chainLabels[frame.State] }}</b>
+          <b :class="{ fault: ['missing', 'broken', 'off_center'].includes(frame.State) }">{{ labels[frame.State] }}</b>
           <span>{{ frame.Finding }}</span>
         </div>
       </div>
@@ -40,15 +45,17 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { QualityChainFrame, QualityResult } from '@/api/quality'
+import type { QualityChainFrame, QualityRoadFrame, QualityResult } from '@/api/quality'
 
 const props = defineProps<{ result: QualityResult; playable?: boolean }>()
 const emit = defineEmits<{ seek: [ms: number] }>()
-const chainLabels: Record<QualityChainFrame['State'], string> = {
-  connected: '连通', missing: '缺失', broken: '断开', unclear: '看不清'
+const labels: Record<QualityChainFrame['State'] | QualityRoadFrame['State'], string> = {
+  connected: '连通', missing: '缺失', broken: '断开', unclear: '看不清',
+  centered: '路中', off_center: '明显偏离', no_road: '无道路'
 }
 const capTitle = computed(() => {
   if (props.result.Static) return '108 帧完全相同'
+  if (props.result.ScoreLimit === 89) return '自行车持续偏离道路中部，未达到优秀标准'
   const chain = props.result.Checks?.find(check => check.Chain?.length)?.Chain ?? []
   const defects = chain.filter(frame => frame.State === 'missing' || frame.State === 'broken')
   if (props.result.ScoreLimit === 79 && defects.length >= 2) return '多帧显示链条缺失或断开'
@@ -85,13 +92,17 @@ function seek(n: number) {
   color: var(--hint);
   font-size: 12px;
 }
-.chain {
+.observations {
   margin-top: 10px;
   font-size: 12px;
 }
+.hint {
+  margin-top: 4px;
+  color: var(--hint);
+}
 .observation {
   display: grid;
-  grid-template-columns: max-content 3em 1fr;
+  grid-template-columns: max-content 4em 1fr;
   align-items: baseline;
   gap: 8px;
   margin-top: 6px;

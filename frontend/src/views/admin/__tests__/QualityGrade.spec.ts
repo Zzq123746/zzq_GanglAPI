@@ -9,6 +9,39 @@ vi.mock('@/api/client', () => ({ default: { get, request } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({}) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 
+it('explains the road cap and lets the admin check the wheel position in the original frames', async () => {
+  const result = {
+    Score: 89, ScoreLimit: 89, Parts: [15, 15, 15, 20, 10, 10, 10, 5],
+    Checks: [{
+      Name: '画面美观及细节', Score: 10, Max: 10, Frames: [2, 8], Finding: '画面清晰',
+      Road: [
+        { Frame: 2, State: 'off_center', Finding: '两轮都贴着路沿' },
+        { Frame: 8, State: 'unclear', Finding: '路边有遮挡' },
+        { Frame: 16, State: 'off_center', Finding: '两轮骑上草地' }
+      ]
+    }],
+    SampleMS: Array.from({ length: 18 }, (_, n) => n * 300 + 27)
+  } as QualityResult
+  const wrapper = mount(QualityGradeChecks, { props: { result, playable: true } })
+  expect(wrapper.text()).toContain('偏离道路中部，未达到优秀标准')
+  expect(wrapper.text()).toContain('分项合计 100 分，最高计 89 分，最终 89 分')
+  expect(wrapper.text()).toContain('两轮骑上草地')
+  expect(wrapper.text()).not.toContain('关键项目失效')
+  await wrapper.get('button[aria-label="骑行位置检查 · 查看第 16 帧"]').trigger('click')
+  expect(wrapper.emitted('seek')).toEqual([[4527]])
+  const check = result.Checks![0]
+  await wrapper.setProps({
+    playable: false,
+    result: { ...result, Score: 100, ScoreLimit: 0, Checks: [{
+      ...check, Road: check.Road!.map(({ Frame }) => ({ Frame, State: 'no_road', Finding: '纯色背景' }))
+    }] }
+  })
+  expect(wrapper.text()).toContain('画面没有道路，骑行位置不影响评分')
+  expect(wrapper.text()).not.toContain('89 分')
+  expect(wrapper.find('button').exists()).toBe(false)
+  wrapper.unmount()
+})
+
 it('shows the chain evidence and seeks to the numbered sample, not its position in the close-ups', async () => {
   const result = {
     Score: 79, ScoreLimit: 79, Parts: [15, 8, 15, 20, 10, 10, 10, 5],

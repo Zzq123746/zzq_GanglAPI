@@ -28,7 +28,10 @@ func qualityChainFixture(parts []int, states ...string) string {
 		"unclear":   "腿部遮挡后齿轮",
 	}
 	for i, state := range states {
-		checks[1].Chain = append(checks[1].Chain, QualityChainFrame{Frame: qualityChainFrames[i], State: state, Finding: notes[state]})
+		checks[1].Chain = append(checks[1].Chain, QualityFrameObservation{Frame: qualityChainFrames[i], State: state, Finding: notes[state]})
+	}
+	for _, n := range []int{3, 9, 15} {
+		checks[6].Road = append(checks[6].Road, QualityFrameObservation{Frame: n, State: "centered", Finding: "车轮落在两侧路沿之间的中部"})
 	}
 	raw, err := json.Marshal(QualityResult{Parts: parts, Checks: checks, Reason: "姿势自然", Evidence: "第 1–4 帧双脚交替"})
 	if err != nil {
